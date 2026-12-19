@@ -6,10 +6,12 @@
 //! exception instead of reaching a panicking Rust setter.
 
 use std::path::PathBuf;
+use std::str::FromStr;
+use std::sync::Mutex;
 
 use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyTuple};
 
 use crate::axes::{Aspect, Axes};
 use crate::error::Error;
@@ -444,9 +446,42 @@ impl PyFigure {
         py.detach(|| fig.to_svg())
     }
 
-    /// Shows the figure in Jupyter.
-    fn _repr_svg_(&self, py: Python<'_>) -> String {
-        self.to_svg(py)
+    /// Shows the figure in Jupyter, as SVG or PNG; see `sakz.preview_format`.
+    #[pyo3(signature = (include=None, exclude=None))]
+    fn _repr_mimebundle_<'py>(
+        &self,
+        py: Python<'py>,
+        include: Option<&Bound<'py, PyAny>>,
+        exclude: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let allowed = |mime: &str| -> PyResult<bool> {
+            let included = include.map_or(Ok(true), |i| i.contains(mime))?;
+            let excluded = exclude.map_or(Ok(false), |e| e.contains(mime))?;
+            Ok(included && !excluded)
+        };
+        let (svg_allowed, png_allowed) = (allowed(SVG_MIME)?, allowed(PNG_MIME)?);
+        let preview = *PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
+
+        let fig = &self.inner;
+        let bundle = PyDict::new(py);
+        if !svg_allowed && !png_allowed {
+            return Ok(bundle);
+        }
+        let svg = py.detach(|| fig.to_svg());
+        let use_svg = match preview.format {
+            PreviewFormat::Svg => svg_allowed,
+            PreviewFormat::Png => !png_allowed,
+            PreviewFormat::Auto => {
+                svg_allowed && (svg.len() <= preview.max_svg_bytes || !png_allowed)
+            }
+        };
+        if use_svg {
+            bundle.set_item(SVG_MIME, svg)?;
+        } else {
+            let png = py.detach(|| fig.svg_to_png(&svg))?;
+            bundle.set_item(PNG_MIME, PyBytes::new(py, &png))?;
+        }
+        Ok(bundle)
     }
 
     fn __repr__(&self) -> String {
@@ -1147,8 +1182,63 @@ impl PyColorbar {
     }
 }
 
+const SVG_MIME: &str = "image/svg+xml";
+const PNG_MIME: &str = "image/png";
+
+/// The format figures are shown in, in Jupyter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PreviewFormat {
+    /// SVG, unless it is larger than `max_svg_bytes`; then PNG.
+    Auto,
+    Svg,
+    Png,
+}
+
+impl FromStr for PreviewFormat {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Error> {
+        match s {
+            "auto" => Ok(PreviewFormat::Auto),
+            "svg" => Ok(PreviewFormat::Svg),
+            "png" => Ok(PreviewFormat::Png),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not a valid preview format; use 'auto', 'svg' or 'png'"
+            ))),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Preview {
+    format: PreviewFormat,
+    max_svg_bytes: usize,
+}
+
+/// Large SVG makes notebooks slow to open and save.
+const DEFAULT_MAX_SVG_BYTES: usize = 1_000_000;
+
+static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
+    format: PreviewFormat::Auto,
+    max_svg_bytes: DEFAULT_MAX_SVG_BYTES,
+});
+
+/// Choose the format figures are shown in, in Jupyter: `'svg'`, `'png'`, or
+/// `'auto'` for SVG unless it is larger than `max_svg_bytes` (default 1 MB).
+/// PNG shows 3D axes still.
+#[pyfunction]
+#[pyo3(signature = (format="auto", *, max_svg_bytes=DEFAULT_MAX_SVG_BYTES))]
+fn preview_format(format: &str, max_svg_bytes: usize) -> PyResult<()> {
+    let format = parse::<PreviewFormat>(format)?;
+    *PREVIEW.lock().unwrap_or_else(|e| e.into_inner()) = Preview {
+        format,
+        max_svg_bytes,
+    };
+    Ok(())
+}
+
 #[pymodule]
 mod _sakz {
     #[pymodule_export]
-    use super::{PyAxes, PyColorbar, PyFigure, PyScatter};
+    use super::{preview_format, PyAxes, PyColorbar, PyFigure, PyScatter};
 }

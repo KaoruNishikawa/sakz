@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from typing import Literal, Protocol, TypeAlias, Union, overload
 
 
@@ -28,6 +28,15 @@ LegendLoc: TypeAlias = Literal[
     "center",
 ]
 ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
+
+def preview_format(
+    format: Literal["auto", "svg", "png"] = "auto", *, max_svg_bytes: int = 1_000_000
+) -> None:
+    """Choose the format figures are shown in, in Jupyter.
+
+    `'auto'` shows SVG unless it is larger than `max_svg_bytes`, and PNG
+    otherwise. PNG shows 3D axes still.
+    """
 
 class Figure:
     """A figure: the whole image, holding one or more axes in a grid."""
@@ -108,7 +117,9 @@ class Figure:
         format: ImageFormatName | None = None,
     ) -> None: ...
     def to_svg(self) -> str: ...
-    def _repr_svg_(self) -> str: ...
+    def _repr_mimebundle_(
+        self, include: Container[str] | None = None, exclude: Container[str] | None = None
+    ) -> dict[str, str | bytes]: ...
 
 class Axes:
     """A plotting area in a figure."""

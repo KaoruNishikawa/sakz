@@ -140,6 +140,45 @@ class TestSavefig:
         with pytest.raises(OSError):
             fig.savefig(tmp_path / "missing" / "out.png")
 
-    def test_repr_svg(self):
-        fig, _ = sakz.subplots()
-        assert fig._repr_svg_().startswith("<svg")
+
+
+class TestPreview:
+    @pytest.fixture(autouse=True)
+    def reset(self):
+        yield
+        sakz.preview_format("auto")
+
+    @pytest.fixture
+    def fig(self):
+        fig, ax = sakz.subplots()
+        ax.scatter(range(100), range(100))
+        return fig
+
+    def test_small_figures_are_svg(self, fig):
+        bundle = fig._repr_mimebundle_()
+        assert list(bundle) == ["image/svg+xml"]
+        assert bundle["image/svg+xml"].startswith("<svg")
+
+    def test_large_figures_are_png(self, fig):
+        sakz.preview_format("auto", max_svg_bytes=1000)
+        bundle = fig._repr_mimebundle_()
+        assert list(bundle) == ["image/png"]
+        assert bundle["image/png"].startswith(b"\x89PNG")
+
+    def test_forced_format(self, fig):
+        sakz.preview_format("png")
+        assert list(fig._repr_mimebundle_()) == ["image/png"]
+        sakz.preview_format("svg", max_svg_bytes=1000)
+        assert list(fig._repr_mimebundle_()) == ["image/svg+xml"]
+
+    def test_include_and_exclude(self, fig):
+        assert list(fig._repr_mimebundle_(exclude={"image/svg+xml"})) == ["image/png"]
+        sakz.preview_format("png")
+        assert list(fig._repr_mimebundle_(include=["image/svg+xml"])) == [
+            "image/svg+xml"
+        ]
+        assert fig._repr_mimebundle_(include={"text/plain"}) == {}
+
+    def test_invalid_format(self):
+        with pytest.raises(ValueError, match="preview format"):
+            sakz.preview_format("gif")

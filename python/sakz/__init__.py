@@ -11,12 +11,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, overload
 
-from ._sakz import Axes, Colorbar, Figure, Scatter
+from ._sakz import Axes, Colorbar, Figure, Scatter, preview_format
 
 if TYPE_CHECKING:
     from ._sakz import ColorLike
 
-__all__ = ["Axes", "Colorbar", "Figure", "Scatter", "figure", "subplots"]
+__all__ = [
+    "Axes",
+    "Colorbar",
+    "Figure",
+    "Scatter",
+    "figure",
+    "preview_format",
+    "subplots",
+]
 
 
 def figure(

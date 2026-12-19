@@ -46,6 +46,8 @@ fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 
 Pass `zs=` to `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
+In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
+
 ### Rust
 
 ```rust

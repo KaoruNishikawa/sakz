@@ -46,3 +46,8 @@ def check_rejected() -> None:
     ax.set_xscale("symlog")  # type: ignore[arg-type]
     ax.legend(loc="top")  # type: ignore[arg-type]
     fig.savefig(42)  # type: ignore[arg-type]
+
+
+def check_preview() -> None:
+    sakz.preview_format("png", max_svg_bytes=10_000)
+    sakz.preview_format("jpeg")  # type: ignore[arg-type]

@@ -205,13 +205,24 @@ impl Figure {
 
     /// The figure as non-premultiplied RGBA pixels, row by row.
     pub fn to_rgba(&self) -> Result<Vec<u8>> {
+        self.rasterize(&self.to_svg())
+    }
+
+    /// PNG of `svg`, which must be this figure's [`Figure::to_svg`]; saves
+    /// drawing the figure again when the SVG is at hand.
+    pub(crate) fn svg_to_png(&self, svg: &str) -> Result<Vec<u8>> {
+        let (width, height) = self.size_px();
+        saver::encode_png(&self.rasterize(svg)?, width, height)
+    }
+
+    fn rasterize(&self, svg: &str) -> Result<Vec<u8>> {
         let (width, height) = self.size_px();
         let options = usvg::Options {
             fontdb: system_fonts(),
             ..Default::default()
         };
-        let tree = usvg::Tree::from_str(&self.to_svg(), &options)
-            .map_err(|err| Error::Render(err.to_string()))?;
+        let tree =
+            usvg::Tree::from_str(svg, &options).map_err(|err| Error::Render(err.to_string()))?;
         let mut pixmap = tiny_skia::Pixmap::new(width, height)
             .ok_or_else(|| Error::Render(format!("cannot create a {width}x{height} image")))?;
         resvg::render(
