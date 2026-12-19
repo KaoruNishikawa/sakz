@@ -1,0 +1,161 @@
+import threading
+
+import pytest
+
+import sakz
+
+
+@pytest.fixture
+def fig_ax():
+    return sakz.subplots()
+
+
+@pytest.fixture
+def ax(fig_ax):
+    return fig_ax[1]
+
+
+class TestScatter:
+    def test_returns_scatter(self, ax):
+        sc = ax.scatter([1, 2, 3], [3, 2, 1], label="points")
+        assert isinstance(sc, sakz.Scatter)
+        assert len(sc) == 3
+        assert sc.get_label() == "points"
+        sc.set_label("renamed")
+        assert sc.get_label() == "renamed"
+        assert repr(sc) == "<Scatter of 3 points>"
+
+    def test_accepts_any_sequence(self, ax):
+        sc = ax.scatter(range(4), (0.5, 1, 2, 4))
+        assert len(sc) == 4
+
+    def test_all_options(self, ax):
+        ax.scatter(
+            [1, 2, 3],
+            [3, 2, 1],
+            s=[10, 20, 30],
+            c=[0.1, 0.5, 0.9],
+            marker="D",
+            cmap="viridis_r",
+            norm="log",
+            vmin=0.1,
+            vmax=1.0,
+            alpha=0.5,
+            linewidths=2,
+            edgecolors="k",
+            zorder=3,
+        )
+        assert ax.figure.to_svg().count("<path") >= 3
+
+    def test_length_mismatch(self, ax):
+        with pytest.raises(ValueError, match="same length"):
+            ax.scatter([1, 2], [1])
+        with pytest.raises(ValueError, match="zs"):
+            ax.scatter([1, 2], [1, 2], zs=[1])
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"s": [1, 2]},
+            {"marker": "?"},
+            {"cmap": "nope"},
+            {"norm": "sqrt"},
+            {"alpha": 1.5},
+            {"linewidths": -1},
+            {"edgecolors": ["r", "g"]},
+            {"c": "notacolor"},
+            {"c": [1, 2]},
+            {"c": ["r", "g"]},
+            {"c": [(1.5, 0, 0)] * 3},
+            {"color": [0.1, 0.2, 0.3]},
+            {"c": "r", "color": "b"},
+        ],
+    )
+    def test_invalid_arguments(self, ax, kwargs):
+        with pytest.raises(ValueError):
+            ax.scatter([1, 2, 3], [1, 2, 3], **kwargs)
+
+
+class TestColors:
+    def test_single_color_forms(self, ax):
+        for c in ["red", "#39f", "C3", "0.5", (0.2, 0.4, 0.6), (0.2, 0.4, 0.6, 0.5)]:
+            ax.scatter([1, 2], [1, 2], c=c)
+
+    def test_color_cycle(self, ax):
+        ax.scatter([1], [1])
+        ax.scatter([2], [2])
+        svg = ax.figure.to_svg()
+        assert "#1f77b4" in svg and "#ff7f0e" in svg
+
+    def test_per_point_colors(self, ax):
+        ax.scatter([1, 2], [1, 2], c=["red", (0, 0, 1)])
+        svg = ax.figure.to_svg()
+        assert "#ff0000" in svg and "#0000ff" in svg
+
+    def test_values_matching_points_are_colormapped(self, ax):
+        # Three numbers for three points: values, not an RGB color
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], c=[0.0, 0.5, 1.0])
+        ax.figure.colorbar(sc)
+
+    def test_rgb_for_other_point_counts(self, ax):
+        sc = ax.scatter([1, 2], [1, 2], c=[1.0, 0.0, 0.0])
+        assert "#ff0000" in ax.figure.to_svg()
+        with pytest.raises(ValueError, match="no values"):
+            ax.figure.colorbar(sc)
+
+    def test_edgecolors(self, ax):
+        ax.scatter([1, 2], [1, 2], edgecolors="none")
+        ax.scatter([1, 2], [1, 2], edgecolors="face")
+        ax.scatter([1, 2], [1, 2], edgecolors=["k", "r"])
+        ax.scatter([1, 2], [1, 2], edgecolors=(0, 0, 0, 0.5))
+
+
+class TestColorbar:
+    def test_colorbar(self, fig_ax):
+        fig, ax = fig_ax
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], c=[1, 2, 3])
+        cb = fig.colorbar(sc, label="value")
+        assert isinstance(cb, sakz.Colorbar)
+        cb.set_label("renamed", fontsize=12)
+        svg = fig.to_svg()
+        assert "renamed" in svg and "linearGradient" in svg
+
+    def test_scatter_setters(self, fig_ax):
+        fig, ax = fig_ax
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], c=[1, 2, 3])
+        sc.set_cmap("plasma")
+        sc.set_clim(0, 10)
+        sc.set_alpha(0.3)
+        sc.set_zorder(5)
+        with pytest.raises(ValueError):
+            sc.set_cmap("nope")
+        with pytest.raises(ValueError):
+            sc.set_alpha(-0.1)
+        fig.colorbar(sc)
+        assert "10" in fig.to_svg()
+
+    def test_other_figure(self, fig_ax):
+        fig, _ = fig_ax
+        _, other = sakz.subplots()
+        sc = other.scatter([1], [1], c=[1])
+        with pytest.raises(ValueError, match="another figure"):
+            fig.colorbar(sc)
+
+
+def test_figures_render_in_threads():
+    errors = []
+
+    def draw(i):
+        try:
+            fig, ax = sakz.subplots()
+            ax.scatter(range(100), range(100), c=range(100))
+            assert fig.to_svg().startswith("<svg")
+        except Exception as err:  # noqa: BLE001
+            errors.append(err)
+
+    threads = [threading.Thread(target=draw, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []

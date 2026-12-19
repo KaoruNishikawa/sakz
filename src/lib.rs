@@ -26,7 +26,8 @@ pub mod style;
 pub mod text;
 pub mod transform;
 
-mod extern_api;
+#[cfg(feature = "python")]
+mod python;
 mod saver;
 mod ticks;
 

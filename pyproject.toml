@@ -4,27 +4,39 @@ version = "0.1.0"
 description = "Fast and simple plotting library."
 readme = "README.md"
 license = "MIT OR Apache-2.0"
-requires-python = ">=3.8"
-dependencies = ["cffi>=1.17.1"]
+requires-python = ">=3.9"
+dependencies = []
 
 [project.urls]
 Repository = "https://github.com/KaoruNishikawa/sakz"
 
-[project.scripts]
-
 [dependency-groups]
-dev = []
+dev = ["maturin>=1.0,<2.0", "pytest"]
 
 [build-system]
 requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"
 
 [tool.maturin]
-bindings = "cffi"
+bindings = "pyo3"
+features = ["python"]
 python-source = "python"
 module-name = "sakz._sakz"
 
+[tool.uv]
+# Don't install package versions published in the last week, to give the
+# ecosystem time to catch compromised or broken releases.
+exclude-newer = "1 week"
+# Rebuild the extension when the Rust code changes
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "src/**/*.rs" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+
 [tool.ruff]
 line-length = 88
-target-version = "py312"
-extend-exclude = ["python/sakz/_sakz"]
+target-version = "py39"
