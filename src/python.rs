@@ -938,6 +938,22 @@ impl PyAxes {
         })
     }
 
+    /// Hide the frame, ticks, tick labels and axis labels.
+    fn set_axis_off(&self, py: Python<'_>) -> PyResult<()> {
+        self.with(py, |axes| {
+            show_axis(axes, false);
+            Ok(())
+        })
+    }
+
+    /// Undo `set_axis_off`.
+    fn set_axis_on(&self, py: Python<'_>) -> PyResult<()> {
+        self.with(py, |axes| {
+            show_axis(axes, true);
+            Ok(())
+        })
+    }
+
     /// The direction 3D axes are seen from, in degrees; matplotlib's defaults
     /// where not given.
     #[pyo3(signature = (elev=None, azim=None))]
@@ -977,6 +993,13 @@ impl PyAxes {
     fn __repr__(&self) -> String {
         format!("<Axes {}>", self.index)
     }
+}
+
+fn show_axis(axes: &mut Axes, visible: bool) {
+    axes.xaxis().set_visible(visible);
+    axes.yaxis().set_visible(visible);
+    axes.zaxis().set_visible(visible);
+    axes.set_frame_on(visible);
 }
 
 fn check_tick_labels(ticks: &[f64], labels: Option<&[String]>) -> PyResult<()> {

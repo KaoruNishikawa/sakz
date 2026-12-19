@@ -91,6 +91,14 @@ class TestDecorations:
         with pytest.raises(ValueError):
             ax.margins(0.1, x=0.2)
 
+    def test_axis_off(self, ax):
+        ax.scatter([1, 2], [1, 2])
+        ax.set_xlabel("hidden")
+        ax.set_axis_off()
+        assert "hidden" not in ax.figure.to_svg()
+        ax.set_axis_on()
+        assert "hidden" in ax.figure.to_svg()
+
     def test_frame_and_facecolor(self, ax):
         ax.set_facecolor((0.9, 0.9, 1.0))
         ax.set_frame_on(False)

@@ -68,7 +68,7 @@ fn main() -> sakz::Result<()> {
 }
 ```
 
-More examples are in [`examples/`](examples); run them with `cargo run --example scatter`.
+More examples are in [`examples/`](examples). Run the Rust ones with `cargo run --example scatter`, and the Python ones with `uv run python examples/scatter.py`.
 
 ## Development
 

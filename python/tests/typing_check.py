@@ -1,0 +1,48 @@
+"""Expected types of the public API, checked by mypy in `test_typing.py`.
+
+Not run by pytest.
+"""
+
+from typing_extensions import assert_type
+
+import sakz
+
+
+def check_subplots(n: int, squeeze: bool) -> None:
+    assert_type(sakz.subplots(), tuple[sakz.Figure, sakz.Axes])
+    assert_type(sakz.subplots(1, 1), tuple[sakz.Figure, sakz.Axes])
+    assert_type(sakz.subplots(1, 3), tuple[sakz.Figure, list[sakz.Axes]])
+    assert_type(sakz.subplots(ncols=3), tuple[sakz.Figure, list[sakz.Axes]])
+    assert_type(sakz.subplots(2), tuple[sakz.Figure, list[sakz.Axes]])
+    assert_type(sakz.subplots(2, 1), tuple[sakz.Figure, list[sakz.Axes]])
+    assert_type(sakz.subplots(2, 2), tuple[sakz.Figure, list[list[sakz.Axes]]])
+    assert_type(
+        sakz.subplots(1, 1, squeeze=False), tuple[sakz.Figure, list[list[sakz.Axes]]]
+    )
+    assert_type(
+        sakz.subplots(n, n, squeeze=squeeze),
+        tuple[sakz.Figure, sakz.Axes | list[sakz.Axes] | list[list[sakz.Axes]]],
+    )
+
+    fig = sakz.figure()
+    assert_type(fig.subplots(), sakz.Axes)
+    assert_type(fig.subplots(1, 4), list[sakz.Axes])
+    assert_type(fig.subplots(3, 3), list[list[sakz.Axes]])
+
+
+def check_axes() -> None:
+    fig, ax = sakz.subplots()
+    sc = ax.scatter([1, 2], [3, 4], c=[0.1, 0.2], marker="o")
+    assert_type(sc, sakz.Scatter)
+    assert_type(fig.colorbar(sc, label="value"), sakz.Colorbar)
+    assert_type(ax.get_xlim(), tuple[float, float])
+    assert_type(ax.figure, sakz.Figure)
+    assert_type(fig.axes, list[sakz.Axes])
+    assert_type(fig.dpi, float)
+
+
+def check_rejected() -> None:
+    fig, ax = sakz.subplots()
+    ax.set_xscale("symlog")  # type: ignore[arg-type]
+    ax.legend(loc="top")  # type: ignore[arg-type]
+    fig.savefig(42)  # type: ignore[arg-type]

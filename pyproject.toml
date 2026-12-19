@@ -11,7 +11,7 @@ dependencies = []
 Repository = "https://github.com/KaoruNishikawa/sakz"
 
 [dependency-groups]
-dev = ["maturin>=1.0,<2.0", "pytest"]
+dev = ["maturin>=1.0,<2.0", "mypy>=1.19.1", "pytest"]
 
 [build-system]
 requires = ["maturin>=1.0,<2.0"]
@@ -36,6 +36,10 @@ cache-keys = [
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
+
+[tool.mypy]
+files = ["python/sakz", "python/tests/typing_check.py", "examples"]
+strict = true
 
 [tool.ruff]
 line-length = 88
