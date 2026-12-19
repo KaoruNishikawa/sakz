@@ -11,7 +11,14 @@ dependencies = []
 Repository = "https://github.com/KaoruNishikawa/sakz"
 
 [dependency-groups]
-dev = ["maturin>=1.0,<2.0", "mypy>=1.19.1", "pytest"]
+dev = [
+    "ipykernel>=6.31.0",
+    "jupyter>=1.1.1",
+    "maturin>=1.0,<2.0",
+    "mypy>=1.19.1",
+    "notebook>=7.5.8",
+    "pytest",
+]
 
 [build-system]
 requires = ["maturin>=1.0,<2.0"]
