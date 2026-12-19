@@ -1,23 +1,86 @@
-use svg::node::element::{Circle, Group};
+use std::borrow::Cow;
+
+use svg::node::element::{Group, Path};
 
 use super::{px, Artist, RenderContext};
-use crate::style::Color;
+use crate::style::{Color, ColorMapping, Colormap, Marker, Norm, TAB10};
 use crate::transform::{DataLimits, Scale, Transform};
 
-/// A scatter plot: one marker at each `(x, y)`.
+/// How the inside of markers is colored, like matplotlib's `c`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FaceColor {
+    /// The same color for every point.
+    Single(Color),
+    /// A color for each point.
+    PerPoint(Vec<Color>),
+    /// A value for each point, mapped to a color through the colormap.
+    Values(Vec<f64>),
+}
+
+/// How the outline of markers is colored, like matplotlib's `edgecolors`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EdgeColor {
+    /// The same as the face color.
+    Face,
+    /// No outline.
+    None,
+    Single(Color),
+    PerPoint(Vec<Color>),
+}
+
+/// Parses `"face"`, `"none"` or a color.
 ///
-/// Create it with [`Axes::scatter`](crate::Axes::scatter), then chain setters:
+/// # Panics
+///
+/// Panics if the string is none of those; see [`Color::parse`].
+impl From<&str> for EdgeColor {
+    fn from(spec: &str) -> Self {
+        match spec {
+            "face" => EdgeColor::Face,
+            "none" => EdgeColor::None,
+            _ => EdgeColor::Single(Color::from(spec)),
+        }
+    }
+}
+
+impl From<Color> for EdgeColor {
+    fn from(color: Color) -> Self {
+        EdgeColor::Single(color)
+    }
+}
+
+/// A scatter plot: a marker at each `(x, y)`, whose size and color can vary
+/// from point to point.
+///
+/// Create it with [`Axes::scatter`](crate::Axes::scatter), then chain setters
+/// named after matplotlib's arguments:
 ///
 /// ```
 /// let mut fig = sakz::Figure::new();
-/// fig.gca().scatter(vec![1.0, 2.0], vec![3.0, 4.0]).color("red").size(64.0);
+/// fig.gca()
+///     .scatter(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
+///     .values(vec![0.1, 0.5, 0.9])
+///     .cmap("plasma")
+///     .marker("^")
+///     .sizes(vec![20.0, 40.0, 80.0]);
 /// ```
+///
+/// Setters that take a value for each point panic if it does not have one
+/// value, or one for each point.
 #[derive(Clone, Debug)]
 pub struct Scatter {
     x: Vec<f64>,
     y: Vec<f64>,
-    size: f64,
-    color: Color,
+    sizes: Vec<f64>,
+    marker: Marker,
+    face: FaceColor,
+    cmap: Colormap,
+    norm: Norm,
+    vmin: Option<f64>,
+    vmax: Option<f64>,
+    alpha: Option<f64>,
+    edge: EdgeColor,
+    linewidth: f64,
     label: Option<String>,
     zorder: f64,
 }
@@ -38,22 +101,113 @@ impl Scatter {
         Self {
             x,
             y,
-            size: 36.0,
-            color: crate::style::TAB10[0],
+            sizes: vec![36.0],
+            marker: Marker::Circle,
+            face: FaceColor::Single(TAB10[0]),
+            cmap: Colormap::default(),
+            norm: Norm::Linear,
+            vmin: None,
+            vmax: None,
+            alpha: None,
+            edge: EdgeColor::Face,
+            linewidth: 1.5,
             label: None,
             zorder: 1.0,
         }
     }
 
+    pub fn len(&self) -> usize {
+        self.x.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.x.is_empty()
+    }
+
     /// Marker area in points squared, like matplotlib's `s`. Default `36`.
     pub fn size(&mut self, size: f64) -> &mut Self {
-        self.size = size;
+        self.sizes = vec![size];
         self
     }
 
-    /// Marker color.
+    /// Marker area in points squared, for each point.
+    pub fn sizes(&mut self, sizes: impl Into<Vec<f64>>) -> &mut Self {
+        self.sizes = self.checked("sizes", sizes.into());
+        self
+    }
+
+    /// Marker shape, as a [`Marker`] or a matplotlib code such as `"s"`.
+    pub fn marker(&mut self, marker: impl Into<Marker>) -> &mut Self {
+        self.marker = marker.into();
+        self
+    }
+
+    /// One color for every point.
     pub fn color(&mut self, color: impl Into<Color>) -> &mut Self {
-        self.color = color.into();
+        self.face = FaceColor::Single(color.into());
+        self
+    }
+
+    /// A color for each point.
+    pub fn colors<C: Into<Color>>(&mut self, colors: impl IntoIterator<Item = C>) -> &mut Self {
+        let colors = colors.into_iter().map(Into::into).collect();
+        self.face = FaceColor::PerPoint(self.checked("colors", colors));
+        self
+    }
+
+    /// A value for each point, colored through the colormap. Points whose
+    /// value is NaN, or not positive with a log norm, are not drawn.
+    pub fn values(&mut self, values: impl Into<Vec<f64>>) -> &mut Self {
+        self.face = FaceColor::Values(self.checked("values", values.into()));
+        self
+    }
+
+    /// Colormap for [`Scatter::values`], as a [`Colormap`] or a name such as
+    /// `"viridis"`.
+    pub fn cmap(&mut self, cmap: impl Into<Colormap>) -> &mut Self {
+        self.cmap = cmap.into();
+        self
+    }
+
+    pub fn norm(&mut self, norm: Norm) -> &mut Self {
+        self.norm = norm;
+        self
+    }
+
+    /// The value mapped to the low end of the colormap. Default: the smallest value.
+    pub fn vmin(&mut self, vmin: f64) -> &mut Self {
+        self.vmin = Some(vmin);
+        self
+    }
+
+    /// The value mapped to the high end of the colormap. Default: the largest value.
+    pub fn vmax(&mut self, vmax: f64) -> &mut Self {
+        self.vmax = Some(vmax);
+        self
+    }
+
+    /// Opacity of faces and edges, replacing the alpha of their colors.
+    pub fn alpha(&mut self, alpha: f64) -> &mut Self {
+        self.alpha = Some(alpha.clamp(0.0, 1.0));
+        self
+    }
+
+    /// Outline color: `"face"` (default), `"none"`, or a color.
+    pub fn edgecolor(&mut self, edge: impl Into<EdgeColor>) -> &mut Self {
+        self.edge = edge.into();
+        self
+    }
+
+    /// An outline color for each point.
+    pub fn edgecolors<C: Into<Color>>(&mut self, colors: impl IntoIterator<Item = C>) -> &mut Self {
+        let colors = colors.into_iter().map(Into::into).collect();
+        self.edge = EdgeColor::PerPoint(self.checked("edgecolors", colors));
+        self
+    }
+
+    /// Outline width in points. Default `1.5`.
+    pub fn linewidth(&mut self, width: f64) -> &mut Self {
+        self.linewidth = width.max(0.0);
         self
     }
 
@@ -69,31 +223,127 @@ impl Scatter {
         self
     }
 
-    pub fn len(&self) -> usize {
-        self.x.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.x.is_empty()
+    fn checked<T>(&self, name: &str, values: Vec<T>) -> Vec<T> {
+        assert!(
+            values.len() == 1 || values.len() == self.len(),
+            "{name} must have 1 or {} elements, got {}",
+            self.len(),
+            values.len()
+        );
+        values
     }
 
     fn points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
         self.x.iter().copied().zip(self.y.iter().copied())
     }
 
-    fn style_group(&self) -> Group {
-        Group::new()
-            .set("fill", self.color.to_hex_rgb())
-            .set("fill-opacity", self.color.a)
+    fn mapping(&self) -> Option<ColorMapping> {
+        let FaceColor::Values(values) = &self.face else {
+            return None;
+        };
+        let scale = self.norm.scale();
+        let valid = values.iter().copied().filter(|v| scale.is_valid(*v));
+        let (lo, hi) = valid.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v), hi.max(v))
+        });
+        let fallback = match self.norm {
+            Norm::Linear => (0.0, 1.0),
+            Norm::Log => (1.0, 10.0),
+        };
+        let (lo, hi) = if lo <= hi { (lo, hi) } else { fallback };
+        Some(ColorMapping {
+            cmap: self.cmap.clone(),
+            norm: self.norm,
+            range: (self.vmin.unwrap_or(lo), self.vmax.unwrap_or(hi)),
+        })
     }
 
-    fn marker(&self, ctx: &RenderContext, (x, y): (f64, f64)) -> Circle {
+    /// Face and edge color of the `i`-th point, or `None` if it has no color.
+    fn colors_of(
+        &self,
+        i: usize,
+        mapping: Option<&ColorMapping>,
+    ) -> Option<(Color, Option<Color>)> {
+        let pick = |colors: &[Color]| colors[if colors.len() == 1 { 0 } else { i }];
+        let mut face = match &self.face {
+            FaceColor::Single(color) => *color,
+            FaceColor::PerPoint(colors) => pick(colors),
+            FaceColor::Values(values) => {
+                let value = values[if values.len() == 1 { 0 } else { i }];
+                mapping?.color(value)?
+            }
+        };
+        let mut edge = match &self.edge {
+            EdgeColor::Face => Some(face),
+            EdgeColor::None => None,
+            EdgeColor::Single(color) => Some(*color),
+            EdgeColor::PerPoint(colors) => Some(pick(colors)),
+        };
+        if let Some(alpha) = self.alpha {
+            face = face.with_alpha(alpha);
+            edge = edge.map(|e| e.with_alpha(alpha));
+        }
+        Some((face, edge))
+    }
+
+    fn size_of(&self, i: usize) -> f64 {
+        self.sizes[if self.sizes.len() == 1 { 0 } else { i }]
+    }
+
+    /// Draw the `i`-th marker centered at `center`, in pixels. `shared_d` is
+    /// the marker outline when every point has the same size.
+    fn marker_element(
+        &self,
+        ctx: &RenderContext,
+        i: usize,
+        center: (f64, f64),
+        mapping: Option<&ColorMapping>,
+        shared_d: Option<&str>,
+    ) -> Option<Path> {
+        let (face, edge) = self.colors_of(i, mapping)?;
+        let d: Cow<str> = match shared_d {
+            Some(d) => Cow::Borrowed(d),
+            None => Cow::Owned(self.marker_d(ctx, self.size_of(i))?),
+        };
+
+        let mut path = Path::new().set("d", d.as_ref()).set(
+            "transform",
+            format!("translate({} {})", px(center.0), px(center.1)),
+        );
+        // NOTE: Line markers have no inside, so they are drawn in the face color
+        let (fill, stroke) = if self.marker.is_filled() {
+            (Some(face), edge)
+        } else {
+            (None, Some(face))
+        };
+        path = match fill {
+            Some(fill) => with_paint(path, "fill", fill),
+            None => path.set("fill", "none"),
+        };
+        if let Some(stroke) = stroke.filter(|_| self.linewidth > 0.0) {
+            path = with_paint(path, "stroke", stroke);
+        }
+        Some(path)
+    }
+
+    fn marker_d(&self, ctx: &RenderContext, size: f64) -> Option<String> {
         // NOTE: `size` is an area, as in matplotlib
-        let radius = ctx.points_to_px(self.size.max(0.0).sqrt()) / 2.0;
-        Circle::new()
-            .set("cx", px(x))
-            .set("cy", px(y))
-            .set("r", px(radius))
+        (size > 0.0).then(|| self.marker.path(ctx.points_to_px(size.sqrt())))
+    }
+
+    fn style_group(&self, ctx: &RenderContext) -> Group {
+        Group::new()
+            .set("stroke-width", px(ctx.points_to_px(self.linewidth)))
+            .set("stroke-linejoin", "round")
+    }
+}
+
+fn with_paint(path: Path, attribute: &str, color: Color) -> Path {
+    let path = path.set(attribute, color.to_hex_rgb());
+    if color.a < 1.0 {
+        path.set(format!("{attribute}-opacity"), color.a)
+    } else {
+        path
     }
 }
 
@@ -103,17 +353,33 @@ impl Artist for Scatter {
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
-        let mut group = self.style_group();
-        for (x, y) in self.points() {
-            if let Some(center) = ctx.transform.apply(x, y) {
-                group = group.add(self.marker(ctx, center));
+        let mapping = self.mapping();
+        let shared_d = match self.sizes.as_slice() {
+            [size] => match self.marker_d(ctx, *size) {
+                Some(d) => Some(d),
+                None => return Group::new(),
+            },
+            _ => None,
+        };
+
+        let mut group = self.style_group(ctx);
+        for (i, (x, y)) in self.points().enumerate() {
+            let Some(center) = ctx.transform.apply(x, y) else {
+                continue;
+            };
+            let marker = self.marker_element(ctx, i, center, mapping.as_ref(), shared_d.as_deref());
+            if let Some(marker) = marker {
+                group = group.add(marker);
             }
         }
         group
     }
 
     fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64)) -> Option<Group> {
-        Some(self.style_group().add(self.marker(ctx, center)))
+        let mapping = self.mapping();
+        let first = (0..self.len()).find(|i| self.colors_of(*i, mapping.as_ref()).is_some())?;
+        let marker = self.marker_element(ctx, first, center, mapping.as_ref(), None)?;
+        Some(self.style_group(ctx).add(marker))
     }
 
     fn display_points(&self, transform: &Transform) -> Vec<(f64, f64)> {
@@ -128,5 +394,79 @@ impl Artist for Scatter {
 
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
+    }
+
+    fn color_mapping(&self) -> Option<ColorMapping> {
+        self.mapping()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transform::Rect;
+
+    fn render(scatter: &Scatter) -> String {
+        let transform = Transform {
+            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+            xlim: (0.0, 10.0),
+            ylim: (0.0, 10.0),
+            xscale: Scale::Linear,
+            yscale: Scale::Linear,
+        };
+        let ctx = RenderContext {
+            transform: &transform,
+            dpi: 72.0,
+        };
+        scatter.render(&ctx).to_string()
+    }
+
+    #[test]
+    fn maps_values_to_colors() {
+        let mut scatter = Scatter::new(vec![1.0, 2.0, 3.0], vec![1.0, 2.0, 3.0]);
+        scatter.values(vec![0.0, f64::NAN, 10.0]).cmap("gray");
+        let svg = render(&scatter);
+        assert!(svg.contains(r##"fill="#000000""##));
+        assert!(svg.contains(r##"fill="#ffffff""##));
+        // NOTE: The NaN value is not drawn
+        assert_eq!(svg.matches("<path").count(), 2);
+    }
+
+    #[test]
+    fn uses_vmin_and_vmax() {
+        let mut scatter = Scatter::new(vec![1.0], vec![1.0]);
+        scatter.values(vec![5.0]).cmap("gray").vmin(0.0).vmax(10.0);
+        assert!(render(&scatter).contains(r##"fill="#808080""##));
+    }
+
+    #[test]
+    fn draws_line_markers_with_face_color() {
+        let mut scatter = Scatter::new(vec![1.0], vec![1.0]);
+        scatter.marker("x").color("red").edgecolor("blue");
+        let svg = render(&scatter);
+        assert!(svg.contains(r##"fill="none""##));
+        assert!(svg.contains(r##"stroke="#ff0000""##));
+    }
+
+    #[test]
+    fn applies_alpha_and_edges() {
+        let mut scatter = Scatter::new(vec![1.0], vec![1.0]);
+        scatter.color("red").edgecolor("none").alpha(0.5);
+        let svg = render(&scatter);
+        assert!(svg.contains(r#"fill-opacity="0.5""#));
+        assert!(!svg.contains("stroke=\""));
+    }
+
+    #[test]
+    fn skips_points_with_zero_size() {
+        let mut scatter = Scatter::new(vec![1.0, 2.0], vec![1.0, 2.0]);
+        scatter.sizes(vec![0.0, 4.0]);
+        assert_eq!(render(&scatter).matches("<path").count(), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "sizes must have 1 or 2 elements, got 3")]
+    fn rejects_mismatched_lengths() {
+        Scatter::new(vec![1.0, 2.0], vec![1.0, 2.0]).sizes(vec![1.0, 2.0, 3.0]);
     }
 }

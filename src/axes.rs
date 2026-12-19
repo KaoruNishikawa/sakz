@@ -6,6 +6,7 @@ use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
 
 use crate::artists::{px, Artist, RenderContext, Scatter};
 use crate::axis::{Axis, Orientation};
+use crate::colorbar::{self, Colorbar};
 use crate::legend::Legend;
 use crate::style::{Color, TAB10};
 use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
@@ -34,6 +35,7 @@ pub struct Axes {
     yaxis: Axis,
     title: Option<Label>,
     legend: Option<Legend>,
+    colorbar: Option<Colorbar>,
     aspect: Aspect,
     facecolor: Color,
     frame_on: bool,
@@ -48,6 +50,7 @@ impl Default for Axes {
             yaxis: Axis::default(),
             title: None,
             legend: None,
+            colorbar: None,
             aspect: Aspect::Auto,
             facecolor: Color::WHITE,
             frame_on: true,
@@ -205,6 +208,18 @@ impl Axes {
         self.legend.get_or_insert_with(Legend::default)
     }
 
+    /// Show a colorbar to the right, for the colors of the last artist that
+    /// maps values to colors, and return it to configure it. The axes area
+    /// shrinks to make room for it.
+    pub fn colorbar(&mut self) -> &mut Colorbar {
+        self.colorbar.get_or_insert_with(Colorbar::default)
+    }
+
+    pub fn remove_colorbar(&mut self) -> &mut Self {
+        self.colorbar = None;
+        self
+    }
+
     pub fn remove_legend(&mut self) -> &mut Self {
         self.legend = None;
         self
@@ -274,6 +289,21 @@ impl Axes {
 
     /// Draw the axes into `rect`. `id` must be unique in the document.
     pub(crate) fn render(&self, rect: Rect, dpi: f64, id: &str) -> Group {
+        let colorbar = self.colorbar.as_ref().and_then(|c| {
+            let mapping = match c.artist() {
+                Some(i) => self.artists.get(i)?.color_mapping(),
+                None => self.artists.iter().rev().find_map(|a| a.color_mapping()),
+            };
+            mapping.map(|m| (c, m))
+        });
+        let full_width = rect.width;
+        let rect = match colorbar {
+            Some(_) => Rect {
+                width: rect.width * (1.0 - colorbar::FRACTION - colorbar::PAD),
+                ..rect
+            },
+            None => rect,
+        };
         let transform = self.transform(rect);
         let rect = transform.rect;
         let ctx = RenderContext {
@@ -333,6 +363,11 @@ impl Axes {
                 style.bold,
                 at,
             ));
+        }
+
+        if let Some((colorbar, mapping)) = &colorbar {
+            let bar = Colorbar::place(rect, full_width);
+            group = group.add(colorbar.render(mapping, bar, dpi, &format!("{id}-colorbar")));
         }
 
         if let Some(legend) = &self.legend {

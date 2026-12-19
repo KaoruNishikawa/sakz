@@ -15,6 +15,7 @@
 pub mod artists;
 pub mod axes;
 pub mod axis;
+pub mod colorbar;
 pub mod error;
 pub mod figure;
 pub mod legend;
@@ -27,12 +28,13 @@ mod extern_api;
 mod saver;
 mod ticks;
 
-pub use artists::{Artist, Scatter};
+pub use artists::{Artist, EdgeColor, FaceColor, Scatter};
 pub use axes::{Aspect, Axes};
 pub use axis::{Axis, TickDirection, TickParams};
+pub use colorbar::Colorbar;
 pub use error::{Error, Result};
 pub use figure::{Figure, SubplotParams};
 pub use legend::{Legend, LegendLoc};
-pub use style::{Color, Dash, LineStyle};
+pub use style::{BuiltinColormap, Color, Colormap, Dash, LineStyle, Marker, Norm};
 pub use text::{Label, RichText, TextStyle};
 pub use transform::Scale;

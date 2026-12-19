@@ -11,9 +11,10 @@ use std::any::Any;
 
 use svg::node::element::Group;
 
+use crate::style::ColorMapping;
 use crate::transform::{DataLimits, Scale, Transform};
 
-pub use scatter::Scatter;
+pub use scatter::{EdgeColor, FaceColor, Scatter};
 
 /// What an artist needs to know to draw itself.
 pub struct RenderContext<'a> {
@@ -59,9 +60,16 @@ pub trait Artist: Any {
     fn display_points(&self, _transform: &Transform) -> Vec<(f64, f64)> {
         Vec::new()
     }
+
+    /// How the artist maps values to colors, if it does, for a colorbar.
+    fn color_mapping(&self) -> Option<ColorMapping> {
+        None
+    }
 }
 
 /// Round a pixel value, to keep SVG output small.
 pub(crate) fn px(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
+    let rounded = (v * 100.0).round() / 100.0;
+    // NOTE: Adding zero turns -0 into 0, which would print as "-0"
+    rounded + 0.0
 }
