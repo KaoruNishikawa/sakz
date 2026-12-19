@@ -1,9 +1,47 @@
 //! Encoders for the output formats.
 
+use std::path::Path;
+use std::str::FromStr;
+
 use image::{ExtendedColorType, ImageEncoder};
 use svg2pdf::{ConversionOptions, PageOptions};
 
 use crate::error::{Error, Result};
+
+/// A file format a figure can be saved in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Svg,
+    Png,
+    Jpeg,
+    WebP,
+    Pdf,
+}
+
+impl ImageFormat {
+    /// The format named by the extension of `path`.
+    pub fn from_path(path: &Path) -> Result<Self> {
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        extension.parse()
+    }
+}
+
+impl FromStr for ImageFormat {
+    type Err = Error;
+
+    /// Parse a file extension, ignoring case: `svg`, `png`, `jpg` or `jpeg`,
+    /// `webp`, or `pdf`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "svg" => Ok(ImageFormat::Svg),
+            "png" => Ok(ImageFormat::Png),
+            "jpg" | "jpeg" => Ok(ImageFormat::Jpeg),
+            "webp" => Ok(ImageFormat::WebP),
+            "pdf" => Ok(ImageFormat::Pdf),
+            _ => Err(Error::UnsupportedFormat(s.to_string())),
+        }
+    }
+}
 
 fn render_error(err: impl std::fmt::Display) -> Error {
     Error::Render(err.to_string())

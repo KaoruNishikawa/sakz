@@ -8,7 +8,7 @@ use svg::Document;
 
 use crate::axes::Axes;
 use crate::error::{Error, Result};
-use crate::saver;
+use crate::saver::{self, ImageFormat};
 use crate::style::Color;
 use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
 use crate::transform::Rect;
@@ -217,26 +217,28 @@ impl Figure {
             .collect())
     }
 
-    /// Save the figure. The format is chosen from the extension: `svg`,
-    /// `png`, `jpg`/`jpeg`, `webp` or `pdf`.
+    /// The figure encoded in the given format.
+    pub fn to_bytes(&self, format: ImageFormat) -> Result<Vec<u8>> {
+        let (width, height) = self.size_px();
+        match format {
+            ImageFormat::Svg => Ok(self.to_svg().into_bytes()),
+            ImageFormat::Png => saver::encode_png(&self.to_rgba()?, width, height),
+            ImageFormat::Jpeg => saver::encode_jpeg(&self.to_rgba()?, width, height),
+            ImageFormat::WebP => saver::encode_webp(&self.to_rgba()?, width, height),
+            ImageFormat::Pdf => saver::encode_pdf(&self.to_svg()),
+        }
+    }
+
+    /// Save the figure, in the format its extension names; see
+    /// [`ImageFormat::from_path`].
     pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
         let path = path.as_ref();
-        let extension = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let (width, height) = self.size_px();
+        self.save_as(path, ImageFormat::from_path(path)?)
+    }
 
-        let bytes = match extension.as_str() {
-            "svg" => self.to_svg().into_bytes(),
-            "png" => saver::encode_png(&self.to_rgba()?, width, height)?,
-            "jpg" | "jpeg" => saver::encode_jpeg(&self.to_rgba()?, width, height)?,
-            "webp" => saver::encode_webp(&self.to_rgba()?, width, height)?,
-            "pdf" => saver::encode_pdf(&self.to_svg())?,
-            _ => return Err(Error::UnsupportedFormat(extension)),
-        };
-        std::fs::write(path, bytes)?;
+    /// Save the figure in the given format, whatever the extension.
+    pub fn save_as(&self, path: impl AsRef<Path>, format: ImageFormat) -> Result<()> {
+        std::fs::write(path, self.to_bytes(format)?)?;
         Ok(())
     }
 }

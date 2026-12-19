@@ -35,6 +35,7 @@ pub use colorbar::Colorbar;
 pub use error::{Error, Result};
 pub use figure::{Figure, SubplotParams};
 pub use legend::{Legend, LegendLoc};
+pub use saver::ImageFormat;
 pub use style::{BuiltinColormap, Color, Colormap, Dash, LineStyle, Marker, Norm};
 pub use text::{Label, RichText, TextStyle};
 pub use transform::Scale;
