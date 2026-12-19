@@ -80,6 +80,7 @@ The Python package is built with [maturin](https://www.maturin.rs) through [uv](
 uv sync            # build the extension and install it with the dev tools
 uv run pytest      # Python tests
 cargo test         # Rust tests
+uv run --group benchmark python benchmarks/scatter.py  # time sakz against matplotlib
 ```
 
 Both Cargo (`.cargo/config.toml`) and uv (`pyproject.toml`) only resolve to package versions published at least a week ago.
