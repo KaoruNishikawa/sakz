@@ -1,178 +1,280 @@
-use std::fs::File;
-use std::io::prelude::Write;
+//! The top level container: a canvas holding a grid of axes.
 
-use crate::plotters::Plot;
-use crate::saver;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
-use resvg;
+use svg::node::element::Rectangle;
 use svg::Document;
-use tiny_skia;
-use tiny_skia_path;
-use usvg;
 
-pub enum CoordinateSystem {
-    Cartesian,
-    Polar,
-    Spherical,
-    Cylindrical,
+use crate::axes::Axes;
+use crate::error::{Error, Result};
+use crate::saver;
+use crate::style::Color;
+use crate::transform::Rect;
+
+/// Positions of the subplot grid, as fractions of the figure size, same as
+/// matplotlib's `subplotpars`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SubplotParams {
+    pub left: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub top: f64,
+    /// Horizontal space between subplots, as a fraction of the average width.
+    pub wspace: f64,
+    /// Vertical space between subplots, as a fraction of the average height.
+    pub hspace: f64,
 }
 
-pub struct Figure<'a> {
-    pub title: String,
-    pub coordinate: CoordinateSystem,
-    pub size: (f64, f64),
-    pub aspect: Option<f64>,
-    pub subfigures: Vec<Figure<'a>>,
-    pub plots: Vec<&'a dyn Plot>, // TODO: assign valid type
-    pub legend: (),               // TODO: assign valid type
-}
-
-impl Default for Figure<'_> {
+impl Default for SubplotParams {
     fn default() -> Self {
         Self {
-            title: "Figure".to_string(),
-            coordinate: CoordinateSystem::Cartesian,
-            size: (800.0, 600.0),
-            aspect: None,
-            subfigures: Vec::new(),
-            plots: Vec::new(),
-            legend: (),
+            left: 0.125,
+            right: 0.9,
+            bottom: 0.11,
+            top: 0.88,
+            wspace: 0.2,
+            hspace: 0.2,
         }
     }
 }
 
-impl<'a> Figure<'a> {
-    pub fn new(title: &str) -> Self {
-        let default = Self::default();
+/// A figure: the whole image, holding one or more [`Axes`] in a grid.
+///
+/// ```no_run
+/// let mut fig = sakz::Figure::new();
+/// fig.gca().scatter(vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 1.0]);
+/// fig.save("scatter.png").unwrap();
+/// ```
+pub struct Figure {
+    figsize: (f64, f64),
+    dpi: f64,
+    facecolor: Color,
+    subplotpars: SubplotParams,
+    grid: (usize, usize),
+    axes: Vec<Axes>,
+}
+
+impl Default for Figure {
+    fn default() -> Self {
         Self {
-            title: title.to_string(),
-            ..default
+            figsize: (6.4, 4.8),
+            dpi: 100.0,
+            facecolor: Color::WHITE,
+            subplotpars: SubplotParams::default(),
+            grid: (0, 0),
+            axes: Vec::new(),
         }
     }
+}
 
-    fn tree(&self) -> Document {
-        let mut tree = Document::new();
-        for subfigure in &self.subfigures {
-            let subfigure_tree = subfigure.tree();
-            tree = tree.add(subfigure_tree);
-        }
-        for plot in &self.plots {
-            tree = tree.add(plot.render(self.size, self.aspect));
-        }
-        tree
+impl Figure {
+    /// A 6.4 x 4.8 inch figure at 100 dpi, with no axes.
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    fn render(&self) -> String {
-        self.tree().to_string()
+    /// Figure size in inches. The image is `size * dpi` pixels.
+    pub fn set_size_inches(&mut self, width: f64, height: f64) -> &mut Self {
+        self.figsize = (width, height);
+        self
     }
 
-    fn rasterize(&self, include_alpha: bool) -> Vec<u8> {
-        let width = self.size.0 as u32;
-        let height = self.size.1 as u32;
+    /// Pixels per inch. Changes the image size, but not the layout.
+    pub fn set_dpi(&mut self, dpi: f64) -> &mut Self {
+        self.dpi = dpi;
+        self
+    }
 
-        let svg_image = self.render();
-        let tree = usvg::Tree::from_str(&svg_image, &usvg::Options::default()).unwrap();
-        let mut pixmap = tiny_skia::Pixmap::new(width, height).unwrap();
-        let mut pixmap = pixmap.as_mut();
-        resvg::render(&tree, tiny_skia_path::Transform::identity(), &mut pixmap);
+    pub fn set_facecolor(&mut self, color: impl Into<Color>) -> &mut Self {
+        self.facecolor = color.into();
+        self
+    }
 
-        let mut image_data = pixmap.data_mut().to_owned();
+    pub fn subplots_adjust(&mut self, params: SubplotParams) -> &mut Self {
+        self.subplotpars = params;
+        self
+    }
 
-        if !include_alpha {
-            // NOTE: Convert to dimmed colors, based on alpha value
-            for i in (0..image_data.len()).step_by(4) {
-                let r = image_data[i];
-                let g = image_data[i + 1];
-                let b = image_data[i + 2];
-                let a = image_data[i + 3] as f64 / 255.0;
+    /// Image size in pixels.
+    pub fn size_px(&self) -> (u32, u32) {
+        (
+            (self.figsize.0 * self.dpi).round() as u32,
+            (self.figsize.1 * self.dpi).round() as u32,
+        )
+    }
 
-                if a < 1.0 {
-                    image_data[i] = (r as f64 * a + 255.0 * (1.0 - a)).round() as u8;
-                    image_data[i + 1] = (g as f64 * a + 255.0 * (1.0 - a)).round() as u8;
-                    image_data[i + 2] = (b as f64 * a + 255.0 * (1.0 - a)).round() as u8;
-                }
-            }
+    /// Replace the axes with a grid of `nrows` x `ncols` new axes, and return
+    /// them in row-major order.
+    pub fn subplots(&mut self, nrows: usize, ncols: usize) -> &mut [Axes] {
+        assert!(nrows > 0 && ncols > 0, "nrows and ncols must be positive");
+        self.grid = (nrows, ncols);
+        self.axes = (0..nrows * ncols).map(|_| Axes::new()).collect();
+        &mut self.axes
+    }
 
-            // NOTE: Remove alpha channel
-            let mut idx = -1;
-            image_data.retain(|_| {
-                idx += 1;
-                idx % 4 != 3
+    /// The current axes: the first one, created if the figure has none.
+    pub fn gca(&mut self) -> &mut Axes {
+        if self.axes.is_empty() {
+            self.subplots(1, 1);
+        }
+        &mut self.axes[0]
+    }
+
+    pub fn axes(&self) -> &[Axes] {
+        &self.axes
+    }
+
+    pub fn axes_mut(&mut self) -> &mut [Axes] {
+        &mut self.axes
+    }
+
+    /// Pixel rectangle of the `index`-th cell of the subplot grid.
+    fn subplot_rect(&self, index: usize) -> Rect {
+        let (nrows, ncols) = self.grid;
+        let (w, h) = (self.figsize.0 * self.dpi, self.figsize.1 * self.dpi);
+        let p = &self.subplotpars;
+
+        let total_w = (p.right - p.left) * w;
+        let total_h = (p.top - p.bottom) * h;
+        // NOTE: Same as matplotlib's GridSpec: n cells and n - 1 gaps, where a
+        // gap is `wspace` times a cell
+        let cell_w = total_w / (ncols as f64 + p.wspace * (ncols as f64 - 1.0));
+        let cell_h = total_h / (nrows as f64 + p.hspace * (nrows as f64 - 1.0));
+        let (row, col) = (index / ncols, index % ncols);
+
+        Rect::new(
+            p.left * w + col as f64 * cell_w * (1.0 + p.wspace),
+            (1.0 - p.top) * h + row as f64 * cell_h * (1.0 + p.hspace),
+            cell_w,
+            cell_h,
+        )
+    }
+
+    /// The figure as an SVG document.
+    pub fn to_svg(&self) -> String {
+        let (w, h) = (self.figsize.0 * self.dpi, self.figsize.1 * self.dpi);
+        let mut doc = Document::new()
+            .set("width", w)
+            .set("height", h)
+            .set("viewBox", (0, 0, w, h))
+            .add(
+                Rectangle::new()
+                    .set("width", w)
+                    .set("height", h)
+                    .set("fill", self.facecolor.to_hex_rgb())
+                    .set("fill-opacity", self.facecolor.a),
+            );
+        for (i, axes) in self.axes.iter().enumerate() {
+            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, &format!("axes{i}")));
+        }
+        doc.to_string()
+    }
+
+    /// The figure as non-premultiplied RGBA pixels, row by row.
+    pub fn to_rgba(&self) -> Result<Vec<u8>> {
+        let (width, height) = self.size_px();
+        let options = usvg::Options {
+            fontdb: system_fonts(),
+            ..Default::default()
+        };
+        let tree = usvg::Tree::from_str(&self.to_svg(), &options)
+            .map_err(|err| Error::Render(err.to_string()))?;
+        let mut pixmap = tiny_skia::Pixmap::new(width, height)
+            .ok_or_else(|| Error::Render(format!("cannot create a {width}x{height} image")))?;
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::identity(),
+            &mut pixmap.as_mut(),
+        );
+
+        Ok(pixmap
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
             })
-        }
-
-        image_data
+            .collect())
     }
 
-    pub fn plot(&mut self, plot: &'a dyn Plot) -> &mut Self {
-        self.plots.push(plot);
-        self
-    }
+    /// Save the figure. The format is chosen from the extension: `svg`,
+    /// `png`, `jpg`/`jpeg`, `webp` or `pdf`.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+        let path = path.as_ref();
+        let extension = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let (width, height) = self.size_px();
 
-    pub fn title(&mut self, title: &str) -> &mut Self {
-        self.title = title.to_string();
-        self
-    }
-
-    pub fn coordinate(&mut self, coordinate: CoordinateSystem) -> &mut Self {
-        self.coordinate = coordinate;
-        self
-    }
-
-    pub fn size(&mut self, width: f64, height: f64) -> &mut Self {
-        self.size = (width, height);
-        self
-    }
-
-    pub fn aspect(&mut self, aspect: f64) -> &mut Self {
-        self.aspect = Some(aspect);
-        self
-    }
-
-    pub fn add_subfigure(mut self, title: &str) -> Self {
-        let new_figure = Figure::new(title);
-        self.subfigures.push(new_figure);
-        self
-    }
-
-    pub fn save(&self, path: &str) -> Result<(), std::io::Error> {
-        let path_upper = path.to_uppercase();
-        let extension = path_upper.split('.').last();
-
-        let mut file = File::create(path)?;
-
-        let width = self.size.0 as u32;
-        let height = self.size.1 as u32;
-
-        match extension {
-            Some("JPG") | Some("JPEG") => {
-                let image_data = self.rasterize(false);
-                saver::save_jpeg(&mut file, image_data, width, height)?;
-            }
-            Some("PNG") => {
-                let image_data = self.rasterize(true);
-                saver::save_png(&mut file, image_data, width, height)?;
-            }
-            Some("WEBP") => {
-                let image_data = self.rasterize(true);
-                saver::save_webp(&mut file, image_data, width, height)?;
-            }
-            Some("PDF") => {
-                let svg_image = self.render();
-                saver::save_pdf(&mut file, svg_image)?;
-            }
-            Some("SVG") | None => {
-                let svg_image = self.render();
-                file.write_all(svg_image.as_bytes())?;
-            }
-            _ => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("Unsupported file format '{}'", extension.unwrap_or("")),
-                ));
-            }
-        }
-
+        let bytes = match extension.as_str() {
+            "svg" => self.to_svg().into_bytes(),
+            "png" => saver::encode_png(&self.to_rgba()?, width, height)?,
+            "jpg" | "jpeg" => saver::encode_jpeg(&self.to_rgba()?, width, height)?,
+            "webp" => saver::encode_webp(&self.to_rgba()?, width, height)?,
+            "pdf" => saver::encode_pdf(&self.to_svg())?,
+            _ => return Err(Error::UnsupportedFormat(extension)),
+        };
+        std::fs::write(path, bytes)?;
         Ok(())
+    }
+}
+
+/// System fonts, loaded once: loading them takes a while.
+fn system_fonts() -> Arc<usvg::fontdb::Database> {
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    FONTS
+        .get_or_init(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            Arc::new(db)
+        })
+        .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lays_out_single_axes_like_matplotlib() {
+        let mut fig = Figure::new();
+        fig.gca();
+        let rect = fig.subplot_rect(0);
+        assert!((rect.x - 80.0).abs() < 1e-9);
+        assert!((rect.y - 57.6).abs() < 1e-9);
+        assert!((rect.width - 496.0).abs() < 1e-9);
+        assert!((rect.height - 369.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn lays_out_grid_without_overlap() {
+        let mut fig = Figure::new();
+        fig.subplots(2, 3);
+        let a = fig.subplot_rect(0);
+        let b = fig.subplot_rect(1);
+        let d = fig.subplot_rect(3);
+        assert!(a.right() < b.x);
+        assert!(a.bottom() < d.y);
+        assert!((fig.subplot_rect(5).right() - 576.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn rejects_unknown_format() {
+        let fig = Figure::new();
+        assert!(matches!(
+            fig.save("out.bmp"),
+            Err(Error::UnsupportedFormat(ext)) if ext == "bmp"
+        ));
+    }
+
+    #[test]
+    fn rasterizes_to_figure_size() {
+        let mut fig = Figure::new();
+        fig.set_size_inches(2.0, 1.0).set_dpi(50.0);
+        fig.gca().scatter(vec![0.0, 1.0], vec![0.0, 1.0]);
+        assert_eq!(fig.to_rgba().unwrap().len(), 100 * 50 * 4);
     }
 }
