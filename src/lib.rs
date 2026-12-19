@@ -14,18 +14,25 @@
 
 pub mod artists;
 pub mod axes;
+pub mod axis;
 pub mod error;
 pub mod figure;
+pub mod legend;
 pub mod prelude;
 pub mod style;
+pub mod text;
 pub mod transform;
 
 mod extern_api;
 mod saver;
+mod ticks;
 
 pub use artists::{Artist, Scatter};
-pub use axes::Axes;
+pub use axes::{Aspect, Axes};
+pub use axis::{Axis, TickDirection, TickParams};
 pub use error::{Error, Result};
 pub use figure::{Figure, SubplotParams};
-pub use style::Color;
+pub use legend::{Legend, LegendLoc};
+pub use style::{Color, Dash, LineStyle};
+pub use text::{Label, RichText, TextStyle};
 pub use transform::Scale;

@@ -2,7 +2,7 @@ use svg::node::element::{Circle, Group};
 
 use super::{px, Artist, RenderContext};
 use crate::style::Color;
-use crate::transform::{DataLimits, Scale};
+use crate::transform::{DataLimits, Scale, Transform};
 
 /// A scatter plot: one marker at each `(x, y)`.
 ///
@@ -80,6 +80,21 @@ impl Scatter {
     fn points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
         self.x.iter().copied().zip(self.y.iter().copied())
     }
+
+    fn style_group(&self) -> Group {
+        Group::new()
+            .set("fill", self.color.to_hex_rgb())
+            .set("fill-opacity", self.color.a)
+    }
+
+    fn marker(&self, ctx: &RenderContext, (x, y): (f64, f64)) -> Circle {
+        // NOTE: `size` is an area, as in matplotlib
+        let radius = ctx.points_to_px(self.size.max(0.0).sqrt()) / 2.0;
+        Circle::new()
+            .set("cx", px(x))
+            .set("cy", px(y))
+            .set("r", px(radius))
+    }
 }
 
 impl Artist for Scatter {
@@ -88,21 +103,23 @@ impl Artist for Scatter {
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
-        // NOTE: `size` is an area, as in matplotlib
-        let radius = ctx.points_to_px(self.size.max(0.0).sqrt()) / 2.0;
-        let mut group = Group::new()
-            .set("fill", self.color.to_hex_rgb())
-            .set("fill-opacity", self.color.a);
+        let mut group = self.style_group();
         for (x, y) in self.points() {
-            if let Some((px_x, px_y)) = ctx.transform.apply(x, y) {
-                let circle = Circle::new()
-                    .set("cx", px(px_x))
-                    .set("cy", px(px_y))
-                    .set("r", px(radius));
-                group = group.add(circle);
+            if let Some(center) = ctx.transform.apply(x, y) {
+                group = group.add(self.marker(ctx, center));
             }
         }
         group
+    }
+
+    fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64)) -> Option<Group> {
+        Some(self.style_group().add(self.marker(ctx, center)))
+    }
+
+    fn display_points(&self, transform: &Transform) -> Vec<(f64, f64)> {
+        self.points()
+            .filter_map(|(x, y)| transform.apply(x, y))
+            .collect()
     }
 
     fn zorder(&self) -> f64 {

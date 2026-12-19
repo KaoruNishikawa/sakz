@@ -10,6 +10,7 @@ use crate::axes::Axes;
 use crate::error::{Error, Result};
 use crate::saver;
 use crate::style::Color;
+use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
 use crate::transform::Rect;
 
 /// Positions of the subplot grid, as fractions of the figure size, same as
@@ -51,6 +52,7 @@ pub struct Figure {
     dpi: f64,
     facecolor: Color,
     subplotpars: SubplotParams,
+    suptitle: Option<Label>,
     grid: (usize, usize),
     axes: Vec<Axes>,
 }
@@ -62,6 +64,7 @@ impl Default for Figure {
             dpi: 100.0,
             facecolor: Color::WHITE,
             subplotpars: SubplotParams::default(),
+            suptitle: None,
             grid: (0, 0),
             axes: Vec::new(),
         }
@@ -89,6 +92,11 @@ impl Figure {
     pub fn set_facecolor(&mut self, color: impl Into<Color>) -> &mut Self {
         self.facecolor = color.into();
         self
+    }
+
+    /// A title for the whole figure, returned to change its style.
+    pub fn suptitle(&mut self, text: impl Into<RichText>) -> &mut Label {
+        self.suptitle.insert(Label::new(text, 12.0))
     }
 
     pub fn subplots_adjust(&mut self, params: SubplotParams) -> &mut Self {
@@ -167,6 +175,17 @@ impl Figure {
             );
         for (i, axes) in self.axes.iter().enumerate() {
             doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, &format!("axes{i}")));
+        }
+        if let Some(title) = &self.suptitle {
+            let at = Placement::new(w / 2.0, 0.02 * h, HAlign::Center, VAlign::Top);
+            let size = title.style.fontsize * self.dpi / 72.0;
+            doc = doc.add(text::draw(
+                &title.text,
+                size,
+                title.style.color,
+                title.style.bold,
+                at,
+            ));
         }
         doc.to_string()
     }

@@ -48,6 +48,17 @@ pub trait Artist: Any {
     fn label(&self) -> Option<&str> {
         None
     }
+
+    /// The sample of this artist drawn next to its label in the legend,
+    /// centered at `center`, in pixels.
+    fn legend_handle(&self, _ctx: &RenderContext, _center: (f64, f64)) -> Option<Group> {
+        None
+    }
+
+    /// Pixel positions of the data, which the legend tries not to cover.
+    fn display_points(&self, _transform: &Transform) -> Vec<(f64, f64)> {
+        Vec::new()
+    }
 }
 
 /// Round a pixel value, to keep SVG output small.
