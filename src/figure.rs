@@ -89,6 +89,15 @@ impl Figure {
         self
     }
 
+    /// Figure size in inches.
+    pub fn size_inches(&self) -> (f64, f64) {
+        self.figsize
+    }
+
+    pub fn dpi(&self) -> f64 {
+        self.dpi
+    }
+
     pub fn set_facecolor(&mut self, color: impl Into<Color>) -> &mut Self {
         self.facecolor = color.into();
         self
@@ -97,6 +106,10 @@ impl Figure {
     /// A title for the whole figure, returned to change its style.
     pub fn suptitle(&mut self, text: impl Into<RichText>) -> &mut Label {
         self.suptitle.insert(Label::new(text, 12.0))
+    }
+
+    pub fn subplotpars(&self) -> SubplotParams {
+        self.subplotpars
     }
 
     pub fn subplots_adjust(&mut self, params: SubplotParams) -> &mut Self {

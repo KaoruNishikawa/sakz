@@ -212,6 +212,21 @@ pub enum Norm {
     Log,
 }
 
+impl FromStr for Norm {
+    type Err = Error;
+
+    /// Parse a matplotlib norm name: `"linear"` or `"log"`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "linear" => Ok(Norm::Linear),
+            "log" => Ok(Norm::Log),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not a valid norm; use 'linear' or 'log'"
+            ))),
+        }
+    }
+}
+
 impl Norm {
     pub(crate) fn scale(&self) -> Scale {
         match self {

@@ -36,7 +36,9 @@ impl RenderContext<'_> {
 }
 
 /// Something that can be drawn inside [`Axes`](crate::Axes).
-pub trait Artist: Any {
+///
+/// Artists are `Send + Sync`, so figures can be shared between threads.
+pub trait Artist: Any + Send + Sync {
     /// The extent of the data this artist shows, used to autoscale the axes.
     /// Points that cannot be shown on the x, y and z scales must be left
     /// out. Giving z limits makes the axes 3D.

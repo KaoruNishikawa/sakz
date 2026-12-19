@@ -1,6 +1,7 @@
 //! A plotting area: a coordinate system and the artists drawn in it.
 
 use std::any::Any;
+use std::str::FromStr;
 
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
 
@@ -8,6 +9,7 @@ use crate::artists::{px, Artist, RenderContext, Scatter};
 use crate::axes3d;
 use crate::axis::{Axis, Orientation};
 use crate::colorbar::{self, Colorbar};
+use crate::error::{Error, Result};
 use crate::legend::Legend;
 use crate::projection::{Projection3D, Rotation, View};
 use crate::style::{Color, TAB10};
@@ -24,6 +26,24 @@ pub enum Aspect {
     Equal,
     /// One unit on y is this many times as long as one unit on x.
     Ratio(f64),
+}
+
+impl FromStr for Aspect {
+    type Err = Error;
+
+    /// Parse `"auto"`, `"equal"` or a number, as matplotlib's `set_aspect`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "auto" => Ok(Aspect::Auto),
+            "equal" => Ok(Aspect::Equal),
+            _ => match s.parse::<f64>() {
+                Ok(ratio) if ratio.is_finite() && ratio > 0.0 => Ok(Aspect::Ratio(ratio)),
+                _ => Err(Error::InvalidArgument(format!(
+                    "'{s}' is not a valid aspect; use 'auto', 'equal' or a positive number"
+                ))),
+            },
+        }
+    }
 }
 
 /// A plotting area inside a [`Figure`](crate::Figure).

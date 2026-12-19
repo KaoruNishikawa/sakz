@@ -1,5 +1,9 @@
 //! Mapping from data coordinates to pixel coordinates.
 
+use std::str::FromStr;
+
+use crate::error::{Error, Result};
+
 /// A rectangle in pixel coordinates. `y` grows downward, as in SVG.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -70,6 +74,21 @@ impl Scale {
         match self {
             Scale::Linear => v.is_finite(),
             Scale::Log => v.is_finite() && v > 0.0,
+        }
+    }
+}
+
+impl FromStr for Scale {
+    type Err = Error;
+
+    /// Parse a matplotlib scale name: `"linear"` or `"log"`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "linear" => Ok(Scale::Linear),
+            "log" => Ok(Scale::Log),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not a valid scale; use 'linear' or 'log'"
+            ))),
         }
     }
 }
