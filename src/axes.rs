@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
 
-use crate::artists::{px, Artist, RenderContext, Scatter};
+use crate::artists::{px, Artist, RenderContext, Scatter, Target};
 use crate::axes3d;
 use crate::axis::{Axis, Orientation};
 use crate::colorbar::{self, Colorbar};
@@ -401,7 +401,7 @@ impl Axes {
     }
 
     /// Draw the axes into `rect`. `id` must be unique in the document.
-    pub(crate) fn render(&self, rect: Rect, dpi: f64, id: &str) -> Group {
+    pub(crate) fn render(&self, rect: Rect, dpi: f64, target: Target, id: &str) -> Group {
         let colorbar = self.colorbar.as_ref().and_then(|c| {
             let mapping = match c.artist() {
                 Some(i) => self.artists.get(i)?.color_mapping(),
@@ -424,6 +424,7 @@ impl Axes {
             transform: &transform,
             dpi,
             projection: projection.as_ref(),
+            target,
         };
 
         let mut artists: Vec<&dyn Artist> = self.artists().collect();

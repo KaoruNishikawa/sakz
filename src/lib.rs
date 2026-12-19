@@ -28,6 +28,7 @@ pub mod transform;
 
 #[cfg(feature = "python")]
 mod python;
+mod raster;
 mod saver;
 mod ticks;
 

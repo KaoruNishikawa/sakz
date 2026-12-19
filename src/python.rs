@@ -513,19 +513,23 @@ impl PyFigure {
         if !svg_allowed && !png_allowed {
             return Ok(bundle);
         }
-        let svg = py.detach(|| fig.to_svg());
-        let use_svg = match preview.format {
-            PreviewFormat::Svg => svg_allowed,
-            PreviewFormat::Png => !png_allowed,
-            PreviewFormat::Auto => {
-                svg_allowed && (svg.len() <= preview.max_svg_bytes || !png_allowed)
-            }
+        let svg = match preview.format {
+            PreviewFormat::Png if png_allowed => None,
+            _ if !svg_allowed => None,
+            _ => Some(py.detach(|| fig.to_svg())),
         };
-        if use_svg {
-            bundle.set_item(SVG_MIME, svg)?;
-        } else {
-            let png = py.detach(|| fig.svg_to_png(&svg))?;
-            bundle.set_item(PNG_MIME, PyBytes::new(py, &png))?;
+        // NOTE: In auto mode, the SVG is dropped for PNG when it is too large
+        let svg = svg.filter(|svg| {
+            !matches!(preview.format, PreviewFormat::Auto)
+                || svg.len() <= preview.max_svg_bytes
+                || !png_allowed
+        });
+        match svg {
+            Some(svg) => bundle.set_item(SVG_MIME, svg)?,
+            None => {
+                let png = py.detach(|| fig.to_bytes(ImageFormat::Png))?;
+                bundle.set_item(PNG_MIME, PyBytes::new(py, &png))?;
+            }
         }
         Ok(bundle)
     }

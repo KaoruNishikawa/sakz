@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 use svg::node::element::Rectangle;
 use svg::Document;
 
+use crate::artists::Target;
 use crate::axes::Axes;
 use crate::error::{Error, Result};
 use crate::saver::{self, ImageFormat};
@@ -174,6 +175,10 @@ impl Figure {
 
     /// The figure as an SVG document.
     pub fn to_svg(&self) -> String {
+        self.render(Target::Vector)
+    }
+
+    fn render(&self, target: Target) -> String {
         let (w, h) = (self.figsize.0 * self.dpi, self.figsize.1 * self.dpi);
         let mut doc = Document::new()
             .set("width", w)
@@ -187,7 +192,8 @@ impl Figure {
                     .set("fill-opacity", self.facecolor.a),
             );
         for (i, axes) in self.axes.iter().enumerate() {
-            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, &format!("axes{i}")));
+            let id = format!("axes{i}");
+            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, target, &id));
         }
         if let Some(title) = &self.suptitle {
             let at = Placement::new(w / 2.0, 0.02 * h, HAlign::Center, VAlign::Top);
@@ -205,24 +211,14 @@ impl Figure {
 
     /// The figure as non-premultiplied RGBA pixels, row by row.
     pub fn to_rgba(&self) -> Result<Vec<u8>> {
-        self.rasterize(&self.to_svg())
-    }
-
-    /// PNG of `svg`, which must be this figure's [`Figure::to_svg`]; saves
-    /// drawing the figure again when the SVG is at hand.
-    pub(crate) fn svg_to_png(&self, svg: &str) -> Result<Vec<u8>> {
         let (width, height) = self.size_px();
-        saver::encode_png(&self.rasterize(svg)?, width, height)
-    }
-
-    fn rasterize(&self, svg: &str) -> Result<Vec<u8>> {
-        let (width, height) = self.size_px();
+        let svg = self.render(Target::Raster { width, height });
         let options = usvg::Options {
             fontdb: system_fonts(),
             ..Default::default()
         };
         let tree =
-            usvg::Tree::from_str(svg, &options).map_err(|err| Error::Render(err.to_string()))?;
+            usvg::Tree::from_str(&svg, &options).map_err(|err| Error::Render(err.to_string()))?;
         let mut pixmap = tiny_skia::Pixmap::new(width, height)
             .ok_or_else(|| Error::Render(format!("cannot create a {width}x{height} image")))?;
         resvg::render(

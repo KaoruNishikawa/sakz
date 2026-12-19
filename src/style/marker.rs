@@ -80,9 +80,14 @@ impl Marker {
     /// SVG path data of the marker outline, `size` pixels across, centered
     /// at the origin.
     pub(crate) fn path(&self, size: f64) -> String {
+        self.shape(size).svg_path()
+    }
+
+    /// The marker outline, `size` pixels across, centered at the origin.
+    pub(crate) fn shape(&self, size: f64) -> Shape {
         match self {
-            Marker::Circle => circle(0.5 * size),
-            Marker::Point => circle(0.25 * size),
+            Marker::Circle => Shape::Circle(0.5 * size),
+            Marker::Point => Shape::Circle(0.25 * size),
             Marker::Pixel => polygon(&[(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)], 1.0),
             Marker::Square => polygon(&regular(4, 0.5 * 2f64.sqrt(), 45.0), size),
             Marker::Diamond => polygon(&regular(4, 0.5 * 2f64.sqrt(), 90.0), size),
@@ -234,7 +239,7 @@ fn plus_outline(degrees: f64) -> Vec<Point> {
 }
 
 /// Three lines from the center, the first at `start` degrees.
-fn spokes(start: f64, size: f64) -> String {
+fn spokes(start: f64, size: f64) -> Shape {
     let segments: Vec<(Point, Point)> = regular(3, 0.5, start)
         .into_iter()
         .map(|end| ((0.0, 0.0), end))
@@ -242,32 +247,84 @@ fn spokes(start: f64, size: f64) -> String {
     lines(&segments, size)
 }
 
-/// Format a point scaled to pixels. The y axis is flipped, since marker
-/// shapes are defined with y up.
-fn point((x, y): Point, scale: f64) -> String {
-    format!("{},{}", px(x * scale), px(-y * scale))
+/// Scale a point to pixels. The y axis is flipped, since marker shapes are
+/// defined with y up.
+fn scaled((x, y): Point, scale: f64) -> Point {
+    (x * scale, -y * scale)
 }
 
-fn polygon(points: &[Point], scale: f64) -> String {
-    let mut d = String::new();
-    for (i, p) in points.iter().enumerate() {
-        let command = if i == 0 { 'M' } else { 'L' };
-        write!(d, "{command}{}", point(*p, scale)).expect("writing to a String");
+fn polygon(points: &[Point], scale: f64) -> Shape {
+    Shape::Polygon(points.iter().map(|p| scaled(*p, scale)).collect())
+}
+
+fn lines(segments: &[(Point, Point)], scale: f64) -> Shape {
+    Shape::Lines(
+        segments
+            .iter()
+            .map(|(a, b)| (scaled(*a, scale), scaled(*b, scale)))
+            .collect(),
+    )
+}
+
+/// A marker outline in pixels, centered at the origin, with y down.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Shape {
+    Circle(f64),
+    Polygon(Vec<Point>),
+    Lines(Vec<(Point, Point)>),
+}
+
+impl Shape {
+    /// SVG path data, rounded to keep the output small.
+    pub(crate) fn svg_path(&self) -> String {
+        let point = |(x, y): Point| format!("{},{}", px(x), px(y));
+        let mut d = String::new();
+        match self {
+            Shape::Circle(radius) => {
+                let r = px(*radius);
+                write!(d, "M{r},0A{r},{r} 0 1 0 {},0A{r},{r} 0 1 0 {r},0Z", -r)
+            }
+            Shape::Polygon(points) => points
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, p)| {
+                    let command = if i == 0 { 'M' } else { 'L' };
+                    write!(d, "{command}{}", point(*p))
+                })
+                .and_then(|()| write!(d, "Z")),
+            Shape::Lines(segments) => segments
+                .iter()
+                .try_for_each(|(a, b)| write!(d, "M{}L{}", point(*a), point(*b))),
+        }
+        .expect("writing to a String");
+        d
     }
-    d.push('Z');
-    d
-}
 
-fn lines(segments: &[(Point, Point)], scale: f64) -> String {
-    segments
-        .iter()
-        .map(|(a, b)| format!("M{}L{}", point(*a, scale), point(*b, scale)))
-        .collect()
-}
-
-fn circle(radius: f64) -> String {
-    let r = px(radius);
-    format!("M{r},0A{r},{r} 0 1 0 {},0A{r},{r} 0 1 0 {r},0Z", -r)
+    /// The outline for drawing straight into pixels; `None` if it is empty.
+    pub(crate) fn skia_path(&self) -> Option<tiny_skia::Path> {
+        let mut builder = tiny_skia::PathBuilder::new();
+        match self {
+            Shape::Circle(radius) => builder.push_circle(0.0, 0.0, *radius as f32),
+            Shape::Polygon(points) => {
+                for (i, (x, y)) in points.iter().enumerate() {
+                    let (x, y) = (*x as f32, *y as f32);
+                    if i == 0 {
+                        builder.move_to(x, y);
+                    } else {
+                        builder.line_to(x, y);
+                    }
+                }
+                builder.close();
+            }
+            Shape::Lines(segments) => {
+                for ((x0, y0), (x1, y1)) in segments {
+                    builder.move_to(*x0 as f32, *y0 as f32);
+                    builder.line_to(*x1 as f32, *y1 as f32);
+                }
+            }
+        }
+        builder.finish()
+    }
 }
 
 #[cfg(test)]

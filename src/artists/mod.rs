@@ -17,6 +17,16 @@ use crate::transform::{DataLimits, Scale, Transform};
 
 pub use scatter::{EdgeColor, FaceColor, Scatter};
 
+/// What a figure is drawn for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// SVG or PDF, which stay vector.
+    Vector,
+    /// A raster image of `width` by `height` pixels, one per SVG unit.
+    /// Artists may then draw many marks straight into pixels.
+    Raster { width: u32, height: u32 },
+}
+
 /// What an artist needs to know to draw itself.
 pub struct RenderContext<'a> {
     /// Maps data coordinates into the axes area, in pixels.
@@ -26,6 +36,7 @@ pub struct RenderContext<'a> {
     /// Set when the axes are 3D. Artists then draw through it instead of
     /// `transform`, with 2D data placed at `z = 0`.
     pub projection: Option<&'a Projection3D>,
+    pub target: Target,
 }
 
 impl RenderContext<'_> {

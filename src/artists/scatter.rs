@@ -2,10 +2,16 @@ use std::borrow::Cow;
 
 use svg::node::element::{Group, Path};
 
-use super::{px, Artist, RenderContext};
+use super::{px, Artist, RenderContext, Target};
 use crate::projection::Point3;
+use crate::raster::{self, Layer, Stamp};
 use crate::style::{Color, ColorMapping, Colormap, Marker, Norm, TAB10};
-use crate::transform::{DataLimits, Scale};
+use crate::transform::{DataLimits, Rect, Scale};
+
+/// Scatter plots with at least this many points are drawn straight into
+/// pixels for raster output. Fewer are cheaper to draw as SVG than to blend
+/// into a layer covering the axes and embed it as an image.
+const PIXEL_MIN_POINTS: usize = 500;
 
 /// How the inside of markers is colored, like matplotlib's `c`.
 #[derive(Clone, Debug, PartialEq)]
@@ -386,6 +392,70 @@ impl Scatter {
         (size > 0.0).then(|| self.marker.path(ctx.points_to_px(size.sqrt())))
     }
 
+    /// Whether markers have an outline: line markers are only an outline.
+    fn is_stroked(&self) -> bool {
+        self.linewidth > 0.0 && (!self.marker.is_filled() || self.edge != EdgeColor::None)
+    }
+
+    /// Draw the markers into pixels covering `area`, as an SVG image.
+    fn render_pixels(&self, ctx: &RenderContext, area: Rect) -> Group {
+        let filled = self.marker.is_filled();
+        let linewidth = if self.is_stroked() {
+            ctx.points_to_px(self.linewidth)
+        } else {
+            0.0
+        };
+        // NOTE: `size` is an area, as in matplotlib
+        let outline = |size: f64| {
+            let size = ctx.points_to_px(size.sqrt());
+            if size > 0.0 {
+                self.marker.shape(size).skia_path()
+            } else {
+                None
+            }
+        };
+        let stamp =
+            |size: f64, offset| Some(Stamp::new(&outline(size)?, filled, linewidth, offset));
+        // NOTE: With a single size, stamps are made once for each subpixel
+        // position; otherwise, for each point
+        let shared: Option<Vec<Stamp>> = match self.sizes.as_slice() {
+            [size] => match raster::subpixel_offsets()
+                .map(|o| stamp(*size, o))
+                .collect()
+            {
+                Some(stamps) => Some(stamps),
+                None => return Group::new(),
+            },
+            _ => None,
+        };
+        let Some(mut layer) = Layer::new(area) else {
+            return Group::new();
+        };
+
+        let mapping = self.mapping();
+        for (i, center) in self.positions(ctx) {
+            let Some((face, edge)) = self.colors_of(i, mapping.as_ref()) else {
+                continue;
+            };
+            // NOTE: Line markers have no inside, so they are drawn in the face color
+            let stroke = if filled { edge.unwrap_or(face) } else { face };
+            match &shared {
+                Some(stamps) => {
+                    let (pixel, subpixel) = raster::snap(center);
+                    layer.draw(&stamps[subpixel], pixel, face, stroke);
+                }
+                None => {
+                    let pixel = (center.0.floor() as i32, center.1.floor() as i32);
+                    let offset = (center.0 - pixel.0 as f64, center.1 - pixel.1 as f64);
+                    if let Some(stamp) = stamp(self.size_of(i), offset) {
+                        layer.draw(&stamp, pixel, face, stroke);
+                    }
+                }
+            }
+        }
+        Group::new().add(layer.into_image())
+    }
+
     fn style_group(&self, ctx: &RenderContext) -> Group {
         Group::new()
             .set("stroke-width", px(ctx.points_to_px(self.linewidth)))
@@ -411,6 +481,17 @@ impl Artist for Scatter {
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
+        if let Target::Raster { width, height } = ctx.target {
+            if self.len() >= PIXEL_MIN_POINTS {
+                // NOTE: Artists are clipped to the axes in 2D, and not in 3D
+                let canvas = Rect::new(0.0, 0.0, width as f64, height as f64);
+                let area = match ctx.projection {
+                    Some(_) => canvas,
+                    None => ctx.transform.rect.intersection(&canvas),
+                };
+                return self.render_pixels(ctx, area);
+            }
+        }
         let mapping = self.mapping();
         let shared_d = match self.sizes.as_slice() {
             [size] => match self.marker_d(ctx, *size) {
@@ -469,6 +550,10 @@ mod tests {
     use crate::transform::{Rect, Transform};
 
     fn render(scatter: &Scatter) -> String {
+        render_for(scatter, Target::Vector)
+    }
+
+    fn render_for(scatter: &Scatter, target: Target) -> String {
         let transform = Transform {
             rect: Rect::new(0.0, 0.0, 100.0, 100.0),
             xlim: (0.0, 10.0),
@@ -480,8 +565,28 @@ mod tests {
             transform: &transform,
             dpi: 72.0,
             projection: None,
+            target,
         };
         scatter.render(&ctx).to_string()
+    }
+
+    #[test]
+    fn draws_many_points_into_pixels_for_raster_output() {
+        let raster = Target::Raster {
+            width: 200,
+            height: 200,
+        };
+        let few = Scatter::new(vec![1.0; 10], vec![1.0; 10]);
+        assert!(!render_for(&few, raster).contains("<image"));
+
+        let xs: Vec<f64> = (0..PIXEL_MIN_POINTS).map(|i| i as f64 / 100.0).collect();
+        let many = Scatter::new(xs.clone(), xs);
+        let svg = render_for(&many, raster);
+        assert_eq!(svg.matches("<image").count(), 1);
+        assert!(!svg.contains("<path"));
+        // NOTE: The image covers the axes, where artists are clipped
+        assert!(svg.contains(r#"width="100""#) && svg.contains(r#"height="100""#));
+        assert!(render_for(&many, Target::Vector).contains("<path"));
     }
 
     #[test]
@@ -550,6 +655,7 @@ mod tests {
             transform: &transform,
             dpi: 72.0,
             projection: Some(&projection),
+            target: Target::Vector,
         };
         // NOTE: Seen from +x, the point at x = 1 is in front
         let mut scatter = Scatter::new_3d(vec![1.0, 0.0], vec![0.5, 0.5], vec![0.5, 0.5]);
