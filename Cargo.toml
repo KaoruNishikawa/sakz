@@ -11,8 +11,8 @@ repository = "https://github.com/KaoruNishikawa/sakz"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-image = "0.25.5"
-pyo3 = { version = "0.30.1", features = ["abi3-py39", "extension-module"], optional = true }
+image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "webp"] }
+pyo3 = { version = "0.30.1", features = ["abi3-py311", "extension-module"], optional = true }
 resvg = "0.44.0"
 svg = "0.18.0"
 svg2pdf = "0.12.0"
