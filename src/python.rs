@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyMemoryView, PyTuple};
 
 use crate::axes::{Aspect, Axes};
 use crate::error::Error;
@@ -71,11 +71,57 @@ fn colors(args: &[ColorArg]) -> PyResult<Vec<Color>> {
     args.iter().map(ColorArg::to_color).collect()
 }
 
+/// A sequence of numbers.
+///
+/// Arrays such as numpy's are read through the buffer protocol: float64
+/// arrays are copied in one go, and others converted by Python in C. Reading
+/// them number by number would make a Python object for each.
+struct Floats(Vec<f64>);
+
+impl<'py> FromPyObject<'_, 'py> for Floats {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let Ok(view) = PyMemoryView::from(&obj) else {
+            return Ok(Floats(obj.extract()?));
+        };
+        if view.getattr("ndim")?.extract::<usize>()? != 1 {
+            return Err(PyValueError::new_err("expected a 1-dimensional array"));
+        }
+        let format = view.getattr("format")?.extract::<String>()?;
+        // NOTE: numpy gives the byte order explicitly, as "<d" on little-endian machines
+        let native = if cfg!(target_endian = "little") {
+            "<d"
+        } else {
+            ">d"
+        };
+        if !matches!(format.as_str(), "d" | "@d" | "=d") && format != native {
+            // NOTE: memoryview cannot convert some formats, such as
+            // non-native byte orders, which are then read number by number
+            let values = match view.call_method0("tolist") {
+                Ok(list) => list.extract()?,
+                Err(_) => obj.extract()?,
+            };
+            return Ok(Floats(values));
+        }
+        let bytes = view.call_method0("tobytes")?;
+        let values = bytes
+            .cast::<PyBytes>()?
+            .as_bytes()
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f64::from_ne_bytes(*b))
+            .collect();
+        Ok(Floats(values))
+    }
+}
+
 /// Matplotlib's `s`: one marker area, or one for each point.
 #[derive(FromPyObject)]
 enum SizeArg {
     One(f64),
-    Many(Vec<f64>),
+    Many(Floats),
 }
 
 /// `xlim` arguments: matplotlib accepts `set_xlim(left, right)` and
@@ -158,7 +204,7 @@ fn face_arg(c: &Bound<'_, PyAny>, n: usize) -> PyResult<FaceArg> {
     // NOTE: As in matplotlib, numbers are values to colormap when there is one
     // for each point, even if there are 3 or 4 of them, and an RGB(A) color
     // otherwise.
-    if let Ok(values) = c.extract::<Vec<f64>>() {
+    if let Ok(Floats(values)) = c.extract::<Floats>() {
         if values.len() == n {
             return Ok(FaceArg::Values(values));
         }
@@ -560,11 +606,11 @@ impl PyAxes {
     fn scatter(
         &self,
         py: Python<'_>,
-        x: Vec<f64>,
-        y: Vec<f64>,
+        x: Floats,
+        y: Floats,
         s: Option<SizeArg>,
         c: Option<&Bound<'_, PyAny>>,
-        zs: Option<Vec<f64>>,
+        zs: Option<Floats>,
         marker: Option<&str>,
         cmap: Option<&str>,
         norm: Option<&str>,
@@ -578,6 +624,7 @@ impl PyAxes {
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<PyScatter> {
+        let (Floats(x), Floats(y), zs) = (x, y, zs.map(|Floats(zs)| zs));
         let n = x.len();
         if animate.is_some() && zs.is_none() {
             return Err(PyValueError::new_err(
@@ -613,7 +660,7 @@ impl PyAxes {
             },
             (None, None) => None,
         };
-        if let Some(SizeArg::Many(sizes)) = &s {
+        if let Some(SizeArg::Many(Floats(sizes))) = &s {
             check_len("s", sizes.len(), n)?;
         }
         if let Some(alpha) = alpha {
@@ -649,7 +696,7 @@ impl PyAxes {
                 Some(SizeArg::One(size)) => {
                     scatter.size(size);
                 }
-                Some(SizeArg::Many(sizes)) => {
+                Some(SizeArg::Many(Floats(sizes))) => {
                     scatter.sizes(sizes);
                 }
                 None => {}

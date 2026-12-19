@@ -8,6 +8,14 @@ from typing import Literal, Protocol, TypeAlias, Union, overload
 class _SupportsWrite(Protocol):
     def write(self, data: bytes, /) -> object: ...
 
+class _Array(Protocol):
+    """An array such as numpy's, which is read through the buffer protocol."""
+
+    def __len__(self) -> int: ...
+    def __array__(self) -> object: ...
+
+#: Numbers for each point: a sequence, or a 1-dimensional array.
+Floats: TypeAlias = Union[Sequence[float], _Array]
 #: A color name or hex string, such as "tab:blue" or "#39f", or RGB(A) in 0..1.
 ColorLike: TypeAlias = Union[
     str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
@@ -128,12 +136,12 @@ class Axes:
     def figure(self) -> Figure: ...
     def scatter(
         self,
-        x: Sequence[float],
-        y: Sequence[float],
-        s: float | Sequence[float] | None = None,
-        c: ColorLike | Sequence[ColorLike] | Sequence[float] | None = None,
+        x: Floats,
+        y: Floats,
+        s: float | Floats | None = None,
+        c: ColorLike | Sequence[ColorLike] | Floats | None = None,
         *,
-        zs: Sequence[float] | None = None,
+        zs: Floats | None = None,
         marker: str | None = None,
         cmap: str | None = None,
         norm: ScaleName | None = None,

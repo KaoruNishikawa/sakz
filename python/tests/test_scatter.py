@@ -1,5 +1,6 @@
 import threading
 
+import numpy as np
 import pytest
 
 import sakz
@@ -28,6 +29,27 @@ class TestScatter:
     def test_accepts_any_sequence(self, ax):
         sc = ax.scatter(range(4), (0.5, 1, 2, 4))
         assert len(sc) == 4
+
+    @pytest.mark.parametrize(
+        "x",
+        [
+            np.arange(6.0),
+            np.arange(0.0, 6.0, 0.5)[::2],
+            np.arange(6, dtype=np.float32),
+            np.arange(6),
+            np.arange(6.0).astype(">f8"),
+        ],
+        ids=["float64", "strided", "float32", "int64", "big-endian"],
+    )
+    def test_accepts_numpy_arrays(self, ax, x):
+        y = np.linspace(0, 1, 6)
+        sc = ax.scatter(x, y, s=np.full(6, 5.0), c=y, zs=y)
+        assert len(sc) == 6
+        assert ax.get_xlim() == pytest.approx((-0.25, 5.25))
+
+    def test_rejects_2d_arrays(self, ax):
+        with pytest.raises(ValueError, match="1-dimensional"):
+            ax.scatter(np.zeros((2, 2)), [1, 2])
 
     def test_all_options(self, ax):
         ax.scatter(

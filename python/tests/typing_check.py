@@ -3,6 +3,7 @@
 Not run by pytest.
 """
 
+import numpy as np
 from typing_extensions import assert_type
 
 import sakz
@@ -51,3 +52,10 @@ def check_rejected() -> None:
 def check_preview() -> None:
     sakz.preview_format("png", max_svg_bytes=10_000)
     sakz.preview_format("jpeg")  # type: ignore[arg-type]
+
+
+def check_numpy() -> None:
+    fig, ax = sakz.subplots()
+    x = np.linspace(0, 1, 10)
+    assert_type(ax.scatter(x, x, s=x, c=x, zs=x), sakz.Scatter)
+    ax.scatter(x, x, c=np.zeros((10, 3)))
