@@ -82,37 +82,56 @@ pub type Interval = (f64, f64);
 pub struct DataLimits {
     pub x: Interval,
     pub y: Interval,
+    /// `None` for 2D data.
+    pub z: Option<Interval>,
 }
 
 impl DataLimits {
-    /// The limits of the points that can be shown on the given scales, or
-    /// `None` if there are no such points.
+    /// The limits of the 2D points that can be shown on the x and y scales,
+    /// or `None` if there are no such points.
     pub fn from_points(
         points: impl IntoIterator<Item = (f64, f64)>,
-        xscale: Scale,
-        yscale: Scale,
+        scales: [Scale; 3],
     ) -> Option<Self> {
-        let mut limits: Option<Self> = None;
-        for (x, y) in points {
-            if !(xscale.is_valid(x) && yscale.is_valid(y)) {
-                continue;
-            }
-            let point = Self {
+        points
+            .into_iter()
+            .filter(|(x, y)| scales[0].is_valid(*x) && scales[1].is_valid(*y))
+            .map(|(x, y)| Self {
                 x: (x, x),
                 y: (y, y),
-            };
-            limits = Some(match limits {
-                Some(l) => l.union(&point),
-                None => point,
-            });
-        }
-        limits
+                z: None,
+            })
+            .reduce(|a, b| a.union(&b))
+    }
+
+    /// The limits of the 3D points that can be shown on the scales, or
+    /// `None` if there are no such points.
+    pub fn from_points_3d(
+        points: impl IntoIterator<Item = (f64, f64, f64)>,
+        scales: [Scale; 3],
+    ) -> Option<Self> {
+        points
+            .into_iter()
+            .filter(|(x, y, z)| {
+                scales[0].is_valid(*x) && scales[1].is_valid(*y) && scales[2].is_valid(*z)
+            })
+            .map(|(x, y, z)| Self {
+                x: (x, x),
+                y: (y, y),
+                z: Some((z, z)),
+            })
+            .reduce(|a, b| a.union(&b))
     }
 
     pub fn union(&self, other: &Self) -> Self {
+        let span = |a: Interval, b: Interval| (a.0.min(b.0), a.1.max(b.1));
         Self {
-            x: (self.x.0.min(other.x.0), self.x.1.max(other.x.1)),
-            y: (self.y.0.min(other.y.0), self.y.1.max(other.y.1)),
+            x: span(self.x, other.x),
+            y: span(self.y, other.y),
+            z: match (self.z, other.z) {
+                (Some(a), Some(b)) => Some(span(a, b)),
+                (a, b) => a.or(b),
+            },
         }
     }
 }
@@ -193,7 +212,8 @@ mod tests {
     #[test]
     fn skips_invalid_points_in_limits() {
         let points = [(1.0, 2.0), (f64::NAN, 0.0), (-3.0, 4.0)];
-        let limits = DataLimits::from_points(points, Scale::Log, Scale::Linear).unwrap();
+        let scales = [Scale::Log, Scale::Linear, Scale::Linear];
+        let limits = DataLimits::from_points(points, scales).unwrap();
         assert_eq!(limits.x, (1.0, 1.0));
         assert_eq!(limits.y, (2.0, 2.0));
     }

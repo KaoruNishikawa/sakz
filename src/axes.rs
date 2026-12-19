@@ -5,9 +5,11 @@ use std::any::Any;
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
 
 use crate::artists::{px, Artist, RenderContext, Scatter};
+use crate::axes3d;
 use crate::axis::{Axis, Orientation};
 use crate::colorbar::{self, Colorbar};
 use crate::legend::Legend;
+use crate::projection::{Projection3D, Rotation, View};
 use crate::style::{Color, TAB10};
 use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
 use crate::transform::{DataLimits, Interval, Rect, Scale, Transform};
@@ -29,10 +31,16 @@ pub enum Aspect {
 /// Create plots with methods such as [`Axes::scatter`], and configure the
 /// coordinate system with the `set_*` methods, or in more detail through
 /// [`Axes::xaxis`] and [`Axes::yaxis`].
+///
+/// Axes holding 3D data, such as from [`Axes::scatter3d`], are drawn in 3D,
+/// seen from [`Axes::view_init`], and turning in SVG output unless
+/// [`Axes::set_rotation`] turns that off.
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
     xaxis: Axis,
     yaxis: Axis,
+    zaxis: Axis,
+    view: View,
     title: Option<Label>,
     legend: Option<Legend>,
     colorbar: Option<Colorbar>,
@@ -48,6 +56,8 @@ impl Default for Axes {
             artists: Vec::new(),
             xaxis: Axis::default(),
             yaxis: Axis::default(),
+            zaxis: Axis::default(),
+            view: View::default(),
             title: None,
             legend: None,
             colorbar: None,
@@ -73,6 +83,23 @@ impl Axes {
     pub fn scatter(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Scatter {
         let color = self.next_color();
         let mut scatter = Scatter::new(x, y);
+        scatter.color(color);
+        self.add_artist(scatter)
+    }
+
+    /// Add a 3D scatter plot. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn scatter3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<f64>>,
+    ) -> &mut Scatter {
+        let color = self.next_color();
+        let mut scatter = Scatter::new_3d(x, y, z);
         scatter.color(color);
         self.add_artist(scatter)
     }
@@ -109,6 +136,51 @@ impl Axes {
 
     pub fn yaxis(&mut self) -> &mut Axis {
         &mut self.yaxis
+    }
+
+    /// The z axis, used when the axes are 3D.
+    pub fn zaxis(&mut self) -> &mut Axis {
+        &mut self.zaxis
+    }
+
+    /// Whether the axes are drawn in 3D, because an artist has 3D data.
+    pub fn is_3d(&self) -> bool {
+        self.data_limits().is_some_and(|l| l.z.is_some())
+    }
+
+    /// The direction 3D axes are seen from, in degrees: `elev` above the x-y
+    /// plane, and `azim` around the z axis. Default `30` and `-60`.
+    pub fn view_init(&mut self, elev: f64, azim: f64) -> &mut Self {
+        self.view.elev = elev;
+        self.view.azim = azim;
+        self
+    }
+
+    /// How 3D axes turn around the z axis in SVG output; `None` for a still
+    /// image. Default: a turn every 12 seconds.
+    pub fn set_rotation(&mut self, rotation: Option<Rotation>) -> &mut Self {
+        self.view.rotation = rotation;
+        self
+    }
+
+    /// Set the z-axis view limits. See [`Axes::set_xlim`].
+    pub fn set_zlim(
+        &mut self,
+        min: impl Into<Option<f64>>,
+        max: impl Into<Option<f64>>,
+    ) -> &mut Self {
+        self.zaxis.set_lim(min, max);
+        self
+    }
+
+    pub fn set_zscale(&mut self, scale: Scale) -> &mut Self {
+        self.zaxis.set_scale(scale);
+        self
+    }
+
+    /// The z-axis label, returned to change its style.
+    pub fn set_zlabel(&mut self, text: impl Into<RichText>) -> &mut Label {
+        self.zaxis.set_label(text)
     }
 
     /// Set the x-axis view limits. Give `None` for a bound to keep it
@@ -254,11 +326,27 @@ impl Axes {
         view_limits(&self.yaxis, data)
     }
 
+    /// The z-axis view limits, autoscaled from the data where not set.
+    pub fn get_zlim(&self) -> Interval {
+        let data = self.data_limits().and_then(|l| l.z);
+        view_limits(&self.zaxis, data)
+    }
+
     fn data_limits(&self) -> Option<DataLimits> {
+        let scales = [self.xaxis.scale, self.yaxis.scale, self.zaxis.scale];
         self.artists
             .iter()
-            .filter_map(|a| a.data_limits(self.xaxis.scale, self.yaxis.scale))
+            .filter_map(|a| a.data_limits(scales))
             .reduce(|a, b| a.union(&b))
+    }
+
+    fn projection(&self, rect: Rect) -> Projection3D {
+        Projection3D {
+            rect,
+            lims: [self.get_xlim(), self.get_ylim(), self.get_zlim()],
+            scales: [self.xaxis.scale, self.yaxis.scale, self.zaxis.scale],
+            view: self.view,
+        }
     }
 
     /// The transform into `rect`, shrunk to keep the aspect ratio if one is set.
@@ -306,47 +394,22 @@ impl Axes {
         };
         let transform = self.transform(rect);
         let rect = transform.rect;
+        let projection = self.is_3d().then(|| self.projection(rect));
         let ctx = RenderContext {
             transform: &transform,
             dpi,
+            projection: projection.as_ref(),
         };
-        let clip_id = format!("{id}-clip");
-
-        let mut group = Group::new().set("id", id.to_string());
-        group = group.add(
-            Definitions::new().add(
-                ClipPath::new()
-                    .set("id", clip_id.clone())
-                    .add(rect_element(rect)),
-            ),
-        );
-        group = group.add(
-            rect_element(rect)
-                .set("fill", self.facecolor.to_hex_rgb())
-                .set("fill-opacity", self.facecolor.a),
-        );
-        group = group.add(self.xaxis.render_grid(Orientation::X, &transform, dpi));
-        group = group.add(self.yaxis.render_grid(Orientation::Y, &transform, dpi));
 
         let mut artists: Vec<&dyn Artist> = self.artists().collect();
         // NOTE: Stable sort, so artists with the same zorder keep their order
         artists.sort_by(|a, b| a.zorder().total_cmp(&b.zorder()));
-        let mut content = Group::new().set("clip-path", format!("url(#{clip_id})"));
-        for artist in &artists {
-            content = content.add(artist.render(&ctx));
-        }
-        group = group.add(content);
 
-        if self.frame_on {
-            group = group.add(
-                rect_element(rect)
-                    .set("fill", "none")
-                    .set("stroke", "black")
-                    .set("stroke-width", px(ctx.points_to_px(0.8))),
-            );
-        }
-        group = group.add(self.xaxis.render(Orientation::X, &transform, dpi));
-        group = group.add(self.yaxis.render(Orientation::Y, &transform, dpi));
+        let mut group = Group::new().set("id", id.to_string());
+        group = match &projection {
+            Some(projection) => group.add(self.render_3d(&artists, &ctx, projection)),
+            None => group.add(self.render_2d(&artists, &ctx, id)),
+        };
 
         if let Some(title) = &self.title {
             let at = Placement::new(
@@ -373,9 +436,70 @@ impl Axes {
         if let Some(legend) = &self.legend {
             let occupied: Vec<(f64, f64)> = self
                 .artists()
-                .flat_map(|a| a.display_points(&transform))
+                .flat_map(|a| a.display_points(&ctx))
                 .collect();
             group = group.add(legend.render(&artists, &ctx, &occupied));
+        }
+        group
+    }
+}
+
+impl Axes {
+    /// The background, grid, artists clipped to the axes area, frame and axes.
+    fn render_2d(&self, artists: &[&dyn Artist], ctx: &RenderContext, id: &str) -> Group {
+        let (transform, dpi) = (ctx.transform, ctx.dpi);
+        let rect = transform.rect;
+        let clip_id = format!("{id}-clip");
+
+        let mut group = Group::new()
+            .add(
+                Definitions::new().add(
+                    ClipPath::new()
+                        .set("id", clip_id.clone())
+                        .add(rect_element(rect)),
+                ),
+            )
+            .add(
+                rect_element(rect)
+                    .set("fill", self.facecolor.to_hex_rgb())
+                    .set("fill-opacity", self.facecolor.a),
+            )
+            .add(self.xaxis.render_grid(Orientation::X, transform, dpi))
+            .add(self.yaxis.render_grid(Orientation::Y, transform, dpi));
+
+        let mut content = Group::new().set("clip-path", format!("url(#{clip_id})"));
+        for artist in artists {
+            content = content.add(artist.render(ctx));
+        }
+        group = group.add(content);
+
+        if self.frame_on {
+            group = group.add(
+                rect_element(rect)
+                    .set("fill", "none")
+                    .set("stroke", "black")
+                    .set("stroke-width", px(ctx.points_to_px(0.8))),
+            );
+        }
+        group
+            .add(self.xaxis.render(Orientation::X, transform, dpi))
+            .add(self.yaxis.render(Orientation::Y, transform, dpi))
+    }
+
+    /// The box with its axes, then the artists over it.
+    fn render_3d(
+        &self,
+        artists: &[&dyn Artist],
+        ctx: &RenderContext,
+        projection: &Projection3D,
+    ) -> Group {
+        let mut group = Group::new();
+        if self.frame_on {
+            let axes = [&self.xaxis, &self.yaxis, &self.zaxis];
+            group = group.add(axes3d::render_frame(projection, axes, ctx.dpi));
+        }
+        for artist in artists {
+            group = group.add(artist.render(ctx));
         }
         group
     }

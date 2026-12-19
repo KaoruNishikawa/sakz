@@ -14,12 +14,14 @@
 
 pub mod artists;
 pub mod axes;
+mod axes3d;
 pub mod axis;
 pub mod colorbar;
 pub mod error;
 pub mod figure;
 pub mod legend;
 pub mod prelude;
+pub mod projection;
 pub mod style;
 pub mod text;
 pub mod transform;
@@ -35,6 +37,7 @@ pub use colorbar::Colorbar;
 pub use error::{Error, Result};
 pub use figure::{Figure, SubplotParams};
 pub use legend::{Legend, LegendLoc};
+pub use projection::{Rotation, View};
 pub use saver::ImageFormat;
 pub use style::{BuiltinColormap, Color, Colormap, Dash, LineStyle, Marker, Norm};
 pub use text::{Label, RichText, TextStyle};

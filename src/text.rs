@@ -188,6 +188,17 @@ impl Placement {
     }
 }
 
+/// How far below the anchor point the baseline is, for text of `size` pixels.
+pub(crate) fn baseline_offset(valign: VAlign, size: f64) -> f64 {
+    // NOTE: Not every renderer supports `dominant-baseline`, so shift the
+    // baseline by approximate font metrics instead
+    match valign {
+        VAlign::Top => 0.76 * size,
+        VAlign::Center => 0.36 * size,
+        VAlign::Bottom => -0.24 * size,
+    }
+}
+
 /// Draw text. `size` is the font size in pixels.
 pub(crate) fn draw(text: &RichText, size: f64, color: Color, bold: bool, at: Placement) -> SvgText {
     let anchor = match at.halign {
@@ -195,13 +206,7 @@ pub(crate) fn draw(text: &RichText, size: f64, color: Color, bold: bool, at: Pla
         HAlign::Center => "middle",
         HAlign::Right => "end",
     };
-    // NOTE: Not every renderer supports `dominant-baseline`, so shift the
-    // baseline by approximate font metrics instead
-    let dy = match at.valign {
-        VAlign::Top => 0.76 * size,
-        VAlign::Center => 0.36 * size,
-        VAlign::Bottom => -0.24 * size,
-    };
+    let dy = baseline_offset(at.valign, size);
 
     let mut element = SvgText::new("")
         .set("x", px(at.x))

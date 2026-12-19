@@ -153,6 +153,18 @@ impl Axis {
         &mut self.tick_params
     }
 
+    pub(crate) fn label(&self) -> Option<&Label> {
+        self.label.as_ref()
+    }
+
+    pub(crate) fn style(&self) -> &TickParams {
+        &self.tick_params
+    }
+
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     /// Show grid lines at the major ticks, in matplotlib's default style.
     pub fn grid(&mut self, visible: bool) -> &mut Self {
         self.grid = visible.then(|| LineStyle::new(Color::from_hex(0xb0b0b0), 0.8));

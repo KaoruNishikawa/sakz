@@ -3,8 +3,9 @@ use std::borrow::Cow;
 use svg::node::element::{Group, Path};
 
 use super::{px, Artist, RenderContext};
+use crate::projection::Point3;
 use crate::style::{Color, ColorMapping, Colormap, Marker, Norm, TAB10};
-use crate::transform::{DataLimits, Scale, Transform};
+use crate::transform::{DataLimits, Scale};
 
 /// How the inside of markers is colored, like matplotlib's `c`.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,8 +50,8 @@ impl From<Color> for EdgeColor {
     }
 }
 
-/// A scatter plot: a marker at each `(x, y)`, whose size and color can vary
-/// from point to point.
+/// A scatter plot: a marker at each `(x, y)`, or `(x, y, z)` in 3D, whose
+/// size and color can vary from point to point.
 ///
 /// Create it with [`Axes::scatter`](crate::Axes::scatter), then chain setters
 /// named after matplotlib's arguments:
@@ -71,6 +72,7 @@ impl From<Color> for EdgeColor {
 pub struct Scatter {
     x: Vec<f64>,
     y: Vec<f64>,
+    z: Option<Vec<f64>>,
     sizes: Vec<f64>,
     marker: Marker,
     face: FaceColor,
@@ -101,6 +103,7 @@ impl Scatter {
         Self {
             x,
             y,
+            z: None,
             sizes: vec![36.0],
             marker: Marker::Circle,
             face: FaceColor::Single(TAB10[0]),
@@ -114,6 +117,25 @@ impl Scatter {
             label: None,
             zorder: 1.0,
         }
+    }
+
+    /// A 3D scatter plot. Axes holding it are drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn new_3d(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>, z: impl Into<Vec<f64>>) -> Self {
+        let mut scatter = Self::new(x, y);
+        let z = z.into();
+        assert_eq!(
+            scatter.len(),
+            z.len(),
+            "x and z must have the same length, got {} and {}",
+            scatter.len(),
+            z.len()
+        );
+        scatter.z = Some(z);
+        scatter
     }
 
     pub fn len(&self) -> usize {
@@ -237,6 +259,39 @@ impl Scatter {
         self.x.iter().copied().zip(self.y.iter().copied())
     }
 
+    /// The points in 3D, with 2D data at `z = 0`.
+    fn points_3d(&self) -> impl Iterator<Item = Point3> + '_ {
+        self.points().enumerate().map(|(i, (x, y))| {
+            let z = self.z.as_ref().map_or(0.0, |z| z[i]);
+            (x, y, z)
+        })
+    }
+
+    /// Pixel positions of the points that can be shown, with their index.
+    fn positions(&self, ctx: &RenderContext) -> Vec<(usize, (f64, f64))> {
+        match ctx.projection {
+            Some(projection) => {
+                let mut visible: Vec<(usize, Point3)> = self
+                    .points_3d()
+                    .enumerate()
+                    .filter(|(_, p)| projection.project(*p).is_some())
+                    .collect();
+                // NOTE: Draw from the back, so that nearer points cover
+                // farther ones in the first frame
+                visible.sort_by(|a, b| projection.depth(a.1).total_cmp(&projection.depth(b.1)));
+                visible
+                    .into_iter()
+                    .filter_map(|(i, p)| Some((i, projection.project(p)?)))
+                    .collect()
+            }
+            None => self
+                .points()
+                .enumerate()
+                .filter_map(|(i, (x, y))| Some((i, ctx.transform.apply(x, y)?)))
+                .collect(),
+        }
+    }
+
     fn mapping(&self) -> Option<ColorMapping> {
         let FaceColor::Values(values) = &self.face else {
             return None;
@@ -348,8 +403,11 @@ fn with_paint(path: Path, attribute: &str, color: Color) -> Path {
 }
 
 impl Artist for Scatter {
-    fn data_limits(&self, xscale: Scale, yscale: Scale) -> Option<DataLimits> {
-        DataLimits::from_points(self.points(), xscale, yscale)
+    fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits> {
+        match self.z {
+            Some(_) => DataLimits::from_points_3d(self.points_3d(), scales),
+            None => DataLimits::from_points(self.points(), scales),
+        }
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
@@ -363,14 +421,19 @@ impl Artist for Scatter {
         };
 
         let mut group = self.style_group(ctx);
-        for (i, (x, y)) in self.points().enumerate() {
-            let Some(center) = ctx.transform.apply(x, y) else {
+        let points_3d: Vec<Point3> = self.points_3d().collect();
+        for (i, center) in self.positions(ctx) {
+            let marker = self.marker_element(ctx, i, center, mapping.as_ref(), shared_d.as_deref());
+            let Some(mut marker) = marker else {
                 continue;
             };
-            let marker = self.marker_element(ctx, i, center, mapping.as_ref(), shared_d.as_deref());
-            if let Some(marker) = marker {
-                group = group.add(marker);
+            if let Some(animation) = ctx
+                .projection
+                .and_then(|p| p.animate_translate(points_3d[i]))
+            {
+                marker = marker.add(animation);
             }
+            group = group.add(marker);
         }
         group
     }
@@ -382,10 +445,8 @@ impl Artist for Scatter {
         Some(self.style_group(ctx).add(marker))
     }
 
-    fn display_points(&self, transform: &Transform) -> Vec<(f64, f64)> {
-        self.points()
-            .filter_map(|(x, y)| transform.apply(x, y))
-            .collect()
+    fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
+        self.positions(ctx).into_iter().map(|(_, p)| p).collect()
     }
 
     fn zorder(&self) -> f64 {
@@ -404,7 +465,8 @@ impl Artist for Scatter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transform::Rect;
+    use crate::projection::{Projection3D, Rotation, View};
+    use crate::transform::{Rect, Transform};
 
     fn render(scatter: &Scatter) -> String {
         let transform = Transform {
@@ -417,6 +479,7 @@ mod tests {
         let ctx = RenderContext {
             transform: &transform,
             dpi: 72.0,
+            projection: None,
         };
         scatter.render(&ctx).to_string()
     }
@@ -462,6 +525,38 @@ mod tests {
         let mut scatter = Scatter::new(vec![1.0, 2.0], vec![1.0, 2.0]);
         scatter.sizes(vec![0.0, 4.0]);
         assert_eq!(render(&scatter).matches("<path").count(), 1);
+    }
+
+    #[test]
+    fn animates_3d_points_back_to_front() {
+        let transform = Transform {
+            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+            xlim: (0.0, 1.0),
+            ylim: (0.0, 1.0),
+            xscale: Scale::Linear,
+            yscale: Scale::Linear,
+        };
+        let projection = Projection3D {
+            rect: transform.rect,
+            lims: [(0.0, 1.0); 3],
+            scales: [Scale::Linear; 3],
+            view: View {
+                elev: 0.0,
+                azim: 0.0,
+                rotation: Some(Rotation::default()),
+            },
+        };
+        let ctx = RenderContext {
+            transform: &transform,
+            dpi: 72.0,
+            projection: Some(&projection),
+        };
+        // NOTE: Seen from +x, the point at x = 1 is in front
+        let mut scatter = Scatter::new_3d(vec![1.0, 0.0], vec![0.5, 0.5], vec![0.5, 0.5]);
+        scatter.colors(["red", "blue"]);
+        let svg = scatter.render(&ctx).to_string();
+        assert!(svg.find("#0000ff").unwrap() < svg.find("#ff0000").unwrap());
+        assert_eq!(svg.matches("<animateTransform").count(), 2);
     }
 
     #[test]

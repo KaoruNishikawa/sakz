@@ -11,6 +11,7 @@ use std::any::Any;
 
 use svg::node::element::Group;
 
+use crate::projection::Projection3D;
 use crate::style::ColorMapping;
 use crate::transform::{DataLimits, Scale, Transform};
 
@@ -22,6 +23,9 @@ pub struct RenderContext<'a> {
     pub transform: &'a Transform,
     /// Pixels per inch. Sizes given in points are converted with this.
     pub dpi: f64,
+    /// Set when the axes are 3D. Artists then draw through it instead of
+    /// `transform`, with 2D data placed at `z = 0`.
+    pub projection: Option<&'a Projection3D>,
 }
 
 impl RenderContext<'_> {
@@ -34,8 +38,9 @@ impl RenderContext<'_> {
 /// Something that can be drawn inside [`Axes`](crate::Axes).
 pub trait Artist: Any {
     /// The extent of the data this artist shows, used to autoscale the axes.
-    /// Points that cannot be shown on the given scales must be left out.
-    fn data_limits(&self, xscale: Scale, yscale: Scale) -> Option<DataLimits>;
+    /// Points that cannot be shown on the x, y and z scales must be left
+    /// out. Giving z limits makes the axes 3D.
+    fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits>;
 
     /// Draw the artist as an SVG group, in pixel coordinates.
     fn render(&self, ctx: &RenderContext) -> Group;
@@ -57,7 +62,7 @@ pub trait Artist: Any {
     }
 
     /// Pixel positions of the data, which the legend tries not to cover.
-    fn display_points(&self, _transform: &Transform) -> Vec<(f64, f64)> {
+    fn display_points(&self, _ctx: &RenderContext) -> Vec<(f64, f64)> {
         Vec::new()
     }
 
