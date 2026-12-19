@@ -117,6 +117,21 @@ class Test3D:
         ax.set_rotation(None)
         assert "animateTransform" not in ax.figure.to_svg()
 
+    def test_animate_switch(self, ax):
+        ax.scatter([0, 1], [0, 1], zs=[0, 1], animate=False)
+        assert "animateTransform" not in ax.figure.to_svg()
+        ax.scatter([0, 1], [1, 0], zs=[1, 0], animate=True)
+        assert "animateTransform" in ax.figure.to_svg()
+
+    def test_animate_keeps_speed(self, ax):
+        ax.set_rotation(5)
+        ax.scatter([0, 1], [0, 1], zs=[0, 1], animate=True)
+        assert 'dur="5s"' in ax.figure.to_svg()
+
+    def test_animate_needs_3d(self, ax):
+        with pytest.raises(ValueError, match="3D"):
+            ax.scatter([0, 1], [0, 1], animate=True)
+
     def test_invalid_rotation(self, ax):
         with pytest.raises(ValueError):
             ax.set_rotation(0)

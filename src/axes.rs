@@ -183,6 +183,11 @@ impl Axes {
         self
     }
 
+    /// How 3D axes turn in SVG output; `None` for a still image.
+    pub fn rotation(&self) -> Option<Rotation> {
+        self.view.rotation
+    }
+
     /// Set the z-axis view limits. See [`Axes::set_xlim`].
     pub fn set_zlim(
         &mut self,

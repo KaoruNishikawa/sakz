@@ -512,10 +512,14 @@ impl PyAxes {
     /// The arguments are matplotlib's. `c` is a color, a color for each point,
     /// or a number for each point, colored through `cmap` and `norm` between
     /// `vmin` and `vmax`.
+    ///
+    /// `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+    /// It applies to the whole axes, as everything in them turns together;
+    /// `set_rotation` sets its speed.
     #[pyo3(signature = (
         x, y, s=None, c=None, *, zs=None, marker=None, cmap=None, norm=None,
         vmin=None, vmax=None, alpha=None, linewidths=None, edgecolors=None,
-        color=None, label=None, zorder=None,
+        color=None, label=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn scatter(
@@ -537,8 +541,14 @@ impl PyAxes {
         color: Option<&Bound<'_, PyAny>>,
         label: Option<String>,
         zorder: Option<f64>,
+        animate: Option<bool>,
     ) -> PyResult<PyScatter> {
         let n = x.len();
+        if animate.is_some() && zs.is_none() {
+            return Err(PyValueError::new_err(
+                "'animate' only applies to 3D scatter plots; give 'zs' too",
+            ));
+        }
         if y.len() != n {
             return Err(PyValueError::new_err(format!(
                 "x and y must have the same length, got {n} and {}",
@@ -587,6 +597,15 @@ impl PyAxes {
         let edge = edgecolors.map(|e| edge_arg(e, n)).transpose()?;
 
         self.with(py, |axes| {
+            match animate {
+                Some(true) if axes.rotation().is_none() => {
+                    axes.set_rotation(Some(Rotation::default()));
+                }
+                Some(false) => {
+                    axes.set_rotation(None);
+                }
+                _ => {}
+            }
             let scatter = match zs {
                 Some(zs) => axes.scatter3d(x, y, zs),
                 None => axes.scatter(x, y),

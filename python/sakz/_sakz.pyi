@@ -134,7 +134,14 @@ class Axes:
         color: ColorLike | Sequence[ColorLike] | None = None,
         label: str | None = None,
         zorder: float | None = None,
-    ) -> Scatter: ...
+        animate: bool | None = None,
+    ) -> Scatter:
+        """A scatter plot of `y` against `x`, or a 3D one with `zs`.
+
+        `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+        It applies to the whole axes, as everything in them turns together;
+        `set_rotation` sets its speed. By default, 3D axes turn.
+        """
     @overload
     def set_xlim(self, left: float | None = None, right: float | None = None) -> None: ...
     @overload
