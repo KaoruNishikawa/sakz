@@ -65,12 +65,13 @@ pub fn encode_webp(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
 
 /// JPEG has no alpha channel, so transparent pixels are blended over white.
 pub fn encode_jpeg(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-    let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
-        .flat_map(|p| {
-            let a = p[3] as f64 / 255.0;
+    let (pixels, _) = rgba.as_chunks::<4>();
+    let rgb: Vec<u8> = pixels
+        .iter()
+        .flat_map(|&[r, g, b, a]| {
+            let a = a as f64 / 255.0;
             let blend = |c: u8| (c as f64 * a + 255.0 * (1.0 - a)).round() as u8;
-            [blend(p[0]), blend(p[1]), blend(p[2])]
+            [blend(r), blend(g), blend(b)]
         })
         .collect();
     let mut out = Vec::new();
