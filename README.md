@@ -1,7 +1,9 @@
 # sakz
 
 [![Test status](https://img.shields.io/github/actions/workflow/status/KaoruNishikawa/sakz/test.yml?branch=main&logo=github&label=Test&style=flat-square)](https://github.com/KaoruNishikawa/sakz/actions)
-![License](https://img.shields.io/crates/l/ahash)
+[![crates.io](https://img.shields.io/crates/v/sakz?logo=rust&style=flat-square)](https://crates.io/crates/sakz)
+[![PyPI](https://img.shields.io/pypi/v/sakz?logo=pypi&logoColor=white&style=flat-square)](https://pypi.org/project/sakz/)
+![License](https://img.shields.io/crates/l/sakz?style=flat-square)
 
 Fast and simple plotting library.
 
