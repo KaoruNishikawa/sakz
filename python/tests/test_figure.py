@@ -36,11 +36,10 @@ class TestSubplots:
         assert len(fig.axes) == 2
         assert axs[1].figure is fig
 
-    def test_gca_creates_axes(self):
+    def test_figure_starts_without_axes(self):
         fig = sakz.figure()
         assert fig.axes == []
-        fig.gca()
-        assert len(fig.axes) == 1
+        assert not hasattr(fig, "gca")
 
     def test_positive_grid(self):
         with pytest.raises(ValueError):
@@ -60,7 +59,7 @@ class TestFigureSettings:
         assert fig.dpi == 50
         fig.set_size_inches(2, 1)
         fig.dpi = 100
-        fig.gca()
+        fig.subplots()
         buf = io.BytesIO()
         fig.savefig(buf)
         assert png_size(buf.getvalue()) == (200, 100)

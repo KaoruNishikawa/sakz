@@ -45,7 +45,7 @@ impl Default for SubplotParams {
 ///
 /// ```no_run
 /// let mut fig = sakz::Figure::new();
-/// fig.gca().scatter(vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 1.0]);
+/// fig.subplots(1, 1)[0].scatter(vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 1.0]);
 /// fig.save("scatter.png").unwrap();
 /// ```
 pub struct Figure {
@@ -133,14 +133,6 @@ impl Figure {
         self.grid = (nrows, ncols);
         self.axes = (0..nrows * ncols).map(|_| Axes::new()).collect();
         &mut self.axes
-    }
-
-    /// The current axes: the first one, created if the figure has none.
-    pub fn gca(&mut self) -> &mut Axes {
-        if self.axes.is_empty() {
-            self.subplots(1, 1);
-        }
-        &mut self.axes[0]
     }
 
     pub fn axes(&self) -> &[Axes] {
@@ -282,7 +274,7 @@ mod tests {
     #[test]
     fn lays_out_single_axes_like_matplotlib() {
         let mut fig = Figure::new();
-        fig.gca();
+        fig.subplots(1, 1);
         let rect = fig.subplot_rect(0);
         assert!((rect.x - 80.0).abs() < 1e-9);
         assert!((rect.y - 57.6).abs() < 1e-9);
@@ -315,7 +307,7 @@ mod tests {
     fn rasterizes_to_figure_size() {
         let mut fig = Figure::new();
         fig.set_size_inches(2.0, 1.0).set_dpi(50.0);
-        fig.gca().scatter(vec![0.0, 1.0], vec![0.0, 1.0]);
+        fig.subplots(1, 1)[0].scatter(vec![0.0, 1.0], vec![0.0, 1.0]);
         assert_eq!(fig.to_rgba().unwrap().len(), 100 * 50 * 4);
     }
 }

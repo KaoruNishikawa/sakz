@@ -53,7 +53,7 @@ fn main() -> sakz::Result<()> {
         .linewidth(0.5);
     ax.set_title("Colors and sizes by value");
     ax.set_aspect(Aspect::Equal);
-    ax.colorbar().set_label("distance from center");
+    ax.colorbar(0).set_label("distance from center");
 
     let ax = &mut axes[3];
     let markers = [

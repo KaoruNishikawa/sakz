@@ -64,7 +64,7 @@ impl From<Color> for EdgeColor {
 ///
 /// ```
 /// let mut fig = sakz::Figure::new();
-/// fig.gca()
+/// fig.subplots(1, 1)[0]
 ///     .scatter(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
 ///     .values(vec![0.1, 0.5, 0.9])
 ///     .cmap("plasma")

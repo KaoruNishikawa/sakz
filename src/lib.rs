@@ -7,7 +7,7 @@
 //! use sakz::prelude::*;
 //!
 //! let mut fig = Figure::new();
-//! let ax = fig.gca();
+//! let ax = &mut fig.subplots(1, 1)[0];
 //! ax.scatter(vec![1.0, 2.0, 3.0], vec![3.0, 1.0, 2.0]).color("tab:orange");
 //! fig.save("scatter.svg").unwrap();
 //! ```

@@ -7,7 +7,7 @@ fn main() -> sakz::Result<()> {
     let y: Vec<f64> = t.iter().map(|t| t.sin()).collect();
 
     let mut fig = Figure::new();
-    let ax = fig.gca();
+    let ax = &mut fig.subplots(1, 1)[0];
     ax.scatter3d(x, y, t.clone())
         .values(t)
         .cmap("viridis")
@@ -17,7 +17,7 @@ fn main() -> sakz::Result<()> {
     ax.set_xlabel("x");
     ax.set_ylabel("y");
     ax.set_zlabel("z");
-    ax.colorbar().set_label("height");
+    ax.colorbar(0).set_label("height");
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/scatter3d.svg")?;

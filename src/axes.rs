@@ -305,11 +305,18 @@ impl Axes {
         self.legend.get_or_insert_with(Legend::default)
     }
 
-    /// Show a colorbar to the right, for the colors of the last artist that
-    /// maps values to colors, and return it to configure it. The axes area
-    /// shrinks to make room for it.
-    pub fn colorbar(&mut self) -> &mut Colorbar {
-        self.colorbar.get_or_insert_with(Colorbar::default)
+    /// Show a colorbar to the right, for the colors the `artist`-th artist
+    /// (in the order they were added) maps its values to, and return it to
+    /// configure it. It replaces any colorbar shown before. The axes area
+    /// shrinks to make room for it; nothing is shown if the artist does not
+    /// map values to colors.
+    pub fn colorbar(&mut self, artist: usize) -> &mut Colorbar {
+        self.colorbar.insert(Colorbar::new(artist))
+    }
+
+    /// The colorbar shown, if any.
+    pub fn colorbar_mut(&mut self) -> Option<&mut Colorbar> {
+        self.colorbar.as_mut()
     }
 
     pub fn remove_colorbar(&mut self) -> &mut Self {
@@ -403,11 +410,8 @@ impl Axes {
     /// Draw the axes into `rect`. `id` must be unique in the document.
     pub(crate) fn render(&self, rect: Rect, dpi: f64, target: Target, id: &str) -> Group {
         let colorbar = self.colorbar.as_ref().and_then(|c| {
-            let mapping = match c.artist() {
-                Some(i) => self.artists.get(i)?.color_mapping(),
-                None => self.artists.iter().rev().find_map(|a| a.color_mapping()),
-            };
-            mapping.map(|m| (c, m))
+            let mapping = self.artists.get(c.artist())?.color_mapping()?;
+            Some((c, mapping))
         });
         let full_width = rect.width;
         let rect = match colorbar {

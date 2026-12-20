@@ -331,12 +331,6 @@ impl PyFigure {
         Ok(result.unbind())
     }
 
-    /// The current axes: the first one, created if the figure has none.
-    fn gca(slf: &Bound<'_, Self>) -> PyAxes {
-        slf.borrow_mut().inner.gca();
-        Self::axes_handle(slf, 0)
-    }
-
     /// All axes, in row-major order.
     #[getter]
     fn axes(slf: &Bound<'_, Self>) -> Vec<PyAxes> {
@@ -447,8 +441,7 @@ impl PyFigure {
                 "the scatter plot has no values to map to colors; give it 'c' as numbers",
             ));
         }
-        let colorbar = axes.colorbar();
-        colorbar.set_artist(mappable.artist);
+        let colorbar = axes.colorbar(mappable.artist);
         if let Some(label) = label {
             colorbar.set_label(label);
         }
@@ -1223,13 +1216,11 @@ impl PyColorbar {
         fontweight: Option<&str>,
     ) -> PyResult<()> {
         let mut fig = self.figure.bind(py).try_borrow_mut()?;
-        let axes = fig.axes_mut(self.generation, self.axes)?;
-        style_label(
-            axes.colorbar().set_label(label),
-            fontsize,
-            color,
-            fontweight,
-        )
+        let colorbar = fig
+            .axes_mut(self.generation, self.axes)?
+            .colorbar_mut()
+            .ok_or_else(|| PyRuntimeError::new_err("the colorbar was removed"))?;
+        style_label(colorbar.set_label(label), fontsize, color, fontweight)
     }
 }
 

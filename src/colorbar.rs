@@ -18,26 +18,27 @@ const ASPECT: f64 = 20.0;
 const STOPS: usize = 64;
 
 /// A colorbar beside an axes, created by [`Axes::colorbar`](crate::Axes::colorbar).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Colorbar {
     label: Option<Label>,
-    artist: Option<usize>,
+    artist: usize,
 }
 
 impl Colorbar {
+    pub(crate) fn new(artist: usize) -> Self {
+        Self {
+            label: None,
+            artist,
+        }
+    }
+
     /// The label beside the bar, returned to change its style.
     pub fn set_label(&mut self, text: impl Into<RichText>) -> &mut Label {
         self.label.insert(Label::new(text, 10.0))
     }
 
-    /// Show the colors of the `index`-th artist of the axes. By default the
-    /// last artist that maps values to colors is shown.
-    pub fn set_artist(&mut self, index: usize) -> &mut Self {
-        self.artist = Some(index);
-        self
-    }
-
-    pub(crate) fn artist(&self) -> Option<usize> {
+    /// The index of the artist whose colors are shown.
+    pub fn artist(&self) -> usize {
         self.artist
     }
 

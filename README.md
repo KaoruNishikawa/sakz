@@ -58,13 +58,13 @@ fn main() -> sakz::Result<()> {
     let y: Vec<f64> = x.iter().map(|x| x.sin()).collect();
 
     let mut fig = Figure::new();
-    let ax = fig.gca();
+    let ax = &mut fig.subplots(1, 1)[0];
     ax.scatter(x, y.clone())
         .values(y)
         .cmap("plasma")
         .marker("^")
         .label("sin");
-    ax.colorbar().set_label("value");
+    ax.colorbar(0).set_label("value");
     ax.legend();
     fig.save("scatter.png")
 }
