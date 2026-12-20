@@ -8,6 +8,9 @@ on:
     branches:
       - main
   workflow_call:
+    secrets:
+      PYPI_TOKEN:
+        required: false
 
 permissions:
   contents: read
