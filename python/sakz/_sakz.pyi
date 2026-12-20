@@ -1,4 +1,261 @@
-from _cffi_backend import FFI, Lib
+from __future__ import annotations
 
-ffi: FFI
-lib: Lib
+import os
+from collections.abc import Container, Sequence
+from typing import Literal, Protocol, TypeAlias, Union, overload
+
+
+class _SupportsWrite(Protocol):
+    def write(self, data: bytes, /) -> object: ...
+
+class _Array(Protocol):
+    """An array such as numpy's, which is read through the buffer protocol."""
+
+    def __len__(self) -> int: ...
+    def __array__(self) -> object: ...
+
+#: Numbers for each point: a sequence, or a 1-dimensional array.
+Floats: TypeAlias = Union[Sequence[float], _Array]
+#: A color name or hex string, such as "tab:blue" or "#39f", or RGB(A) in 0..1.
+ColorLike: TypeAlias = Union[
+    str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
+]
+FontWeight: TypeAlias = Literal["normal", "bold"]
+ScaleName: TypeAlias = Literal["linear", "log"]
+LegendLoc: TypeAlias = Literal[
+    "best",
+    "upper right",
+    "upper left",
+    "lower left",
+    "lower right",
+    "right",
+    "center left",
+    "center right",
+    "lower center",
+    "upper center",
+    "center",
+]
+ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
+
+def preview_format(
+    format: Literal["auto", "svg", "png"] = "auto", *, max_svg_bytes: int = 1_000_000
+) -> None:
+    """Choose the format figures are shown in, in Jupyter.
+
+    `'auto'` shows SVG unless it is larger than `max_svg_bytes`, and PNG
+    otherwise. PNG shows 3D axes still.
+    """
+
+class Figure:
+    """A figure: the whole image, holding one or more axes in a grid."""
+
+    def __init__(
+        self,
+        figsize: tuple[float, float] | None = None,
+        dpi: float | None = None,
+        facecolor: ColorLike | None = None,
+    ) -> None: ...
+    # NOTE: What subplots returns depends on whether nrows and ncols are 1,
+    # which type checkers can only tell for literal values
+    @overload
+    def subplots(
+        self, nrows: Literal[1] = 1, ncols: Literal[1] = 1, *, squeeze: Literal[True] = True
+    ) -> Axes:
+        """Replace the axes with an `nrows` x `ncols` grid of new axes.
+
+        Returns a single Axes for a 1 x 1 grid, a list for a single row or
+        column, and a list of rows otherwise; with `squeeze=False`, always a
+        list of rows.
+        """
+    @overload
+    def subplots(
+        self, nrows: Literal[1] = 1, ncols: int = ..., *, squeeze: Literal[True] = True
+    ) -> list[Axes]: ...
+    @overload
+    def subplots(
+        self, nrows: int = ..., ncols: Literal[1] = 1, *, squeeze: Literal[True] = True
+    ) -> list[Axes]: ...
+    @overload
+    def subplots(
+        self, nrows: int = 1, ncols: int = 1, *, squeeze: Literal[True] = True
+    ) -> list[list[Axes]]: ...
+    @overload
+    def subplots(
+        self, nrows: int = 1, ncols: int = 1, *, squeeze: Literal[False]
+    ) -> list[list[Axes]]: ...
+    @overload
+    def subplots(
+        self, nrows: int = 1, ncols: int = 1, *, squeeze: bool = True
+    ) -> Axes | list[Axes] | list[list[Axes]]: ...
+    @property
+    def axes(self) -> list[Axes]: ...
+    @overload
+    def set_size_inches(self, w: float, h: float) -> None: ...
+    @overload
+    def set_size_inches(self, w: tuple[float, float]) -> None: ...
+    def get_size_inches(self) -> tuple[float, float]: ...
+    @property
+    def dpi(self) -> float: ...
+    @dpi.setter
+    def dpi(self, dpi: float) -> None: ...
+    def set_facecolor(self, color: ColorLike) -> None: ...
+    def suptitle(
+        self,
+        t: str,
+        *,
+        fontsize: float | None = None,
+        color: ColorLike | None = None,
+        fontweight: FontWeight | None = None,
+    ) -> None: ...
+    def subplots_adjust(
+        self,
+        left: float | None = None,
+        bottom: float | None = None,
+        right: float | None = None,
+        top: float | None = None,
+        wspace: float | None = None,
+        hspace: float | None = None,
+    ) -> None: ...
+    def colorbar(self, mappable: Scatter, *, label: str | None = None) -> Colorbar: ...
+    def savefig(
+        self,
+        fname: str | os.PathLike[str] | _SupportsWrite,
+        *,
+        format: ImageFormatName | None = None,
+    ) -> None: ...
+    def to_svg(self) -> str: ...
+    def _repr_mimebundle_(
+        self, include: Container[str] | None = None, exclude: Container[str] | None = None
+    ) -> dict[str, str | bytes]: ...
+
+class Axes:
+    """A plotting area in a figure."""
+
+    @property
+    def figure(self) -> Figure: ...
+    def scatter(
+        self,
+        x: Floats,
+        y: Floats,
+        s: float | Floats | None = None,
+        c: ColorLike | Sequence[ColorLike] | Floats | None = None,
+        *,
+        zs: Floats | None = None,
+        marker: str | None = None,
+        cmap: str | None = None,
+        norm: ScaleName | None = None,
+        vmin: float | None = None,
+        vmax: float | None = None,
+        alpha: float | None = None,
+        linewidths: float | None = None,
+        edgecolors: Literal["face", "none"] | ColorLike | Sequence[ColorLike] | None = None,
+        color: ColorLike | Sequence[ColorLike] | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Scatter:
+        """A scatter plot of `y` against `x`, or a 3D one with `zs`.
+
+        `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+        It applies to the whole axes, as everything in them turns together;
+        `set_rotation` sets its speed. By default, 3D axes turn.
+        """
+    @overload
+    def set_xlim(self, left: float | None = None, right: float | None = None) -> None: ...
+    @overload
+    def set_xlim(self, left: tuple[float | None, float | None]) -> None: ...
+    @overload
+    def set_ylim(self, bottom: float | None = None, top: float | None = None) -> None: ...
+    @overload
+    def set_ylim(self, bottom: tuple[float | None, float | None]) -> None: ...
+    @overload
+    def set_zlim(self, bottom: float | None = None, top: float | None = None) -> None: ...
+    @overload
+    def set_zlim(self, bottom: tuple[float | None, float | None]) -> None: ...
+    def get_xlim(self) -> tuple[float, float]: ...
+    def get_ylim(self) -> tuple[float, float]: ...
+    def get_zlim(self) -> tuple[float, float]: ...
+    def set_xscale(self, value: ScaleName) -> None: ...
+    def set_yscale(self, value: ScaleName) -> None: ...
+    def set_zscale(self, value: ScaleName) -> None: ...
+    def set_xlabel(
+        self,
+        xlabel: str,
+        *,
+        labelpad: float | None = None,
+        fontsize: float | None = None,
+        color: ColorLike | None = None,
+        fontweight: FontWeight | None = None,
+    ) -> None: ...
+    def set_ylabel(
+        self,
+        ylabel: str,
+        *,
+        labelpad: float | None = None,
+        fontsize: float | None = None,
+        color: ColorLike | None = None,
+        fontweight: FontWeight | None = None,
+    ) -> None: ...
+    def set_zlabel(
+        self,
+        zlabel: str,
+        *,
+        labelpad: float | None = None,
+        fontsize: float | None = None,
+        color: ColorLike | None = None,
+        fontweight: FontWeight | None = None,
+    ) -> None: ...
+    def set_title(
+        self,
+        label: str,
+        *,
+        fontsize: float | None = None,
+        color: ColorLike | None = None,
+        fontweight: FontWeight | None = None,
+    ) -> None: ...
+    def set_xticks(self, ticks: Sequence[float], labels: Sequence[str] | None = None) -> None: ...
+    def set_yticks(self, ticks: Sequence[float], labels: Sequence[str] | None = None) -> None: ...
+    def set_xticklabels(self, labels: Sequence[str]) -> None: ...
+    def set_yticklabels(self, labels: Sequence[str]) -> None: ...
+    def grid(self, visible: bool = True, *, axis: Literal["both", "x", "y"] = "both") -> None: ...
+    def legend(
+        self,
+        *,
+        loc: LegendLoc = "best",
+        frameon: bool = True,
+        title: str | None = None,
+        fontsize: float | None = None,
+        ncols: int = 1,
+    ) -> None: ...
+    def set_aspect(self, aspect: Literal["auto", "equal"] | float) -> None: ...
+    def margins(self, *margins: float, x: float | None = None, y: float | None = None) -> None: ...
+    def set_facecolor(self, color: ColorLike) -> None: ...
+    def set_frame_on(self, b: bool) -> None: ...
+    def set_axis_off(self) -> None:
+        """Hide the frame, ticks, tick labels and axis labels."""
+    def set_axis_on(self) -> None: ...
+    def view_init(self, elev: float | None = None, azim: float | None = None) -> None: ...
+    def set_rotation(self, period: float | None = 12.0, *, frames: int = 72) -> None: ...
+
+class Scatter:
+    """A scatter plot, returned by `Axes.scatter`."""
+
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_cmap(self, cmap: str) -> None: ...
+    def set_clim(self, vmin: float | None = None, vmax: float | None = None) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Colorbar:
+    """A colorbar, returned by `Figure.colorbar`."""
+
+    def set_label(
+        self,
+        label: str,
+        *,
+        fontsize: float | None = None,
+        color: ColorLike | None = None,
+        fontweight: FontWeight | None = None,
+    ) -> None: ...

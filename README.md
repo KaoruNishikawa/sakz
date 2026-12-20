@@ -1,7 +1,9 @@
 # sakz
 
 [![Test status](https://img.shields.io/github/actions/workflow/status/KaoruNishikawa/sakz/test.yml?branch=main&logo=github&label=Test&style=flat-square)](https://github.com/KaoruNishikawa/sakz/actions)
-![License](https://img.shields.io/crates/l/ahash)
+[![crates.io](https://img.shields.io/crates/v/sakz?logo=rust&style=flat-square)](https://crates.io/crates/sakz)
+[![PyPI](https://img.shields.io/pypi/v/sakz?logo=pypi&logoColor=white&style=flat-square)](https://pypi.org/project/sakz/)
+![License](https://img.shields.io/crates/l/sakz?style=flat-square)
 
 Fast and simple plotting library.
 
@@ -24,25 +26,66 @@ uv add sakz
 
 ## Usage
 
+### Python
+
+The API follows matplotlib's.
+
+```python
+import random
+
+import sakz
+
+x = [random.uniform(0, 10) for _ in range(100)]
+y = [random.uniform(0, 10) for _ in range(100)]
+
+fig, ax = sakz.subplots(figsize=(6, 4))
+sc = ax.scatter(x, y, c=y, s=40, cmap="viridis", edgecolors="k", label="samples")
+fig.colorbar(sc, label="y")
+ax.set_xlabel("x")
+ax.legend(loc="upper left")
+fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
+```
+
+Pass `zs=` to `scatter` for a 3D plot. In SVG output, it rotates slowly.
+
+In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
+
+### Rust
+
 ```rust
-use sakz;
-use sakz::Plot;
+use sakz::prelude::*;
 
-use rand::Rng;
+fn main() -> sakz::Result<()> {
+    let x: Vec<f64> = (0..100).map(|i| i as f64 / 10.0).collect();
+    let y: Vec<f64> = x.iter().map(|x| x.sin()).collect();
 
-fn main() {
-    let mut rng = rand::thread_rng();
-    let x: Vec<f64> = (0..100).map(|_| rng.gen_range(0.0..10.0)).collect();
-    let y: Vec<f64> = (0..100).map(|_| rng.gen_range(0.0..10.0)).collect();
-    let data = x.iter().zip(y.iter()).map(|(x, y)| (*x, *y)).collect();
-
-    let mut fig = sakz::Figure::new("Test".to_string(), 2, sakz::CoordinateSystem::Cartesian);
-    let mut scatter = sakz::Scatter::new_2d(data);
-    scatter.color("#39f").marker_size(3.0);
-    _ = fig.plot(&scatter);
-    fig.save("example.svg").unwrap();
+    let mut fig = Figure::new();
+    let ax = &mut fig.subplots(1, 1)[0];
+    ax.scatter(x, y.clone())
+        .values(y)
+        .cmap("plasma")
+        .marker("^")
+        .label("sin");
+    ax.colorbar(0).set_label("value");
+    ax.legend();
+    fig.save("scatter.png")
 }
 ```
+
+More examples are in [`examples/`](examples). Run the Rust ones with `cargo run --example scatter`, and the Python ones with `uv run python examples/scatter.py`.
+
+## Development
+
+The Python package is built with [maturin](https://www.maturin.rs) through [uv](https://docs.astral.sh/uv/):
+
+```shell
+uv sync            # build the extension and install it with the dev tools
+uv run pytest      # Python tests
+cargo test         # Rust tests
+uv run --group benchmark python benchmarks/scatter.py  # time sakz against matplotlib
+```
+
+Both Cargo (`.cargo/config.toml`) and uv (`pyproject.toml`) only resolve to package versions published at least a week ago.
 
 ---
 

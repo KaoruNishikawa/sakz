@@ -1,82 +1,90 @@
-use std::fs::File;
-use std::io::prelude::Write;
+//! Encoders for the output formats.
 
-use image::{self, ImageEncoder};
-use svg2pdf::{self, ConversionOptions, PageOptions};
+use std::path::Path;
+use std::str::FromStr;
 
-pub fn save_jpeg(
-    file: &mut File,
-    data: Vec<u8>,
-    width: u32,
-    height: u32,
-) -> Result<(), std::io::Error> {
-    let mut jpeg_data = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg_data, 100);
-    encoder
-        .write_image(
-            data.as_slice(),
-            width,
-            height,
-            image::ExtendedColorType::Rgb8,
-        )
-        .unwrap();
+use image::{ExtendedColorType, ImageEncoder};
+use svg2pdf::{ConversionOptions, PageOptions};
 
-    file.write_all(&jpeg_data)?;
-    Ok(())
+use crate::error::{Error, Result};
+
+/// A file format a figure can be saved in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Svg,
+    Png,
+    Jpeg,
+    WebP,
+    Pdf,
 }
 
-pub fn save_png(
-    file: &mut File,
-    data: Vec<u8>,
-    width: u32,
-    height: u32,
-) -> Result<(), std::io::Error> {
-    let mut png_data = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new_with_quality(
-        &mut png_data,
-        image::codecs::png::CompressionType::Fast,
-        image::codecs::png::FilterType::NoFilter,
-    );
-    encoder
-        .write_image(
-            data.as_slice(),
-            width,
-            height,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-
-    file.write_all(&png_data)?;
-    Ok(())
+impl ImageFormat {
+    /// The format named by the extension of `path`.
+    pub fn from_path(path: &Path) -> Result<Self> {
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        extension.parse()
+    }
 }
 
-pub fn save_webp(
-    file: &mut File,
-    data: Vec<u8>,
-    width: u32,
-    height: u32,
-) -> Result<(), std::io::Error> {
-    let mut webp_data = Vec::new();
-    let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut webp_data);
-    encoder
-        .write_image(
-            data.as_slice(),
-            width,
-            height,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
+impl FromStr for ImageFormat {
+    type Err = Error;
 
-    file.write_all(&webp_data)?;
-    Ok(())
+    /// Parse a file extension, ignoring case: `svg`, `png`, `jpg` or `jpeg`,
+    /// `webp`, or `pdf`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "svg" => Ok(ImageFormat::Svg),
+            "png" => Ok(ImageFormat::Png),
+            "jpg" | "jpeg" => Ok(ImageFormat::Jpeg),
+            "webp" => Ok(ImageFormat::WebP),
+            "pdf" => Ok(ImageFormat::Pdf),
+            _ => Err(Error::UnsupportedFormat(s.to_string())),
+        }
+    }
 }
 
-pub fn save_pdf(file: &mut File, svg: String) -> Result<(), std::io::Error> {
+fn render_error(err: impl std::fmt::Display) -> Error {
+    Error::Render(err.to_string())
+}
+
+pub fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(rgba, width, height, ExtendedColorType::Rgba8)
+        .map_err(render_error)?;
+    Ok(out)
+}
+
+pub fn encode_webp(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut out)
+        .write_image(rgba, width, height, ExtendedColorType::Rgba8)
+        .map_err(render_error)?;
+    Ok(out)
+}
+
+/// JPEG has no alpha channel, so transparent pixels are blended over white.
+pub fn encode_jpeg(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let (pixels, _) = rgba.as_chunks::<4>();
+    let rgb: Vec<u8> = pixels
+        .iter()
+        .flat_map(|&[r, g, b, a]| {
+            let a = a as f64 / 255.0;
+            let blend = |c: u8| (c as f64 * a + 255.0 * (1.0 - a)).round() as u8;
+            [blend(r), blend(g), blend(b)]
+        })
+        .collect();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95)
+        .write_image(&rgb, width, height, ExtendedColorType::Rgb8)
+        .map_err(render_error)?;
+    Ok(out)
+}
+
+pub fn encode_pdf(svg: &str) -> Result<Vec<u8>> {
     let mut options = svg2pdf::usvg::Options::default();
     options.fontdb_mut().load_system_fonts();
-    let tree = svg2pdf::usvg::Tree::from_str(&svg, &options).unwrap();
-    let pdf = svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions::default()).unwrap();
-
-    file.write_all(&pdf)?;
-    Ok(())
+    let tree = svg2pdf::usvg::Tree::from_str(svg, &options).map_err(render_error)?;
+    svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions::default())
+        .map_err(render_error)
 }

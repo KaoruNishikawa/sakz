@@ -1,0 +1,7 @@
+# Don't resolve to crate versions published in the last week, to give the
+# ecosystem time to catch compromised or broken releases.
+[registry]
+global-min-publish-age = "7 days"
+
+[resolver]
+incompatible-publish-age = "deny"
