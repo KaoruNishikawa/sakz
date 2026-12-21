@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
 
-use crate::artists::{px, Artist, RenderContext, Scatter, Target};
+use crate::artists::{px, Artist, Line, RenderContext, Scatter, Target};
 use crate::axes3d;
 use crate::axis::{Axis, Orientation};
 use crate::colorbar::{self, Colorbar};
@@ -48,13 +48,13 @@ impl FromStr for Aspect {
 
 /// A plotting area inside a [`Figure`](crate::Figure).
 ///
-/// Create plots with methods such as [`Axes::scatter`], and configure the
+/// Create plots with methods such as [`Axes::plot`] and [`Axes::scatter`], and configure the
 /// coordinate system with the `set_*` methods, or in more detail through
 /// [`Axes::xaxis`] and [`Axes::yaxis`].
 ///
-/// Axes holding 3D data, such as from [`Axes::scatter3d`], are drawn in 3D,
-/// seen from [`Axes::view_init`], and turning in SVG output unless
-/// [`Axes::set_rotation`] turns that off.
+/// Axes holding 3D data, such as from [`Axes::plot3d`] or [`Axes::scatter3d`],
+/// are drawn in 3D, seen from [`Axes::view_init`], and turning in SVG output
+/// unless [`Axes::set_rotation`] turns that off.
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
     xaxis: Axis,
@@ -122,6 +122,36 @@ impl Axes {
         let mut scatter = Scatter::new_3d(x, y, z);
         scatter.color(color);
         self.add_artist(scatter)
+    }
+
+    /// Add a line through the points `(x, y)`, in order. Its color is the
+    /// next color of the default cycle unless set.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x` and `y` have different lengths.
+    pub fn plot(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Line {
+        let color = self.next_color();
+        let mut line = Line::new(x, y);
+        line.color(color);
+        self.add_artist(line)
+    }
+
+    /// Add a 3D line. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn plot3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<f64>>,
+    ) -> &mut Line {
+        let color = self.next_color();
+        let mut line = Line::new_3d(x, y, z);
+        line.color(color);
+        self.add_artist(line)
     }
 
     /// Add any artist, and return it to be configured further.

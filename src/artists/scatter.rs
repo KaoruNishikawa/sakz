@@ -519,7 +519,12 @@ impl Artist for Scatter {
         group
     }
 
-    fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64)) -> Option<Group> {
+    fn legend_handle(
+        &self,
+        ctx: &RenderContext,
+        center: (f64, f64),
+        _length: f64,
+    ) -> Option<Group> {
         let mapping = self.mapping();
         let first = (0..self.len()).find(|i| self.colors_of(*i, mapping.as_ref()).is_some())?;
         let marker = self.marker_element(ctx, first, center, mapping.as_ref(), None)?;

@@ -1,0 +1,624 @@
+use svg::node::element::{Group, Path};
+
+use super::{polyline_d, px, Artist, RenderContext, Scatter, Target};
+use crate::projection::Point3;
+use crate::style::{Color, Dash, LineFormat, Marker, TAB10};
+use crate::transform::{DataLimits, Scale};
+
+/// Runs of at least this many points are simplified before they are drawn,
+/// as in matplotlib.
+const SIMPLIFY_MIN_POINTS: usize = 128;
+/// Points closer than this, in pixels, to the straight line being drawn
+/// are merged into it, as matplotlib's `path.simplify_threshold`.
+const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
+
+/// A line plot: the points `(x, y)`, or `(x, y, z)` in 3D, joined in order,
+/// with an optional marker at each.
+///
+/// Create it with [`Axes::plot`](crate::Axes::plot), then chain setters
+/// named after matplotlib's arguments:
+///
+/// ```
+/// use sakz::Dash;
+///
+/// let mut fig = sakz::Figure::new();
+/// fig.subplots(1, 1)[0]
+///     .plot(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
+///     .linestyle(Dash::Dashed)
+///     .linewidth(2.0)
+///     .marker("o");
+/// ```
+///
+/// The line breaks at points that cannot be shown, such as NaN, or values
+/// that are not positive on a log scale.
+#[derive(Clone, Debug)]
+pub struct Line {
+    x: Vec<f64>,
+    y: Vec<f64>,
+    z: Option<Vec<f64>>,
+    color: Color,
+    linewidth: f64,
+    linestyle: Option<Dash>,
+    marker: Option<Marker>,
+    markersize: f64,
+    markerfacecolor: Option<Color>,
+    markeredgecolor: Option<Color>,
+    markeredgewidth: f64,
+    alpha: Option<f64>,
+    label: Option<String>,
+    zorder: f64,
+}
+
+impl Line {
+    /// # Panics
+    ///
+    /// Panics if `x` and `y` have different lengths.
+    pub fn new(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> Self {
+        let (x, y) = (x.into(), y.into());
+        assert_eq!(
+            x.len(),
+            y.len(),
+            "x and y must have the same length, got {} and {}",
+            x.len(),
+            y.len()
+        );
+        Self {
+            x,
+            y,
+            z: None,
+            color: TAB10[0],
+            linewidth: 1.5,
+            linestyle: Some(Dash::Solid),
+            marker: None,
+            markersize: 6.0,
+            markerfacecolor: None,
+            markeredgecolor: None,
+            markeredgewidth: 1.0,
+            alpha: None,
+            label: None,
+            zorder: 2.0,
+        }
+    }
+
+    /// A 3D line. Axes holding it are drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn new_3d(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>, z: impl Into<Vec<f64>>) -> Self {
+        let mut line = Self::new(x, y);
+        let z = z.into();
+        assert_eq!(
+            line.len(),
+            z.len(),
+            "x and z must have the same length, got {} and {}",
+            line.len(),
+            z.len()
+        );
+        line.z = Some(z);
+        line
+    }
+
+    pub fn len(&self) -> usize {
+        self.x.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.x.is_empty()
+    }
+
+    /// Color of the line, and of the markers unless set.
+    pub fn color(&mut self, color: impl Into<Color>) -> &mut Self {
+        self.color = color.into();
+        self
+    }
+
+    /// Line width in points. Default `1.5`.
+    pub fn linewidth(&mut self, width: f64) -> &mut Self {
+        self.linewidth = width.max(0.0);
+        self
+    }
+
+    /// The dash pattern, or `None` to draw the markers only. Default solid.
+    pub fn linestyle(&mut self, dash: impl Into<Option<Dash>>) -> &mut Self {
+        self.linestyle = dash.into();
+        self
+    }
+
+    /// A marker at each point, as a [`Marker`] or a matplotlib code such as
+    /// `"o"`. Default: no markers.
+    pub fn marker(&mut self, marker: impl Into<Marker>) -> &mut Self {
+        self.marker = Some(marker.into());
+        self
+    }
+
+    pub fn remove_marker(&mut self) -> &mut Self {
+        self.marker = None;
+        self
+    }
+
+    /// Marker size in points. Default `6`.
+    pub fn markersize(&mut self, size: f64) -> &mut Self {
+        self.markersize = size.max(0.0);
+        self
+    }
+
+    /// Fill color of the markers. Default: the line color.
+    pub fn markerfacecolor(&mut self, color: impl Into<Color>) -> &mut Self {
+        self.markerfacecolor = Some(color.into());
+        self
+    }
+
+    /// Outline color of the markers. Default: the line color.
+    pub fn markeredgecolor(&mut self, color: impl Into<Color>) -> &mut Self {
+        self.markeredgecolor = Some(color.into());
+        self
+    }
+
+    /// Outline width of the markers in points. Default `1`.
+    pub fn markeredgewidth(&mut self, width: f64) -> &mut Self {
+        self.markeredgewidth = width.max(0.0);
+        self
+    }
+
+    /// Apply a matplotlib format string, such as `"r--o"`; see [`LineFormat`].
+    pub fn format(&mut self, format: LineFormat) -> &mut Self {
+        if let Some(color) = format.color {
+            self.color = color;
+        }
+        self.linestyle = if format.has_line() {
+            Some(format.dash.unwrap_or_default())
+        } else {
+            None
+        };
+        self.marker = format.marker;
+        self
+    }
+
+    /// Opacity of the line and markers, replacing the alpha of their colors.
+    pub fn alpha(&mut self, alpha: f64) -> &mut Self {
+        self.alpha = Some(alpha.clamp(0.0, 1.0));
+        self
+    }
+
+    /// Label shown in the legend.
+    pub fn label(&mut self, label: impl Into<String>) -> &mut Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Drawing order; artists with a lower zorder are drawn first. Default `2`,
+    /// over scatter plots, as in matplotlib.
+    pub fn zorder(&mut self, zorder: f64) -> &mut Self {
+        self.zorder = zorder;
+        self
+    }
+
+    fn points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.x.iter().copied().zip(self.y.iter().copied())
+    }
+
+    /// The points in 3D, with 2D data at `z = 0`.
+    fn points_3d(&self) -> impl Iterator<Item = Point3> + '_ {
+        self.points().enumerate().map(|(i, (x, y))| {
+            let z = self.z.as_ref().map_or(0.0, |z| z[i]);
+            (x, y, z)
+        })
+    }
+
+    /// Runs of consecutive points that can be shown, in pixels, and in data
+    /// coordinates in 3D. The line breaks between runs.
+    fn segments(&self, ctx: &RenderContext) -> Vec<Vec<(Point3, (f64, f64))>> {
+        let mut segments = vec![Vec::new()];
+        for p in self.points_3d() {
+            let position = match ctx.projection {
+                Some(projection) => projection.project(p),
+                None => ctx.transform.apply(p.0, p.1),
+            };
+            match position {
+                Some(position) => segments
+                    .last_mut()
+                    .expect("never empty")
+                    .push((p, position)),
+                None if segments.last().is_some_and(|s| !s.is_empty()) => segments.push(Vec::new()),
+                None => {}
+            }
+        }
+        segments.retain(|s| s.len() > 1);
+        segments
+    }
+
+    fn with_alpha(&self, color: Color) -> Color {
+        self.alpha.map_or(color, |a| color.with_alpha(a))
+    }
+
+    fn line_path(&self, ctx: &RenderContext, d: String) -> Option<Path> {
+        let dash = self.linestyle?;
+        let width = ctx.points_to_px(self.linewidth);
+        let color = self.with_alpha(self.color);
+        if width <= 0.0 || color.is_transparent() {
+            return None;
+        }
+        let mut path = Path::new()
+            .set("d", d)
+            .set("fill", "none")
+            .set("stroke", color.to_hex_rgb())
+            .set("stroke-width", px(width))
+            .set("stroke-linejoin", "round")
+            // NOTE: As in matplotlib, solid lines project past their ends
+            // and dashes stop at theirs
+            .set(
+                "stroke-linecap",
+                if dash == Dash::Solid {
+                    "square"
+                } else {
+                    "butt"
+                },
+            );
+        if color.a < 1.0 {
+            path = path.set("stroke-opacity", color.a);
+        }
+        if let Some(dasharray) = dash.dasharray(width) {
+            path = path.set("stroke-dasharray", dasharray);
+        }
+        Some(path)
+    }
+
+    /// The markers, drawn as a scatter plot of the same points.
+    fn markers(&self) -> Option<Scatter> {
+        let marker = self.marker?;
+        let mut scatter = match &self.z {
+            Some(z) => Scatter::new_3d(self.x.clone(), self.y.clone(), z.clone()),
+            None => Scatter::new(self.x.clone(), self.y.clone()),
+        };
+        let edge = self.markeredgecolor.unwrap_or(self.color);
+        // NOTE: Line markers have no inside, and a scatter plot draws them in
+        // its face color
+        let face = if marker.is_filled() {
+            self.markerfacecolor.unwrap_or(self.color)
+        } else {
+            edge
+        };
+        scatter
+            .marker(marker)
+            .size(self.markersize * self.markersize)
+            .color(face)
+            .edgecolor(edge)
+            .linewidth(self.markeredgewidth);
+        if let Some(alpha) = self.alpha {
+            scatter.alpha(alpha);
+        }
+        Some(scatter)
+    }
+}
+
+impl Artist for Line {
+    fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits> {
+        match self.z {
+            Some(_) => DataLimits::from_points_3d(self.points_3d(), scales),
+            None => DataLimits::from_points(self.points(), scales),
+        }
+    }
+
+    fn render(&self, ctx: &RenderContext) -> Group {
+        let mut group = Group::new();
+        let segments = self.segments(ctx);
+        // NOTE: Every frame of a turning 3D line needs the same points, so
+        // only still lines are simplified
+        let animated = ctx.target == Target::Vector
+            && ctx.projection.is_some_and(|p| p.view.rotation.is_some());
+        let pixels = segments
+            .iter()
+            .map(|s| s.iter().map(|(_, p)| *p).collect::<Vec<_>>());
+        let d = if animated {
+            polyline_d(pixels)
+        } else {
+            polyline_d(pixels.map(|run| simplify(&run)))
+        };
+        if let Some(mut path) = self.line_path(ctx, d) {
+            if animated {
+                let data: Vec<Vec<Point3>> = segments
+                    .iter()
+                    .map(|s| s.iter().map(|(p, _)| *p).collect())
+                    .collect();
+                if let Some(animation) = ctx.projection.and_then(|p| p.animate_polyline(&data)) {
+                    path = path.add(animation);
+                }
+            }
+            group = group.add(path);
+        }
+        if let Some(markers) = self.markers() {
+            group = group.add(markers.render(ctx));
+        }
+        group
+    }
+
+    fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64), length: f64) -> Option<Group> {
+        let mut group = Group::new();
+        let (x, y) = center;
+        let d = polyline_d([[(x - length / 2.0, y), (x + length / 2.0, y)]]);
+        if let Some(path) = self.line_path(ctx, d) {
+            group = group.add(path);
+        }
+        if let Some(handle) = self
+            .markers()
+            .and_then(|m| m.legend_handle(ctx, center, length))
+        {
+            group = group.add(handle);
+        }
+        Some(group)
+    }
+
+    fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
+        self.segments(ctx)
+            .into_iter()
+            .flatten()
+            .map(|(_, p)| p)
+            .collect()
+    }
+
+    fn zorder(&self) -> f64 {
+        self.zorder
+    }
+
+    fn label(&self) -> Option<&str> {
+        self.label.as_deref()
+    }
+}
+
+/// Merge the points of a run, in pixels, that do not move the line by more
+/// than [`SIMPLIFY_THRESHOLD`], as matplotlib's path simplification does.
+///
+/// Points are added to the straight line being drawn while they stay close
+/// to it, keeping the farthest point reached forward and backward along it,
+/// so spikes are kept. A dense line is then a few points per pixel.
+fn simplify(run: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let [first, rest @ ..] = run else {
+        return Vec::new();
+    };
+    if run.len() < SIMPLIFY_MIN_POINTS {
+        return run.to_vec();
+    }
+    let threshold2 = SIMPLIFY_THRESHOLD * SIMPLIFY_THRESHOLD;
+    let mut out = vec![*first];
+    let mut last = *first;
+    // NOTE: The line being drawn: its start, direction and the farthest
+    // points reached forward and backward along it, with their squared
+    // distances, and whether the last point was one of them
+    let mut start = *first;
+    let mut dir = (0.0, 0.0);
+    let mut dir2 = 0.0;
+    let mut forward = *first;
+    let mut forward2 = 0.0;
+    let mut backward = *first;
+    let mut backward2 = 0.0;
+    let mut last_is_forward = false;
+    let mut last_is_backward = false;
+
+    for &p in rest {
+        if dir2 == 0.0 {
+            dir = (p.0 - last.0, p.1 - last.1);
+            dir2 = dir.0 * dir.0 + dir.1 * dir.1;
+            start = last;
+            forward = p;
+            forward2 = dir2;
+            last_is_forward = true;
+            last = p;
+            continue;
+        }
+        let total = (p.0 - start.0, p.1 - start.1);
+        let dot = dir.0 * total.0 + dir.1 * total.1;
+        let parallel = (dir.0 * dot / dir2, dir.1 * dot / dir2);
+        let perpendicular = (total.0 - parallel.0, total.1 - parallel.1);
+        if perpendicular.0 * perpendicular.0 + perpendicular.1 * perpendicular.1 < threshold2 {
+            let parallel2 = parallel.0 * parallel.0 + parallel.1 * parallel.1;
+            last_is_forward = dot > 0.0 && parallel2 > forward2;
+            last_is_backward = dot <= 0.0 && parallel2 > backward2;
+            if last_is_forward {
+                forward = p;
+                forward2 = parallel2;
+            } else if last_is_backward {
+                backward = p;
+                backward2 = parallel2;
+            }
+            last = p;
+            continue;
+        }
+
+        // NOTE: Draw the line up to the farthest points it reached, ending
+        // at the last one seen, then start the next line from there
+        match (backward2 > 0.0, last_is_forward) {
+            (true, true) => out.extend([backward, forward]),
+            (true, false) => out.extend([forward, backward]),
+            (false, _) => out.push(forward),
+        }
+        if !last_is_forward && !last_is_backward {
+            out.push(last);
+        }
+        start = *out.last().expect("never empty");
+        dir = (p.0 - last.0, p.1 - last.1);
+        dir2 = dir.0 * dir.0 + dir.1 * dir.1;
+        forward = p;
+        forward2 = dir2;
+        backward2 = 0.0;
+        last_is_forward = true;
+        last_is_backward = false;
+        last = p;
+    }
+    if dir2 != 0.0 {
+        out.push(forward);
+        if backward2 > 0.0 {
+            out.push(backward);
+        }
+    }
+    if out.last() != Some(&last) {
+        out.push(last);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::artists::Target;
+    use crate::projection::{Projection3D, Rotation, View};
+    use crate::transform::{Rect, Transform};
+
+    fn transform() -> Transform {
+        Transform {
+            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+            xlim: (0.0, 10.0),
+            ylim: (0.0, 10.0),
+            xscale: Scale::Linear,
+            yscale: Scale::Linear,
+        }
+    }
+
+    fn render(line: &Line) -> String {
+        let transform = transform();
+        let ctx = RenderContext {
+            transform: &transform,
+            dpi: 72.0,
+            projection: None,
+            target: Target::Vector,
+        };
+        line.render(&ctx).to_string()
+    }
+
+    #[test]
+    fn joins_points_in_order() {
+        let line = Line::new(vec![0.0, 5.0, 10.0], vec![0.0, 10.0, 0.0]);
+        let svg = render(&line);
+        assert!(svg.contains(r#"d="M0 100L50 0L100 100""#));
+        assert!(svg.contains(r#"stroke-width="1.5""#));
+        assert!(!svg.contains("stroke-dasharray"));
+    }
+
+    #[test]
+    fn breaks_at_points_that_cannot_be_shown() {
+        let line = Line::new(
+            vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
+            vec![0.0, 1.0, f64::NAN, 3.0, 4.0, f64::NAN],
+        );
+        // NOTE: The run of the single point after the first NaN is dropped
+        assert!(render(&line).contains(r#"d="M0 100L10 90M30 70L40 60""#));
+    }
+
+    #[test]
+    fn draws_dashes_and_markers() {
+        let mut line = Line::new(vec![1.0, 2.0], vec![1.0, 2.0]);
+        line.linestyle(Dash::Dashed)
+            .marker(Marker::Square)
+            .markerfacecolor("red");
+        let svg = render(&line);
+        assert!(svg.contains("stroke-dasharray"));
+        assert_eq!(svg.matches("<path").count(), 3);
+        assert!(svg.contains(r##"fill="#ff0000""##));
+    }
+
+    #[test]
+    fn draws_markers_only_without_a_line_style() {
+        let mut line = Line::new(vec![1.0, 2.0], vec![1.0, 2.0]);
+        line.format("o".parse().unwrap());
+        let svg = render(&line);
+        assert_eq!(svg.matches("<path").count(), 2);
+        assert!(!svg.contains("stroke-linecap"));
+    }
+
+    #[test]
+    fn applies_format_strings() {
+        let mut line = Line::new(vec![1.0, 2.0], vec![1.0, 2.0]);
+        line.format("r:".parse().unwrap());
+        let svg = render(&line);
+        assert!(svg.contains(r##"stroke="#ff0000""##));
+        assert!(svg.contains("stroke-dasharray"));
+    }
+
+    #[test]
+    fn simplifies_dense_lines_without_moving_them() {
+        // NOTE: A straight line of many points is its two ends
+        let straight: Vec<(f64, f64)> = (0..1000).map(|i| (i as f64, 2.0 * i as f64)).collect();
+        assert_eq!(simplify(&straight), vec![(0.0, 0.0), (999.0, 1998.0)]);
+
+        // NOTE: A zigzag far denser than the pixels keeps its extremes in
+        // each column, and its ends
+        let zigzag: Vec<(f64, f64)> = (0..10_000)
+            .map(|i| (i as f64 / 1000.0, if i % 2 == 0 { 0.0 } else { 10.0 }))
+            .collect();
+        let simple = simplify(&zigzag);
+        assert!(simple.len() < 100, "{} points", simple.len());
+        assert_eq!(simple.first(), zigzag.first());
+        assert_eq!(simple.last(), zigzag.last());
+        let (lo, hi) = simple
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(p.1), hi.max(p.1))
+            });
+        assert_eq!((lo, hi), (0.0, 10.0));
+
+        // NOTE: Every point of a curve stays within the threshold of the
+        // simplified line
+        let curve: Vec<(f64, f64)> = (0..2000)
+            .map(|i| {
+                let t = i as f64 / 100.0;
+                (t * 20.0, 50.0 * t.sin())
+            })
+            .collect();
+        let simple = simplify(&curve);
+        assert!(simple.len() < curve.len() / 2);
+        let distance = |p: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            ((p.0 - a.0 - t * dx).powi(2) + (p.1 - a.1 - t * dy).powi(2)).sqrt()
+        };
+        for p in &curve {
+            let nearest = simple
+                .windows(2)
+                .map(|w| distance(*p, w[0], w[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest < 0.12, "{p:?} is {nearest} away");
+        }
+    }
+
+    #[test]
+    fn keeps_short_runs() {
+        let run: Vec<(f64, f64)> = (0..10).map(|i| (i as f64, 0.0)).collect();
+        assert_eq!(simplify(&run), run);
+    }
+
+    #[test]
+    fn animates_3d_lines() {
+        let transform = transform();
+        let projection = Projection3D {
+            rect: transform.rect,
+            lims: [(0.0, 1.0); 3],
+            scales: [Scale::Linear; 3],
+            view: View {
+                elev: 30.0,
+                azim: -60.0,
+                rotation: Some(Rotation {
+                    period: 6.0,
+                    frames: 4,
+                }),
+            },
+        };
+        let ctx = RenderContext {
+            transform: &transform,
+            dpi: 72.0,
+            projection: Some(&projection),
+            target: Target::Vector,
+        };
+        let line = Line::new_3d(
+            vec![0.0, 1.0, 1.0],
+            vec![0.0, 0.0, 1.0],
+            vec![0.0, 0.5, 1.0],
+        );
+        let svg = line.render(&ctx).to_string();
+        assert_eq!(svg.matches(r#"attributeName="d""#).count(), 1);
+        // NOTE: Five frames: four per turn, and back to the first
+        let values = svg.split(r#"values=""#).nth(1).unwrap();
+        let values = &values[..values.find('"').unwrap()];
+        assert_eq!(values.split(';').count(), 5);
+        assert!(values.split(';').all(|d| d.matches('L').count() == 2));
+    }
+}
