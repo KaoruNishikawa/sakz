@@ -137,10 +137,9 @@ class Axes:
     def plot(
         self,
         y: Floats,
-        fmt: str = ...,
         /,
         *,
-        zs: Floats | None = None,
+        fmt: str | None = None,
         color: ColorLike | None = None,
         linestyle: str | None = None,
         linewidth: float | None = None,
@@ -159,10 +158,31 @@ class Axes:
         self,
         x: Floats,
         y: Floats,
-        fmt: str = ...,
         /,
         *,
-        zs: Floats | None = None,
+        fmt: str | None = None,
+        color: ColorLike | None = None,
+        linestyle: str | None = None,
+        linewidth: float | None = None,
+        marker: str | None = None,
+        markersize: float | None = None,
+        markerfacecolor: ColorLike | None = None,
+        markeredgecolor: ColorLike | None = None,
+        markeredgewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> list[Line]: ...
+    @overload
+    def plot(
+        self,
+        x: Floats,
+        y: Floats,
+        z: Floats,
+        /,
+        *,
+        fmt: str | None = None,
         color: ColorLike | None = None,
         linestyle: str | None = None,
         linewidth: float | None = None,
@@ -176,13 +196,15 @@ class Axes:
         zorder: float | None = None,
         animate: bool | None = None,
     ) -> list[Line]:
-        """A line through the points `(x, y)`, or a 3D one with `zs`.
+        """A line through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D, where
+        `x` defaults to the indices of `y`.
 
-        `fmt` is a matplotlib format string such as `"r--o"`: a color, a line
-        style and a marker, each optional. Keyword arguments override it.
-        `x` defaults to `0, 1, 2, ...`. `linestyle` is `"-"`, `"--"`, `":"`,
-        `"-."` or their names `"solid"`, `"dashed"`, `"dotted"`, `"dashdot"`;
-        `marker="None"` and `linestyle="None"` draw no markers and no line.
+        Positional arguments are the data, and keyword arguments how it is
+        drawn. `fmt` is a matplotlib format string such as `"r--o"`: a color,
+        a line style and a marker, each optional; the other keyword arguments
+        override it. `linestyle` is `"-"`, `"--"`, `":"`, `"-."` or their names
+        `"solid"`, `"dashed"`, `"dotted"`, `"dashdot"`; `marker="None"` and
+        `linestyle="None"` draw no markers and no line.
 
         Returns a list holding the one line, as matplotlib does, so that
         `line, = ax.plot(...)` works. `animate` is as for `scatter`.
@@ -191,10 +213,11 @@ class Axes:
         self,
         x: Floats,
         y: Floats,
+        z: Floats | None = None,
+        /,
+        *,
         s: float | Floats | None = None,
         c: ColorLike | Sequence[ColorLike] | Floats | None = None,
-        *,
-        zs: Floats | None = None,
         marker: str | None = None,
         cmap: str | None = None,
         norm: ScaleName | None = None,
@@ -208,7 +231,11 @@ class Axes:
         zorder: float | None = None,
         animate: bool | None = None,
     ) -> Scatter:
-        """A scatter plot of `y` against `x`, or a 3D one with `zs`.
+        """A scatter plot of `y` against `x`, or a 3D one of `(x, y, z)`.
+
+        Positional arguments are the data, and keyword arguments how it is
+        drawn. `c` is a color, a color for each point, or a number for each
+        point, colored through `cmap` and `norm` between `vmin` and `vmax`.
 
         `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
         It applies to the whole axes, as everything in them turns together;

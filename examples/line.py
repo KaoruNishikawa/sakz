@@ -22,8 +22,8 @@ def main() -> None:
     # Format strings set the color, line style and marker at once
     x = [i * 0.1 for i in range(64)]
     waves.plot(x, [math.sin(v) for v in x], label="sin")
-    waves.plot(x, [math.cos(v) for v in x], "--", label="cos")
-    waves.plot(x[::4], [math.sin(v) * math.cos(v) for v in x[::4]], "ko", label="sin·cos")
+    waves.plot(x, [math.cos(v) for v in x], fmt="--", label="cos")
+    waves.plot(x[::4], [math.sin(v) * math.cos(v) for v in x[::4]], fmt="ko", label="sin·cos")
     waves.set_title("Format strings and a legend")
     waves.grid()
     waves.legend(loc="lower left")
@@ -50,9 +50,9 @@ def main() -> None:
     gaps.set_title("A gap on a log scale")
     gaps.legend(loc="upper left")
 
-    # With `zs`, the axes are 3D; in SVG output they turn
+    # With z values, the axes are 3D; in SVG output they turn
     t = [i * 0.05 for i in range(300)]
-    helix.plot([math.cos(v) for v in t], [math.sin(v) for v in t], zs=t, color="tab:purple")
+    helix.plot([math.cos(v) for v in t], [math.sin(v) for v in t], t, color="tab:purple")
     helix.set_title("A 3D line")
     helix.set_xlabel("x")
     helix.set_ylabel("y")

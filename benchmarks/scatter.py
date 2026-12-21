@@ -38,7 +38,7 @@ def sakz_plot(data: list[Any], three_d: bool) -> sakz.Figure:
     x, y, z, c = data
     fig, ax = sakz.subplots(figsize=(8, 6))
     if three_d:
-        ax.scatter(x, y, zs=z, c=c, s=20, animate=False)
+        ax.scatter(x, y, z, c=c, s=20, animate=False)
     else:
         ax.scatter(x, y, c=c, s=20)
     return fig
