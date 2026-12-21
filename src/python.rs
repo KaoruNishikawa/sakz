@@ -1,7 +1,7 @@
 //! Python bindings, built with the `python` feature into `sakz._sakz`.
 //!
 //! The classes mirror matplotlib's: a [`PyFigure`] owns the Rust [`Figure`],
-//! and [`PyAxes`], [`PyScatter`] and [`PyColorbar`] are handles that point
+//! and [`PyAxes`], [`PyLine`], [`PyScatter`] and [`PyColorbar`] are handles that point
 //! into it. Arguments are checked here, so that invalid input raises a Python
 //! exception instead of reaching a panicking Rust setter.
 
@@ -19,10 +19,10 @@ use crate::figure::{Figure, SubplotParams};
 use crate::legend::LegendLoc;
 use crate::projection::Rotation;
 use crate::saver::ImageFormat;
-use crate::style::{Color, Colormap, Marker, Norm};
+use crate::style::{Color, Colormap, Dash, LineFormat, Marker, Norm};
 use crate::text::Label;
 use crate::transform::Scale;
-use crate::{EdgeColor, Scatter};
+use crate::{Artist, EdgeColor, Line, Scatter};
 
 impl From<Error> for PyErr {
     fn from(err: Error) -> Self {
@@ -420,28 +420,29 @@ impl PyFigure {
         mappable: PyRef<'_, PyScatter>,
         label: Option<&str>,
     ) -> PyResult<PyColorbar> {
-        if !mappable.figure.is(slf) {
+        let at = &mappable.at;
+        if !at.figure.is(slf) {
             return Err(PyValueError::new_err(
                 "the scatter plot is in another figure",
             ));
         }
         let handle = PyColorbar {
             figure: slf.clone().unbind(),
-            generation: mappable.generation,
-            axes: mappable.axes,
+            generation: at.generation,
+            axes: at.axes,
         };
         let mut fig = slf.borrow_mut();
-        let axes = fig.axes_mut(mappable.generation, mappable.axes)?;
+        let axes = fig.axes_mut(at.generation, at.axes)?;
         let has_values = axes
             .artists()
-            .nth(mappable.artist)
+            .nth(at.artist)
             .is_some_and(|a| a.color_mapping().is_some());
         if !has_values {
             return Err(PyValueError::new_err(
                 "the scatter plot has no values to map to colors; give it 'c' as numbers",
             ));
         }
-        let colorbar = axes.colorbar(mappable.artist);
+        let colorbar = axes.colorbar(at.artist);
         if let Some(label) = label {
             colorbar.set_label(label);
         }
@@ -581,6 +582,107 @@ impl PyAxes {
         let mut fig = self.figure.bind(py).try_borrow_mut()?;
         f(fig.axes_mut(self.generation, self.index)?)
     }
+
+    /// A reference to the artist added last to `axes`, which this handle points to.
+    fn last_artist(&self, py: Python<'_>, axes: &Axes) -> ArtistRef {
+        ArtistRef {
+            figure: self.figure.clone_ref(py),
+            generation: self.generation,
+            axes: self.index,
+            artist: axes.artists().count() - 1,
+        }
+    }
+}
+
+/// Check that `y`, and `zs` if given, have as many points as `x`.
+fn check_lengths(n: usize, y: &[f64], zs: Option<&[f64]>) -> PyResult<()> {
+    if y.len() != n {
+        return Err(PyValueError::new_err(format!(
+            "x and y must have the same length, got {n} and {}",
+            y.len()
+        )));
+    }
+    match zs {
+        Some(zs) if zs.len() != n => Err(PyValueError::new_err(format!(
+            "zs must have the same length as x, got {} and {n}",
+            zs.len()
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn check_alpha(alpha: Option<f64>) -> PyResult<()> {
+    match alpha {
+        Some(alpha) if !(0.0..=1.0).contains(&alpha) => Err(PyValueError::new_err(format!(
+            "alpha must be within 0..1, got {alpha}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// `animate` turns the rotation of 3D axes on or off, so it needs 3D data.
+fn check_animate(animate: Option<bool>, zs: Option<&[f64]>, what: &str) -> PyResult<()> {
+    if animate.is_some() && zs.is_none() {
+        return Err(PyValueError::new_err(format!(
+            "'animate' only applies to 3D {what}; give 'zs' too"
+        )));
+    }
+    Ok(())
+}
+
+fn set_animation(axes: &mut Axes, animate: Option<bool>) {
+    match animate {
+        Some(true) if axes.rotation().is_none() => {
+            axes.set_rotation(Some(Rotation::default()));
+        }
+        Some(false) => {
+            axes.set_rotation(None);
+        }
+        _ => {}
+    }
+}
+
+/// A line style, where `"None"`, `"none"`, `""` and `" "` mean no line, as
+/// in matplotlib.
+fn parse_linestyle(linestyle: &str) -> PyResult<Option<Dash>> {
+    match linestyle {
+        "None" | "none" | "" | " " => Ok(None),
+        _ => parse(linestyle).map(Some),
+    }
+}
+
+/// A marker, where `"None"`, `"none"` and `""` mean no marker, as in matplotlib.
+fn parse_marker(marker: &str) -> PyResult<Option<Marker>> {
+    match marker {
+        "None" | "none" | "" => Ok(None),
+        _ => parse(marker).map(Some),
+    }
+}
+
+/// The data and format string of `plot`: `(y)`, `(x, y)`, `(y, fmt)` or
+/// `(x, y, fmt)`.
+fn plot_args(args: &Bound<'_, PyTuple>) -> PyResult<(Vec<f64>, Vec<f64>, Option<String>)> {
+    let mut args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+    let fmt = match args.last().map(|a| a.extract::<String>()) {
+        Some(Ok(fmt)) => {
+            args.pop();
+            Some(fmt)
+        }
+        _ => None,
+    };
+    let floats = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
+    match args.as_slice() {
+        [y] => {
+            let y = floats(y)?;
+            let x = (0..y.len()).map(|i| i as f64).collect();
+            Ok((x, y, fmt))
+        }
+        [x, y] => Ok((floats(x)?, floats(y)?, fmt)),
+        _ => Err(PyValueError::new_err(
+            "plot takes (y) or (x, y), optionally followed by a format string; \
+             call plot once for each line",
+        )),
+    }
 }
 
 #[pymethods]
@@ -623,25 +725,8 @@ impl PyAxes {
     ) -> PyResult<PyScatter> {
         let (Floats(x), Floats(y), zs) = (x, y, zs.map(|Floats(zs)| zs));
         let n = x.len();
-        if animate.is_some() && zs.is_none() {
-            return Err(PyValueError::new_err(
-                "'animate' only applies to 3D scatter plots; give 'zs' too",
-            ));
-        }
-        if y.len() != n {
-            return Err(PyValueError::new_err(format!(
-                "x and y must have the same length, got {n} and {}",
-                y.len()
-            )));
-        }
-        if let Some(zs) = &zs {
-            if zs.len() != n {
-                return Err(PyValueError::new_err(format!(
-                    "zs must have the same length as x, got {} and {n}",
-                    zs.len()
-                )));
-            }
-        }
+        check_animate(animate, zs.as_deref(), "scatter plots")?;
+        check_lengths(n, &y, zs.as_deref())?;
         let face = match (c, color) {
             (Some(_), Some(_)) => {
                 return Err(PyValueError::new_err("give 'c' or 'color', not both"))
@@ -660,13 +745,7 @@ impl PyAxes {
         if let Some(SizeArg::Many(Floats(sizes))) = &s {
             check_len("s", sizes.len(), n)?;
         }
-        if let Some(alpha) = alpha {
-            if !(0.0..=1.0).contains(&alpha) {
-                return Err(PyValueError::new_err(format!(
-                    "alpha must be within 0..1, got {alpha}"
-                )));
-            }
-        }
+        check_alpha(alpha)?;
         if linewidths.is_some_and(|w| w < 0.0) {
             return Err(PyValueError::new_err("linewidths must not be negative"));
         }
@@ -676,15 +755,7 @@ impl PyAxes {
         let edge = edgecolors.map(|e| edge_arg(e, n)).transpose()?;
 
         self.with(py, |axes| {
-            match animate {
-                Some(true) if axes.rotation().is_none() => {
-                    axes.set_rotation(Some(Rotation::default()));
-                }
-                Some(false) => {
-                    axes.set_rotation(None);
-                }
-                _ => {}
-            }
+            set_animation(axes, animate);
             let scatter = match zs {
                 Some(zs) => axes.scatter3d(x, y, zs),
                 None => axes.scatter(x, y),
@@ -721,11 +792,94 @@ impl PyAxes {
             apply(scatter, label, Scatter::label);
             apply(scatter, zorder, Scatter::zorder);
             Ok(PyScatter {
-                figure: self.figure.clone_ref(py),
-                generation: self.generation,
-                axes: self.index,
-                artist: axes.artists().count() - 1,
+                at: self.last_artist(py, axes),
             })
+        })
+    }
+
+    /// A line through the points `(x, y)`, or a 3D one with `zs`, as
+    /// `plot(y)`, `plot(x, y)` or either followed by a format string such
+    /// as `"r--o"`.
+    ///
+    /// The arguments are matplotlib's, and override the format string.
+    /// Returns a list holding the line, as matplotlib does; one call draws
+    /// one line. `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        *args, zs=None, color=None, linestyle=None, linewidth=None, marker=None,
+        markersize=None, markerfacecolor=None, markeredgecolor=None,
+        markeredgewidth=None, alpha=None, label=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn plot(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        zs: Option<Floats>,
+        color: Option<ColorArg>,
+        linestyle: Option<&str>,
+        linewidth: Option<f64>,
+        marker: Option<&str>,
+        markersize: Option<f64>,
+        markerfacecolor: Option<ColorArg>,
+        markeredgecolor: Option<ColorArg>,
+        markeredgewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<String>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<Vec<PyLine>> {
+        let (x, y, fmt) = plot_args(args)?;
+        let zs = zs.map(|Floats(zs)| zs);
+        check_animate(animate, zs.as_deref(), "lines")?;
+        check_lengths(x.len(), &y, zs.as_deref())?;
+        check_alpha(alpha)?;
+        for (name, value) in [
+            ("linewidth", linewidth),
+            ("markersize", markersize),
+            ("markeredgewidth", markeredgewidth),
+        ] {
+            if value.is_some_and(|v| v < 0.0) {
+                return Err(PyValueError::new_err(format!(
+                    "{name} must not be negative"
+                )));
+            }
+        }
+        let format = fmt.as_deref().map(parse::<LineFormat>).transpose()?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let linestyle = linestyle.map(parse_linestyle).transpose()?;
+        let marker = marker.map(parse_marker).transpose()?;
+        let markerfacecolor = markerfacecolor.map(|c| c.to_color()).transpose()?;
+        let markeredgecolor = markeredgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let line = match zs {
+                Some(zs) => axes.plot3d(x, y, zs),
+                None => axes.plot(x, y),
+            };
+            apply(line, format, Line::format);
+            apply(line, color, Line::color);
+            apply(line, linestyle, Line::linestyle);
+            match marker {
+                Some(Some(marker)) => {
+                    line.marker(marker);
+                }
+                Some(None) => {
+                    line.remove_marker();
+                }
+                None => {}
+            }
+            apply(line, linewidth, Line::linewidth);
+            apply(line, markersize, Line::markersize);
+            apply(line, markerfacecolor, Line::markerfacecolor);
+            apply(line, markeredgecolor, Line::markeredgecolor);
+            apply(line, markeredgewidth, Line::markeredgewidth);
+            apply(line, alpha, Line::alpha);
+            apply(line, label, Line::label);
+            apply(line, zorder, Line::zorder);
+            Ok(vec![PyLine {
+                at: self.last_artist(py, axes),
+            }])
         })
     }
 
@@ -1111,41 +1265,139 @@ fn check_tick_labels(ticks: &[f64], labels: Option<&[String]>) -> PyResult<()> {
     }
 }
 
-/// Call `setter` if `value` was given.
-fn apply<T>(
-    scatter: &mut Scatter,
-    value: Option<T>,
-    setter: impl Fn(&mut Scatter, T) -> &mut Scatter,
-) {
+/// Call `setter` on `target` if `value` was given.
+fn apply<A, T>(target: &mut A, value: Option<T>, setter: impl Fn(&mut A, T) -> &mut A) {
     if let Some(value) = value {
-        setter(scatter, value);
+        setter(target, value);
     }
 }
 
-/// A scatter plot, returned by `Axes.scatter`.
-#[pyclass(name = "Scatter", module = "sakz")]
-pub struct PyScatter {
+/// Where an artist is: the `artist`-th of the `axes`-th axes of a figure.
+struct ArtistRef {
     figure: Py<PyFigure>,
     generation: u64,
     axes: usize,
     artist: usize,
 }
 
-impl PyScatter {
-    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Scatter) -> R) -> PyResult<R> {
+impl ArtistRef {
+    /// Run `f` on the artist, which is an `A`.
+    fn with<A: Artist, R>(&self, py: Python<'_>, f: impl FnOnce(&mut A) -> R) -> PyResult<R> {
         let mut fig = self.figure.bind(py).try_borrow_mut()?;
         let axes = fig.axes_mut(self.generation, self.axes)?;
-        let scatter = axes
-            .artist_mut::<Scatter>(self.artist)
-            .expect("the handle points to a scatter plot");
-        Ok(f(scatter))
+        let artist = axes
+            .artist_mut::<A>(self.artist)
+            .expect("the handle points to an artist of its type");
+        Ok(f(artist))
+    }
+}
+
+/// A line, returned in a list by `Axes.plot`.
+#[pyclass(name = "Line", module = "sakz")]
+pub struct PyLine {
+    at: ArtistRef,
+}
+
+impl PyLine {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Line) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyLine {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |l| Artist::label(l).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: String) -> PyResult<()> {
+        self.with(py, |l| {
+            l.label(label);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |l| {
+            l.color(color);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, w: f64) -> PyResult<()> {
+        if w < 0.0 {
+            return Err(PyValueError::new_err("linewidth must not be negative"));
+        }
+        self.with(py, |l| {
+            l.linewidth(w);
+        })
+    }
+
+    fn set_linestyle(&self, py: Python<'_>, ls: &str) -> PyResult<()> {
+        let dash = parse_linestyle(ls)?;
+        self.with(py, |l| {
+            l.linestyle(dash);
+        })
+    }
+
+    fn set_marker(&self, py: Python<'_>, marker: &str) -> PyResult<()> {
+        let marker = parse_marker(marker)?;
+        self.with(py, |l| match marker {
+            Some(marker) => {
+                l.marker(marker);
+            }
+            None => {
+                l.remove_marker();
+            }
+        })
+    }
+
+    fn set_markersize(&self, py: Python<'_>, sz: f64) -> PyResult<()> {
+        if sz < 0.0 {
+            return Err(PyValueError::new_err("markersize must not be negative"));
+        }
+        self.with(py, |l| {
+            l.markersize(sz);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |l| {
+            l.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |l| {
+            l.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |l| l.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |l| format!("<Line of {} points>", l.len()))
+    }
+}
+
+/// A scatter plot, returned by `Axes.scatter`.
+#[pyclass(name = "Scatter", module = "sakz")]
+pub struct PyScatter {
+    at: ArtistRef,
+}
+
+impl PyScatter {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Scatter) -> R) -> PyResult<R> {
+        self.at.with(py, f)
     }
 }
 
 #[pymethods]
 impl PyScatter {
     fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
-        self.with(py, |s| crate::Artist::label(s).map(str::to_owned))
+        self.with(py, |s| Artist::label(s).map(str::to_owned))
     }
 
     fn set_label(&self, py: Python<'_>, label: String) -> PyResult<()> {
@@ -1155,11 +1407,7 @@ impl PyScatter {
     }
 
     fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
-        if !(0.0..=1.0).contains(&alpha) {
-            return Err(PyValueError::new_err(format!(
-                "alpha must be within 0..1, got {alpha}"
-            )));
-        }
+        check_alpha(Some(alpha))?;
         self.with(py, |s| {
             s.alpha(alpha);
         })
@@ -1282,5 +1530,5 @@ fn preview_format(format: &str, max_svg_bytes: usize) -> PyResult<()> {
 #[pymodule]
 mod _sakz {
     #[pymodule_export]
-    use super::{preview_format, PyAxes, PyColorbar, PyFigure, PyScatter};
+    use super::{preview_format, PyAxes, PyColorbar, PyFigure, PyLine, PyScatter};
 }

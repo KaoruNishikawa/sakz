@@ -40,6 +40,10 @@ def check_axes() -> None:
     assert_type(ax.figure, sakz.Figure)
     assert_type(fig.axes, list[sakz.Axes])
     assert_type(fig.dpi, float)
+    (line,) = ax.plot([1, 2], [3, 4], "r--o", linewidth=2, label="line")
+    assert_type(line, sakz.Line)
+    assert_type(ax.plot([1, 2, 3]), list[sakz.Line])
+    assert_type(ax.plot([1, 2], [3, 4], zs=[5, 6], linestyle="None"), list[sakz.Line])
 
 
 def check_rejected() -> None:
@@ -59,3 +63,4 @@ def check_numpy() -> None:
     x = np.linspace(0, 1, 10)
     assert_type(ax.scatter(x, x, s=x, c=x, zs=x), sakz.Scatter)
     ax.scatter(x, x, c=np.zeros((10, 3)))
+    assert_type(ax.plot(x, np.sin(x)), list[sakz.Line])
