@@ -40,10 +40,10 @@ def check_axes() -> None:
     assert_type(ax.figure, sakz.Figure)
     assert_type(fig.axes, list[sakz.Axes])
     assert_type(fig.dpi, float)
-    (line,) = ax.plot([1, 2], [3, 4], "r--o", linewidth=2, label="line")
+    (line,) = ax.plot([1, 2], [3, 4], fmt="r--o", linewidth=2, label="line")
     assert_type(line, sakz.Line)
     assert_type(ax.plot([1, 2, 3]), list[sakz.Line])
-    assert_type(ax.plot([1, 2], [3, 4], zs=[5, 6], linestyle="None"), list[sakz.Line])
+    assert_type(ax.plot([1, 2], [3, 4], [5, 6], linestyle="None"), list[sakz.Line])
 
 
 def check_rejected() -> None:
@@ -51,6 +51,9 @@ def check_rejected() -> None:
     ax.set_xscale("symlog")  # type: ignore[arg-type]
     ax.legend(loc="top")  # type: ignore[arg-type]
     fig.savefig(42)  # type: ignore[arg-type]
+    ax.plot([1, 2], [3, 4], "r-")  # type: ignore[arg-type]
+    ax.scatter([1, 2], [3, 4], 10)  # type: ignore[arg-type]
+    ax.plot(x=[1, 2], y=[3, 4])  # type: ignore[call-overload]
 
 
 def check_preview() -> None:
@@ -61,6 +64,6 @@ def check_preview() -> None:
 def check_numpy() -> None:
     fig, ax = sakz.subplots()
     x = np.linspace(0, 1, 10)
-    assert_type(ax.scatter(x, x, s=x, c=x, zs=x), sakz.Scatter)
+    assert_type(ax.scatter(x, x, x, s=x, c=x), sakz.Scatter)
     ax.scatter(x, x, c=np.zeros((10, 3)))
     assert_type(ax.plot(x, np.sin(x)), list[sakz.Line])

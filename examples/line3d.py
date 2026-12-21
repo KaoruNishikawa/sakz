@@ -34,7 +34,7 @@ def main() -> None:
     # Two paths that start 0.001 apart, and soon part ways
     for start, label in [(1.0, "from x = 1"), (1.001, "from x = 1.001")]:
         x, y, z = lorenz((start, 1.0, 1.0), 2000, 0.01)
-        ax.plot(x, y, zs=z, linewidth=0.8, label=label)
+        ax.plot(x, y, z, linewidth=0.8, label=label)
     ax.set_title("The Lorenz attractor, turning in SVG")
     ax.set_xlabel("x")
     ax.set_ylabel("y")

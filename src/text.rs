@@ -6,8 +6,10 @@ use svg::node::Blob;
 use crate::artists::px;
 use crate::style::Color;
 
-/// Fonts to try, in order. The first one is matplotlib's default.
-pub(crate) const FONT_FAMILY: &str = "DejaVu Sans, Helvetica, Arial, sans-serif";
+/// Fonts to try, in order: the serif fonts matplotlib tries first, then
+/// common ones, then the system's serif font.
+pub(crate) const FONT_FAMILY: &str =
+    "DejaVu Serif, Bitstream Vera Serif, Times New Roman, Times, Liberation Serif, serif";
 
 /// Width of an average glyph, as a fraction of the font size. Text is not
 /// measured, so layout that depends on text width uses this estimate.

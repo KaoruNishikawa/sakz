@@ -43,7 +43,7 @@ class TestScatter:
     )
     def test_accepts_numpy_arrays(self, ax, x):
         y = np.linspace(0, 1, 6)
-        sc = ax.scatter(x, y, s=np.full(6, 5.0), c=y, zs=y)
+        sc = ax.scatter(x, y, y, s=np.full(6, 5.0), c=y)
         assert len(sc) == 6
         assert ax.get_xlim() == pytest.approx((-0.25, 5.25))
 
@@ -72,8 +72,14 @@ class TestScatter:
     def test_length_mismatch(self, ax):
         with pytest.raises(ValueError, match="same length"):
             ax.scatter([1, 2], [1])
-        with pytest.raises(ValueError, match="zs"):
-            ax.scatter([1, 2], [1, 2], zs=[1])
+        with pytest.raises(ValueError, match="x and z"):
+            ax.scatter([1, 2], [1, 2], [1])
+
+    def test_takes_only_data_positionally(self, ax):
+        with pytest.raises(TypeError):
+            ax.scatter([1, 2], [1, 2], [1, 2], [10, 20])
+        with pytest.raises(TypeError):
+            ax.scatter(x=[1, 2], y=[1, 2])
 
     @pytest.mark.parametrize(
         "kwargs",

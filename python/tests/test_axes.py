@@ -108,7 +108,7 @@ class TestDecorations:
 
 class Test3D:
     def test_view_and_rotation(self, ax):
-        ax.scatter([0, 1], [0, 1], zs=[0, 1])
+        ax.scatter([0, 1], [0, 1], [0, 1])
         ax.set_zlabel("depth")
         ax.set_zlim(0, 2)
         assert ax.get_zlim() == (0, 2)
@@ -118,14 +118,14 @@ class Test3D:
         assert "animateTransform" not in ax.figure.to_svg()
 
     def test_animate_switch(self, ax):
-        ax.scatter([0, 1], [0, 1], zs=[0, 1], animate=False)
+        ax.scatter([0, 1], [0, 1], [0, 1], animate=False)
         assert "animateTransform" not in ax.figure.to_svg()
-        ax.scatter([0, 1], [1, 0], zs=[1, 0], animate=True)
+        ax.scatter([0, 1], [1, 0], [1, 0], animate=True)
         assert "animateTransform" in ax.figure.to_svg()
 
     def test_animate_keeps_speed(self, ax):
         ax.set_rotation(5)
-        ax.scatter([0, 1], [0, 1], zs=[0, 1], animate=True)
+        ax.scatter([0, 1], [0, 1], [0, 1], animate=True)
         assert 'dur="5s"' in ax.figure.to_svg()
 
     def test_animate_needs_3d(self, ax):

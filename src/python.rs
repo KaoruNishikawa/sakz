@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Mutex;
 
-use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyMemoryView, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyMemoryView, PyString, PyTuple};
 
 use crate::axes::{Aspect, Axes};
 use crate::error::Error;
@@ -594,23 +594,6 @@ impl PyAxes {
     }
 }
 
-/// Check that `y`, and `zs` if given, have as many points as `x`.
-fn check_lengths(n: usize, y: &[f64], zs: Option<&[f64]>) -> PyResult<()> {
-    if y.len() != n {
-        return Err(PyValueError::new_err(format!(
-            "x and y must have the same length, got {n} and {}",
-            y.len()
-        )));
-    }
-    match zs {
-        Some(zs) if zs.len() != n => Err(PyValueError::new_err(format!(
-            "zs must have the same length as x, got {} and {n}",
-            zs.len()
-        ))),
-        _ => Ok(()),
-    }
-}
-
 fn check_alpha(alpha: Option<f64>) -> PyResult<()> {
     match alpha {
         Some(alpha) if !(0.0..=1.0).contains(&alpha) => Err(PyValueError::new_err(format!(
@@ -621,10 +604,10 @@ fn check_alpha(alpha: Option<f64>) -> PyResult<()> {
 }
 
 /// `animate` turns the rotation of 3D axes on or off, so it needs 3D data.
-fn check_animate(animate: Option<bool>, zs: Option<&[f64]>, what: &str) -> PyResult<()> {
-    if animate.is_some() && zs.is_none() {
+fn check_animate(animate: Option<bool>, z: Option<&[f64]>, what: &str) -> PyResult<()> {
+    if animate.is_some() && z.is_none() {
         return Err(PyValueError::new_err(format!(
-            "'animate' only applies to 3D {what}; give 'zs' too"
+            "'animate' only applies to 3D {what}; give z as a third array"
         )));
     }
     Ok(())
@@ -659,37 +642,67 @@ fn parse_marker(marker: &str) -> PyResult<Option<Marker>> {
     }
 }
 
-/// The data and format string of `plot`: `(y)`, `(x, y)`, `(y, fmt)` or
-/// `(x, y, fmt)`.
-fn plot_args(args: &Bound<'_, PyTuple>) -> PyResult<(Vec<f64>, Vec<f64>, Option<String>)> {
-    let mut args: Vec<Bound<'_, PyAny>> = args.iter().collect();
-    let fmt = match args.last().map(|a| a.extract::<String>()) {
-        Some(Ok(fmt)) => {
-            args.pop();
-            Some(fmt)
+/// The points of a plot, given positionally: `x`, `y` and, in 3D, `z`.
+struct Data {
+    x: Vec<f64>,
+    y: Vec<f64>,
+    z: Option<Vec<f64>>,
+}
+
+impl Data {
+    /// The data of `plot`: `(y)`, `(x, y)` or `(x, y, z)`. `x` defaults to
+    /// the indices of `y`.
+    fn from_plot_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        if args.iter().any(|a| a.is_instance_of::<PyString>()) {
+            return Err(PyTypeError::new_err(
+                "plot takes only data as positional arguments; give a format string as fmt=...",
+            ));
         }
-        _ => None,
-    };
-    let floats = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
-    match args.as_slice() {
-        [y] => {
-            let y = floats(y)?;
-            let x = (0..y.len()).map(|i| i as f64).collect();
-            Ok((x, y, fmt))
+        let floats = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
+        let (x, y, z) = match args.as_slice() {
+            [y] => {
+                let y = floats(y)?;
+                ((0..y.len()).map(|i| i as f64).collect(), y, None)
+            }
+            [x, y] => (floats(x)?, floats(y)?, None),
+            [x, y, z] => (floats(x)?, floats(y)?, Some(floats(z)?)),
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "plot takes (y), (x, y) or (x, y, z), got {} arrays; \
+                     call plot once for each line",
+                    args.len()
+                )))
+            }
+        };
+        Ok(Self { x, y, z })
+    }
+
+    /// Check that `y`, and `z` if given, have as many points as `x`.
+    fn check_lengths(&self) -> PyResult<()> {
+        let n = self.x.len();
+        if self.y.len() != n {
+            return Err(PyValueError::new_err(format!(
+                "x and y must have the same length, got {n} and {}",
+                self.y.len()
+            )));
         }
-        [x, y] => Ok((floats(x)?, floats(y)?, fmt)),
-        _ => Err(PyValueError::new_err(
-            "plot takes (y) or (x, y), optionally followed by a format string; \
-             call plot once for each line",
-        )),
+        match &self.z {
+            Some(z) if z.len() != n => Err(PyValueError::new_err(format!(
+                "x and z must have the same length, got {n} and {}",
+                z.len()
+            ))),
+            _ => Ok(()),
+        }
     }
 }
 
 #[pymethods]
 impl PyAxes {
-    /// A scatter plot of `y` against `x`, or a 3D one with `zs`.
+    /// A scatter plot of `y` against `x`, or a 3D one of `(x, y, z)`.
     ///
-    /// The arguments are matplotlib's. `c` is a color, a color for each point,
+    /// Positional arguments are the data, and keyword arguments, named as
+    /// matplotlib's, how it is drawn. `c` is a color, a color for each point,
     /// or a number for each point, colored through `cmap` and `norm` between
     /// `vmin` and `vmax`.
     ///
@@ -697,7 +710,7 @@ impl PyAxes {
     /// It applies to the whole axes, as everything in them turns together;
     /// `set_rotation` sets its speed.
     #[pyo3(signature = (
-        x, y, s=None, c=None, *, zs=None, marker=None, cmap=None, norm=None,
+        x, y, z=None, /, *, s=None, c=None, marker=None, cmap=None, norm=None,
         vmin=None, vmax=None, alpha=None, linewidths=None, edgecolors=None,
         color=None, label=None, zorder=None, animate=None,
     ))]
@@ -707,9 +720,9 @@ impl PyAxes {
         py: Python<'_>,
         x: Floats,
         y: Floats,
+        z: Option<Floats>,
         s: Option<SizeArg>,
         c: Option<&Bound<'_, PyAny>>,
-        zs: Option<Floats>,
         marker: Option<&str>,
         cmap: Option<&str>,
         norm: Option<&str>,
@@ -723,10 +736,14 @@ impl PyAxes {
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<PyScatter> {
-        let (Floats(x), Floats(y), zs) = (x, y, zs.map(|Floats(zs)| zs));
-        let n = x.len();
-        check_animate(animate, zs.as_deref(), "scatter plots")?;
-        check_lengths(n, &y, zs.as_deref())?;
+        let data = Data {
+            x: x.0,
+            y: y.0,
+            z: z.map(|z| z.0),
+        };
+        let n = data.x.len();
+        check_animate(animate, data.z.as_deref(), "scatter plots")?;
+        data.check_lengths()?;
         let face = match (c, color) {
             (Some(_), Some(_)) => {
                 return Err(PyValueError::new_err("give 'c' or 'color', not both"))
@@ -756,9 +773,9 @@ impl PyAxes {
 
         self.with(py, |axes| {
             set_animation(axes, animate);
-            let scatter = match zs {
-                Some(zs) => axes.scatter3d(x, y, zs),
-                None => axes.scatter(x, y),
+            let scatter = match data.z {
+                Some(z) => axes.scatter3d(data.x, data.y, z),
+                None => axes.scatter(data.x, data.y),
             };
             match s {
                 Some(SizeArg::One(size)) => {
@@ -797,15 +814,16 @@ impl PyAxes {
         })
     }
 
-    /// A line through the points `(x, y)`, or a 3D one with `zs`, as
-    /// `plot(y)`, `plot(x, y)` or either followed by a format string such
-    /// as `"r--o"`.
+    /// A line through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D, where
+    /// `x` defaults to the indices of `y`.
     ///
-    /// The arguments are matplotlib's, and override the format string.
-    /// Returns a list holding the line, as matplotlib does; one call draws
-    /// one line. `animate` is as for `scatter`.
+    /// Positional arguments are the data, and keyword arguments, named as
+    /// matplotlib's, how it is drawn. `fmt` is a matplotlib format string
+    /// such as `"r--o"`, which the other keyword arguments override. Returns
+    /// a list holding the line, as matplotlib does; one call draws one line.
+    /// `animate` is as for `scatter`.
     #[pyo3(signature = (
-        *args, zs=None, color=None, linestyle=None, linewidth=None, marker=None,
+        *args, fmt=None, color=None, linestyle=None, linewidth=None, marker=None,
         markersize=None, markerfacecolor=None, markeredgecolor=None,
         markeredgewidth=None, alpha=None, label=None, zorder=None, animate=None,
     ))]
@@ -814,7 +832,7 @@ impl PyAxes {
         &self,
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
-        zs: Option<Floats>,
+        fmt: Option<&str>,
         color: Option<ColorArg>,
         linestyle: Option<&str>,
         linewidth: Option<f64>,
@@ -828,10 +846,9 @@ impl PyAxes {
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<Vec<PyLine>> {
-        let (x, y, fmt) = plot_args(args)?;
-        let zs = zs.map(|Floats(zs)| zs);
-        check_animate(animate, zs.as_deref(), "lines")?;
-        check_lengths(x.len(), &y, zs.as_deref())?;
+        let data = Data::from_plot_args(args)?;
+        check_animate(animate, data.z.as_deref(), "lines")?;
+        data.check_lengths()?;
         check_alpha(alpha)?;
         for (name, value) in [
             ("linewidth", linewidth),
@@ -844,7 +861,7 @@ impl PyAxes {
                 )));
             }
         }
-        let format = fmt.as_deref().map(parse::<LineFormat>).transpose()?;
+        let format = fmt.map(parse::<LineFormat>).transpose()?;
         let color = color.map(|c| c.to_color()).transpose()?;
         let linestyle = linestyle.map(parse_linestyle).transpose()?;
         let marker = marker.map(parse_marker).transpose()?;
@@ -853,9 +870,9 @@ impl PyAxes {
 
         self.with(py, |axes| {
             set_animation(axes, animate);
-            let line = match zs {
-                Some(zs) => axes.plot3d(x, y, zs),
-                None => axes.plot(x, y),
+            let line = match data.z {
+                Some(z) => axes.plot3d(data.x, data.y, z),
+                None => axes.plot(data.x, data.y),
             };
             apply(line, format, Line::format);
             apply(line, color, Line::color);

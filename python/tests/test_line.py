@@ -36,24 +36,24 @@ class TestPlot:
 
     def test_accepts_numpy_arrays(self, ax):
         x = np.linspace(0, 1, 11)
-        (line,) = ax.plot(x, np.sin(x), "k:")
+        (line,) = ax.plot(x, np.sin(x), fmt="k:")
         assert len(line) == 11
 
     def test_format_string(self, fig_ax):
         fig, ax = fig_ax
-        ax.plot([0, 1], [0, 1], "r--s")
+        ax.plot([0, 1], [0, 1], fmt="r--s")
         (line, *markers) = paths(fig.to_svg())[-3:]
         assert 'stroke="#ff0000"' in line and "stroke-dasharray" in line
         assert all('fill="#ff0000"' in m for m in markers)
 
     def test_marker_only_format_draws_no_line(self, fig_ax):
         fig, ax = fig_ax
-        ax.plot([0, 1, 2], [0, 1, 0], "o")
+        ax.plot([0, 1, 2], [0, 1, 0], fmt="o")
         assert not any("stroke-linecap" in p for p in paths(fig.to_svg()))
 
     def test_keywords_override_the_format(self, fig_ax):
         fig, ax = fig_ax
-        ax.plot([0, 1], [0, 1], "r-", color="blue", linestyle="None", marker="x")
+        ax.plot([0, 1], [0, 1], fmt="r-", color="blue", linestyle="None", marker="x")
         svg = fig.to_svg()
         assert "#ff0000" not in svg
         assert not any("stroke-linecap" in p for p in paths(svg))
@@ -107,12 +107,20 @@ class TestPlot:
         (line,) = [p for p in paths(fig.to_svg()) if "stroke-linecap" in p]
         assert line.count("M") == 1
 
+    def test_three_arrays_make_a_3d_line(self, fig_ax):
+        fig, ax = fig_ax
+        (line,) = ax.plot([0, 1, 2], [0, 1, 0], [0, 0, 1])
+        assert len(line) == 3
+        assert ax.get_zlim() == pytest.approx((-0.05, 1.05))
+        with pytest.raises(ValueError, match="x and z must have the same length"):
+            ax.plot([0, 1], [0, 1], [0])
+
     def test_3d_line_turns(self, fig_ax):
         fig, ax = fig_ax
         t = np.linspace(0, 6, 50)
-        ax.plot(np.cos(t), np.sin(t), zs=t, animate=True)
+        ax.plot(np.cos(t), np.sin(t), t, animate=True)
         assert 'attributeName="d"' in fig.to_svg()
-        ax.plot([0, 1], [0, 1], zs=[0, 1], animate=False)
+        ax.plot([0, 1], [0, 1], [0, 1], animate=False)
         assert 'attributeName="d"' not in fig.to_svg()
 
     def test_shares_the_color_cycle(self, fig_ax):
@@ -126,18 +134,22 @@ class TestPlot:
 class TestPlotErrors:
     @pytest.mark.parametrize(
         "args",
-        [(), ([1, 2], [1, 2], [1, 2]), ("r-",), ([1, 2], "r-", [1, 2])],
-        ids=["none", "three-arrays", "only-format", "format-in-middle"],
+        [(), ([1, 2],) * 4, ([1, 2], [1, 2], "r-"), ([1, 2], "r-", [1, 2])],
+        ids=["none", "four-arrays", "format-last", "format-in-middle"],
     )
-    def test_rejects_other_argument_shapes(self, ax, args):
-        with pytest.raises((ValueError, TypeError)):
+    def test_takes_only_data_positionally(self, ax, args):
+        with pytest.raises(TypeError):
             ax.plot(*args)
+
+    def test_format_string_is_a_keyword(self, ax):
+        with pytest.raises(TypeError, match="fmt="):
+            ax.plot([1, 2], [1, 2], "r-")
 
     def test_rejects_bad_values(self, ax):
         with pytest.raises(ValueError, match="same length"):
             ax.plot([1, 2], [1, 2, 3])
         with pytest.raises(ValueError, match="not a valid format"):
-            ax.plot([1, 2], [1, 2], "q")
+            ax.plot([1, 2], [1, 2], fmt="q")
         with pytest.raises(ValueError, match="line style"):
             ax.plot([1, 2], [1, 2], linestyle="~")
         with pytest.raises(ValueError, match="marker"):

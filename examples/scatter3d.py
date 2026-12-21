@@ -22,7 +22,7 @@ def main() -> None:
     sc = ax.scatter(
         [math.cos(v) for v in t],
         [math.sin(v) for v in t],
-        zs=t,
+        t,
         c=t,
         s=20,
         cmap="viridis",
