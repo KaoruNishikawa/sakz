@@ -133,6 +133,60 @@ class Axes:
 
     @property
     def figure(self) -> Figure: ...
+    @overload
+    def plot(
+        self,
+        y: Floats,
+        fmt: str = ...,
+        /,
+        *,
+        zs: Floats | None = None,
+        color: ColorLike | None = None,
+        linestyle: str | None = None,
+        linewidth: float | None = None,
+        marker: str | None = None,
+        markersize: float | None = None,
+        markerfacecolor: ColorLike | None = None,
+        markeredgecolor: ColorLike | None = None,
+        markeredgewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> list[Line]: ...
+    @overload
+    def plot(
+        self,
+        x: Floats,
+        y: Floats,
+        fmt: str = ...,
+        /,
+        *,
+        zs: Floats | None = None,
+        color: ColorLike | None = None,
+        linestyle: str | None = None,
+        linewidth: float | None = None,
+        marker: str | None = None,
+        markersize: float | None = None,
+        markerfacecolor: ColorLike | None = None,
+        markeredgecolor: ColorLike | None = None,
+        markeredgewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> list[Line]:
+        """A line through the points `(x, y)`, or a 3D one with `zs`.
+
+        `fmt` is a matplotlib format string such as `"r--o"`: a color, a line
+        style and a marker, each optional. Keyword arguments override it.
+        `x` defaults to `0, 1, 2, ...`. `linestyle` is `"-"`, `"--"`, `":"`,
+        `"-."` or their names `"solid"`, `"dashed"`, `"dotted"`, `"dashdot"`;
+        `marker="None"` and `linestyle="None"` draw no markers and no line.
+
+        Returns a list holding the one line, as matplotlib does, so that
+        `line, = ax.plot(...)` works. `animate` is as for `scatter`.
+        """
     def scatter(
         self,
         x: Floats,
@@ -236,6 +290,20 @@ class Axes:
     def set_axis_on(self) -> None: ...
     def view_init(self, elev: float | None = None, azim: float | None = None) -> None: ...
     def set_rotation(self, period: float | None = 12.0, *, frames: int = 72) -> None: ...
+
+class Line:
+    """A line, returned in a list by `Axes.plot`."""
+
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_linewidth(self, w: float) -> None: ...
+    def set_linestyle(self, ls: str) -> None: ...
+    def set_marker(self, marker: str) -> None: ...
+    def set_markersize(self, sz: float) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
 
 class Scatter:
     """A scatter plot, returned by `Axes.scatter`."""

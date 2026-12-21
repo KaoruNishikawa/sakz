@@ -1,7 +1,7 @@
 //! Fast and simple plotting library.
 //!
 //! A [`Figure`] holds a grid of [`Axes`]; each axes holds artists, such as
-//! [`Scatter`], drawn in a shared coordinate system.
+//! [`Line`] and [`Scatter`], drawn in a shared coordinate system.
 //!
 //! ```no_run
 //! use sakz::prelude::*;
@@ -32,7 +32,7 @@ mod raster;
 mod saver;
 mod ticks;
 
-pub use artists::{Artist, EdgeColor, FaceColor, Scatter};
+pub use artists::{Artist, EdgeColor, FaceColor, Line, Scatter};
 pub use axes::{Aspect, Axes};
 pub use axis::{Axis, TickDirection, TickParams};
 pub use colorbar::Colorbar;
@@ -41,6 +41,6 @@ pub use figure::{Figure, SubplotParams};
 pub use legend::{Legend, LegendLoc};
 pub use projection::{Rotation, View};
 pub use saver::ImageFormat;
-pub use style::{BuiltinColormap, Color, Colormap, Dash, LineStyle, Marker, Norm};
+pub use style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker, Norm};
 pub use text::{Label, RichText, TextStyle};
 pub use transform::Scale;

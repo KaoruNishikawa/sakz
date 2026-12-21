@@ -231,7 +231,7 @@ impl Legend {
             for (row, (artist, label)) in column.iter().enumerate() {
                 let center_y = y + row as f64 * row_pitch + em(0.5);
                 let handle_center = (column_x + em(HANDLE_LENGTH) / 2.0, center_y);
-                if let Some(handle) = artist.legend_handle(ctx, handle_center) {
+                if let Some(handle) = artist.legend_handle(ctx, handle_center, em(HANDLE_LENGTH)) {
                     group = group.add(handle);
                 }
                 let at = Placement::new(

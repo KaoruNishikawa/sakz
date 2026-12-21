@@ -5,6 +5,7 @@
 //! type, implement [`Artist`] and add a method that creates it on
 //! [`Axes`](crate::Axes).
 
+mod line;
 mod scatter;
 
 use std::any::Any;
@@ -15,6 +16,7 @@ use crate::projection::Projection3D;
 use crate::style::ColorMapping;
 use crate::transform::{DataLimits, Scale, Transform};
 
+pub use line::Line;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
 
 /// What a figure is drawn for.
@@ -69,8 +71,13 @@ pub trait Artist: Any + Send + Sync {
     }
 
     /// The sample of this artist drawn next to its label in the legend,
-    /// centered at `center`, in pixels.
-    fn legend_handle(&self, _ctx: &RenderContext, _center: (f64, f64)) -> Option<Group> {
+    /// centered at `center` and at most `length` wide, in pixels.
+    fn legend_handle(
+        &self,
+        _ctx: &RenderContext,
+        _center: (f64, f64),
+        _length: f64,
+    ) -> Option<Group> {
         None
     }
 
@@ -83,6 +90,24 @@ pub trait Artist: Any + Send + Sync {
     fn color_mapping(&self) -> Option<ColorMapping> {
         None
     }
+}
+
+/// SVG path data of polylines through the points of each run, in pixels.
+pub(crate) fn polyline_d<R, P>(runs: R) -> String
+where
+    R: IntoIterator<Item = P>,
+    P: IntoIterator<Item = (f64, f64)>,
+{
+    use std::fmt::Write;
+
+    let mut d = String::new();
+    for run in runs {
+        for (i, (x, y)) in run.into_iter().enumerate() {
+            let command = if i == 0 { 'M' } else { 'L' };
+            write!(d, "{command}{} {}", px(x), px(y)).expect("writing to a String");
+        }
+    }
+    d
 }
 
 /// Round a pixel value, to keep SVG output small.

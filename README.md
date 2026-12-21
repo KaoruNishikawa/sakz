@@ -40,13 +40,14 @@ y = [random.uniform(0, 10) for _ in range(100)]
 
 fig, ax = sakz.subplots(figsize=(6, 4))
 sc = ax.scatter(x, y, c=y, s=40, cmap="viridis", edgecolors="k", label="samples")
+ax.plot([0, 10], [0, 10], "k--", label="y = x")  # a format string, as in matplotlib
 fig.colorbar(sc, label="y")
 ax.set_xlabel("x")
 ax.legend(loc="upper left")
 fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 ```
 
-Pass `zs=` to `scatter` for a 3D plot. In SVG output, it rotates slowly.
+Pass `zs=` to `plot` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
 
@@ -66,13 +67,16 @@ fn main() -> sakz::Result<()> {
         .cmap("plasma")
         .marker("^")
         .label("sin");
+    ax.plot(vec![0.0, 10.0], vec![0.0, 0.0])
+        .color("gray")
+        .linestyle(Dash::Dashed);
     ax.colorbar(0).set_label("value");
     ax.legend();
     fig.save("scatter.png")
 }
 ```
 
-More examples are in [`examples/`](examples). Run the Rust ones with `cargo run --example scatter`, and the Python ones with `uv run python examples/scatter.py`.
+More examples are in [`examples/`](examples). Run the Rust ones with `cargo run --example line`, and the Python ones with `uv run python examples/line.py`.
 
 ## Development
 

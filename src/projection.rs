@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use svg::node::element::{Animate, AnimateTransform};
 
-use crate::artists::px;
+use crate::artists::{polyline_d, px};
 use crate::transform::{Interval, Rect, Scale};
 
 /// A point in data coordinates.
@@ -152,6 +152,32 @@ impl Projection3D {
             AnimateTransform::new()
                 .set("attributeName", "transform")
                 .set("type", "translate")
+                .set("values", values)
+                .set("dur", self.duration())
+                .set("repeatCount", "indefinite"),
+        )
+    }
+
+    /// Animation of the `d` attribute of a path drawn through runs of data
+    /// points at the first frame's positions, with [`polyline_d`], along with
+    /// the rotation.
+    pub fn animate_polyline(&self, runs: &[Vec<Point3>]) -> Option<Animate> {
+        let rotation = self.view.rotation?;
+        let frames: Vec<Vec<Vec<(f64, f64)>>> = runs
+            .iter()
+            .map(|run| {
+                run.iter()
+                    .map(|p| self.frames(self.unit_point(*p)?))
+                    .collect::<Option<_>>()
+            })
+            .collect::<Option<_>>()?;
+        let values = join(
+            (0..=rotation.frames)
+                .map(|k| polyline_d(frames.iter().map(|run| run.iter().map(move |f| f[k])))),
+        );
+        Some(
+            Animate::new()
+                .set("attributeName", "d")
                 .set("values", values)
                 .set("dur", self.duration())
                 .set("repeatCount", "indefinite"),
