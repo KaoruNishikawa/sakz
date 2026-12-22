@@ -6,7 +6,7 @@ use svg::Node as _;
 use crate::artists::px;
 use crate::axis::{Axis, Orientation};
 use crate::projection::{Point3, Projection3D};
-use crate::text::{self, HAlign, Placement, RichText, TextStyle, VAlign};
+use crate::text::{self, HorizontalAlignment, Placement, RichText, TextStyle, VerticalAlignment};
 
 const BOX_COLOR: &str = "#808080";
 /// Length of tick marks, in box units.
@@ -17,12 +17,12 @@ const AXIS_LABEL_DISTANCE: f64 = 0.3;
 
 /// Draw the 12 edges of the box, and the ticks and labels of each axis.
 pub(crate) fn render_frame(projection: &Projection3D, axes: [&Axis; 3], dpi: f64) -> Group {
-    let to_px = |pt: f64| pt * dpi / 72.0;
+    let to_pixels = |pt: f64| pt * dpi / 72.0;
     let mut group = Group::new();
 
     let mut edges = Group::new()
         .set("stroke", BOX_COLOR)
-        .set("stroke-width", px(to_px(0.8)));
+        .set("stroke-width", px(to_pixels(0.8)));
     for (a, b) in box_edges() {
         edges = edges.add(line(projection, a, b));
     }
@@ -66,25 +66,25 @@ fn on_axis_edge(i: usize, t: f64, distance: f64) -> Point3 {
 }
 
 fn render_axis(projection: &Projection3D, i: usize, axis: &Axis, dpi: f64) -> Group {
-    let to_px = |pt: f64| pt * dpi / 72.0;
+    let to_pixels = |pt: f64| pt * dpi / 72.0;
     let params = axis.style();
     let mut group = Group::new();
 
-    let lim = projection.lims[i];
+    let lim = projection.limits[i];
     // NOTE: The position of a value along axis i, in box units. The other
     // coordinates are set to their lower limits, which are always valid.
     let unit = |value: f64| {
         let mut data = [
-            projection.lims[0].0,
-            projection.lims[1].0,
-            projection.lims[2].0,
+            projection.limits[0].0,
+            projection.limits[1].0,
+            projection.limits[2].0,
         ];
         data[i] = value;
         let u = projection.unit_point((data[0], data[1], data[2]))?;
         Some([u.0, u.1, u.2][i])
     };
 
-    let length = projection.rect.width.min(projection.rect.height) * 0.6;
+    let length = projection.rectangle.width.min(projection.rectangle.height) * 0.6;
     let orientation = if i == 2 {
         Orientation::Y
     } else {
@@ -94,10 +94,10 @@ fn render_axis(projection: &Projection3D, i: usize, axis: &Axis, dpi: f64) -> Gr
 
     let mut marks = Group::new()
         .set("stroke", params.color.to_hex_rgb())
-        .set("stroke-width", px(to_px(params.major_width)));
+        .set("stroke-width", px(to_pixels(params.major_width)));
     let label_style = TextStyle {
-        fontsize: params.labelsize * 0.9,
-        color: params.labelcolor,
+        fontsize: params.label_size * 0.9,
+        color: params.label_color,
         bold: false,
     };
     for (value, label) in &ticks.major {
@@ -154,7 +154,7 @@ fn label_at(
 ) -> svg::node::element::Element {
     let size = style.fontsize * dpi / 72.0;
     let (x, y) = projection.project_unit(at);
-    let placement = Placement::new(x, y, HAlign::Center, VAlign::Center);
+    let placement = Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
     let mut element = text::draw(content, size, style.color, style.bold, placement);
     let offset = text::position_offset(content, size, style.bold, placement);
     if let Some(animations) = projection.animate_position(at, ("x", "y"), offset) {
@@ -169,7 +169,7 @@ fn label_at(
 mod tests {
     use super::*;
     use crate::projection::{Rotation, View};
-    use crate::transform::{Rect, Scale};
+    use crate::transform::{Rectangle, Scale};
 
     #[test]
     fn has_twelve_distinct_edges() {
@@ -184,8 +184,8 @@ mod tests {
     #[test]
     fn animates_edges_and_labels() {
         let projection = Projection3D {
-            rect: Rect::new(0.0, 0.0, 200.0, 200.0),
-            lims: [(0.0, 1.0); 3],
+            rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
+            limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],
             view: View {
                 rotation: Some(Rotation::default()),

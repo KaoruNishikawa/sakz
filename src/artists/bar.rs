@@ -216,12 +216,12 @@ impl Bar {
         let (along, value) = self.extent(i)?;
         let (x, y) = self.to_xy(along, value);
         let x = (
-            pixel(x.0, t.xscale, t.xlim, |v| t.x(v))?,
-            pixel(x.1, t.xscale, t.xlim, |v| t.x(v))?,
+            pixel(x.0, t.x_scale, t.x_limits, |v| t.x(v))?,
+            pixel(x.1, t.x_scale, t.x_limits, |v| t.x(v))?,
         );
         let y = (
-            pixel(y.0, t.yscale, t.ylim, |v| t.y(v))?,
-            pixel(y.1, t.yscale, t.ylim, |v| t.y(v))?,
+            pixel(y.0, t.y_scale, t.y_limits, |v| t.y(v))?,
+            pixel(y.1, t.y_scale, t.y_limits, |v| t.y(v))?,
         );
         Some(((x.0, y.0), (x.1, y.1)))
     }
@@ -244,19 +244,19 @@ impl Bar {
         if let Some(edge) = self.edgecolor.filter(|_| self.linewidth > 0.0) {
             let edge = self.alpha.map_or(edge, |a| edge.with_alpha(a));
             path = paint(path, "stroke", edge)
-                .set("stroke-width", px(ctx.points_to_px(self.linewidth)));
+                .set("stroke-width", px(ctx.points_to_pixels(self.linewidth)));
         }
         path
     }
 }
 
-/// The pixel of `v` on an axis with `scale` and `lim`, through `to_px`;
+/// The pixel of `v` on an axis with `scale` and `lim`, through `to_pixels`;
 /// for a value that cannot be shown, as zero on a log scale, the lower limit.
-fn pixel(v: f64, scale: Scale, lim: Interval, to_px: impl Fn(f64) -> f64) -> Option<f64> {
+fn pixel(v: f64, scale: Scale, lim: Interval, to_pixels: impl Fn(f64) -> f64) -> Option<f64> {
     if scale.is_valid(v) {
-        Some(to_px(v))
+        Some(to_pixels(v))
     } else if v.is_finite() {
-        Some(to_px(lim.0.min(lim.1)))
+        Some(to_pixels(lim.0.min(lim.1)))
     } else {
         None
     }
@@ -338,15 +338,15 @@ impl Artist for Bar {
 mod tests {
     use super::*;
     use crate::artists::Target;
-    use crate::transform::Rect;
+    use crate::transform::Rectangle;
 
-    fn render(bar: &Bar, xscale: Scale, yscale: Scale, ylim: Interval) -> String {
+    fn render(bar: &Bar, x_scale: Scale, y_scale: Scale, y_limits: Interval) -> String {
         let transform = Transform {
-            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
-            xlim: (0.0, 10.0),
-            ylim,
-            xscale,
-            yscale,
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            x_limits: (0.0, 10.0),
+            y_limits,
+            x_scale,
+            y_scale,
         };
         let ctx = RenderContext {
             transform: &transform,

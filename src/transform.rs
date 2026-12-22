@@ -6,14 +6,14 @@ use crate::error::{Error, Result};
 
 /// A rectangle in pixel coordinates. `y` grows downward, as in SVG.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rect {
+pub struct Rectangle {
     pub x: f64,
     pub y: f64,
     pub width: f64,
     pub height: f64,
 }
 
-impl Rect {
+impl Rectangle {
     pub fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
         Self {
             x,
@@ -35,7 +35,7 @@ impl Rect {
         x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
     }
 
-    pub fn intersects(&self, other: &Rect) -> bool {
+    pub fn intersects(&self, other: &Rectangle) -> bool {
         self.x < other.right()
             && other.x < self.right()
             && self.y < other.bottom()
@@ -43,11 +43,11 @@ impl Rect {
     }
 
     /// The area in both rectangles, with no width or height if there is none.
-    pub fn intersection(&self, other: &Rect) -> Rect {
+    pub fn intersection(&self, other: &Rectangle) -> Rectangle {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
         let right = self.right().min(other.right()).max(x);
         let bottom = self.bottom().min(other.bottom()).max(y);
-        Rect::new(x, y, right - x, bottom - y)
+        Rectangle::new(x, y, right - x, bottom - y)
     }
 }
 
@@ -168,35 +168,35 @@ impl DataLimits {
 /// The view limits may be reversed (`min > max`) to invert an axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
-    pub rect: Rect,
-    pub xlim: Interval,
-    pub ylim: Interval,
-    pub xscale: Scale,
-    pub yscale: Scale,
+    pub rectangle: Rectangle,
+    pub x_limits: Interval,
+    pub y_limits: Interval,
+    pub x_scale: Scale,
+    pub y_scale: Scale,
 }
 
 impl Transform {
     pub fn x(&self, x: f64) -> f64 {
         let (lo, hi) = (
-            self.xscale.forward(self.xlim.0),
-            self.xscale.forward(self.xlim.1),
+            self.x_scale.forward(self.x_limits.0),
+            self.x_scale.forward(self.x_limits.1),
         );
-        self.rect.x + (self.xscale.forward(x) - lo) / (hi - lo) * self.rect.width
+        self.rectangle.x + (self.x_scale.forward(x) - lo) / (hi - lo) * self.rectangle.width
     }
 
     pub fn y(&self, y: f64) -> f64 {
         let (lo, hi) = (
-            self.yscale.forward(self.ylim.0),
-            self.yscale.forward(self.ylim.1),
+            self.y_scale.forward(self.y_limits.0),
+            self.y_scale.forward(self.y_limits.1),
         );
         // NOTE: Pixel y grows downward, data y grows upward
-        self.rect.bottom() - (self.yscale.forward(y) - lo) / (hi - lo) * self.rect.height
+        self.rectangle.bottom() - (self.y_scale.forward(y) - lo) / (hi - lo) * self.rectangle.height
     }
 
     /// The pixel position of a data point, or `None` if the point cannot be
     /// shown on the axes' scales, such as a NaN or a negative value on a log axis.
     pub fn apply(&self, x: f64, y: f64) -> Option<(f64, f64)> {
-        if self.xscale.is_valid(x) && self.yscale.is_valid(y) {
+        if self.x_scale.is_valid(x) && self.y_scale.is_valid(y) {
             Some((self.x(x), self.y(y)))
         } else {
             None
@@ -208,17 +208,17 @@ impl Transform {
 mod tests {
     use super::*;
 
-    fn transform(xscale: Scale) -> Transform {
+    fn transform(x_scale: Scale) -> Transform {
         Transform {
-            rect: Rect::new(10.0, 20.0, 100.0, 50.0),
-            xlim: if xscale == Scale::Log {
+            rectangle: Rectangle::new(10.0, 20.0, 100.0, 50.0),
+            x_limits: if x_scale == Scale::Log {
                 (1.0, 100.0)
             } else {
                 (0.0, 10.0)
             },
-            ylim: (0.0, 5.0),
-            xscale,
-            yscale: Scale::Linear,
+            y_limits: (0.0, 5.0),
+            x_scale,
+            y_scale: Scale::Linear,
         }
     }
 

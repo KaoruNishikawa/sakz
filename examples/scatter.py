@@ -22,14 +22,14 @@ def uniform(n: int, high: float) -> list[float]:
 
 def main() -> None:
     random.seed(0)
-    fig, axs = sakz.subplots(2, 3, figsize=(15, 9))
+    fig, axs = sakz.subplots(2, 3, size=(15, 9))
     (cycle, log, mapped), (markers, helix, clusters) = axs
-    fig.suptitle("sakz scatter plots", fontsize=16)
-    fig.subplots_adjust(hspace=0.35)  # room between the rows for the x labels
+    fig.set_title("sakz scatter plots", fontsize=16)
+    fig.subplots_adjust(row_spacing=0.35)  # room between the rows for the x labels
 
     # Colors cycle through the default palette; labels go in the legend
     cycle.scatter(uniform(100, 10), uniform(100, 10), label="first")
-    cycle.scatter(uniform(100, 10), uniform(100, 10), s=16, marker="s", label="second")
+    cycle.scatter(uniform(100, 10), uniform(100, 10), size=16, marker="s", label="second")
     cycle.set_title("Cycled colors and a legend")
     cycle.set_label(x="x", y="y")
     cycle.grid()
@@ -40,7 +40,7 @@ def main() -> None:
     log.set_scale(x="log", y="log")
     log.set_title("Log scales")
     log.set_label(x="x")
-    log.legend(loc="upper left")
+    log.legend(location="upper left")
 
     # Numbers as `c` are mapped to colors through the colormap
     x, y = uniform(150, 1), uniform(150, 1)
@@ -48,9 +48,9 @@ def main() -> None:
     sc = mapped.scatter(
         x,
         y,
-        s=[20 + 400 * d * d for d in distance],
-        c=distance,
-        cmap="plasma",
+        size=[20 + 400 * d * d for d in distance],
+        values=distance,
+        colormap="plasma",
         alpha=0.7,
         edgecolors="black",
         linewidths=0.5,
@@ -60,7 +60,7 @@ def main() -> None:
     mapped.set_aspect("equal")
 
     for i, marker in enumerate(MARKERS):
-        markers.scatter([i % 6], [-(i // 6)], s=200, marker=marker, color="tab:blue")
+        markers.scatter([i % 6], [-(i // 6)], size=200, marker=marker, color="tab:blue")
     markers.set_title("Markers")
     markers.margins(0.15, 0.2)
     markers.set_axis_off()
@@ -71,9 +71,9 @@ def main() -> None:
         [math.cos(v) for v in t],
         [math.sin(v) for v in t],
         t,
-        c=t,
-        s=20,
-        cmap="viridis",
+        values=t,
+        size=20,
+        colormap="viridis",
         edgecolors="none",
     )
     fig.colorbar(sc, label="height")
@@ -84,11 +84,11 @@ def main() -> None:
         x, y, z = ([v + center for v in uniform(60, 2)] for _ in range(3))
         clusters.scatter(x, y, z, label=label)
     clusters.set_title("3D, cycled colors and a legend")
-    clusters.legend(loc="upper left")
+    clusters.legend(location="upper left")
 
     OUTPUT.mkdir(exist_ok=True)
-    fig.savefig(OUTPUT / "scatter_py.svg")
-    fig.savefig(OUTPUT / "scatter_py.png")
+    fig.save(OUTPUT / "scatter_py.svg")
+    fig.save(OUTPUT / "scatter_py.png")
 
 
 if __name__ == "__main__":

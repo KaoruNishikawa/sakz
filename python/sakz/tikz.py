@@ -3,26 +3,26 @@
 A `Canvas` is a TikZ picture: paths and nodes placed by coordinates, in
 centimeters, saved at their own size.
 
->>> from sakz.tikz import Canvas, P, Polar, cycle
+>>> from sakz.tikz import Canvas, Point, Polar, cycle
 >>> c = Canvas()
->>> c.draw(P(0, 0) -- P(2, 0) -- P(2, 1) -- cycle, color="blue", fill="blue!20")
+>>> c.draw(Point(0, 0) -- Point(2, 0) -- Point(2, 1) -- cycle, color="blue", fill="blue!20")
 >>> a = c.node("A", at=(0, -1), draw=True)
 >>> b = c.node("B", at=(3, -1), draw=True, shape="circle")
 >>> c.draw(a -- b, arrows="->")
 >>> c.draw(a.to(b, bend=30), arrows="->", linestyle="dashed")
->>> c.savefig("picture.svg")
+>>> c.save("picture.svg")
 
 Paths are written as in TikZ, with Python's operators:
 
 - `a -- b` is a line to `b`, and `a -- cycle` closes the path
 - `a | -b` goes vertically, then horizontally to `b`, as TikZ's `|-`; the
-  other way round, `-|`, is `a.hv(b)`. Python reads `|` after `-`, so
-  `a | -b -- c` works, but `a -- b | -c -- d` is `(a -- b) | (-c -- d)`
-- `++P(1, 0)` is relative to the last point, and moves it; `+P(1, 0)` is
+  other way round, `-|`, is `a.horizontal_then_vertical(b)`. Python reads
+  `|` after `-`, so `a | -b -- c` works, but `a -- b | -c -- d` is `(a -- b) | (-c -- d)`
+- `++Point(1, 0)` is relative to the last point, and moves it; `+Point(1, 0)` is
   relative too, but does not move it
-- `a + P(1, 0)` is `a` moved by an offset, as TikZ's `($(a)+(1,0)$)`, and
+- `a + Point(1, 0)` is `a` moved by an offset, as TikZ's `($(a)+(1,0)$)`, and
   `between(a, b)` the midpoint, as `($(a)!0.5!(b)$)`. In a path, put sums
-  in parentheses, as `a -- (b + P(1, 0))`: Python reads `+` and `-` in order
+  in parentheses, as `a -- (b + Point(1, 0))`: Python reads `+` and `-` in order
 - methods add what has no operator: `.curve_to`, `.to`, `.circle`, `.arc`,
   `.rectangle_to` and `.grid_to`
 
@@ -54,7 +54,7 @@ __all__ = [
     "Canvas",
     "Coordinate",
     "Node",
-    "P",
+    "Point",
     "Path",
     "Polar",
     "Style",
@@ -197,7 +197,7 @@ class Coordinate:
         return Path(self) | other
 
     def __add__(self, offset: Coordinate) -> Coordinate:
-        """This point moved by `offset`, such as `P(1, 0)`, which is turned
+        """This point moved by `offset`, such as `Point(1, 0)`, which is turned
         and scaled with the scope, as a relative coordinate is."""
         if not isinstance(offset, Coordinate):
             return NotImplemented
@@ -207,17 +207,17 @@ class Coordinate:
 
     def _vector(self) -> _Point:
         """The coordinate as an offset, for relative coordinates."""
-        raise TypeError(f"{self!r} cannot be used as an offset; use P or Polar")
+        raise TypeError(f"{self!r} cannot be used as an offset; use Point or Polar")
 
     # NOTE: The path methods start a path at this coordinate
     def line_to(self, target: Target) -> Path:
         return Path(self).line_to(target)
 
-    def hv(self, target: Target) -> Path:
-        return Path(self).hv(target)
+    def horizontal_then_vertical(self, target: Target) -> Path:
+        return Path(self).horizontal_then_vertical(target)
 
-    def vh(self, target: Target) -> Path:
-        return Path(self).vh(target)
+    def vertical_then_horizontal(self, target: Target) -> Path:
+        return Path(self).vertical_then_horizontal(target)
 
     def curve_to(self, target: Target, *, controls: Target | tuple[Target, Target]) -> Path:
         return Path(self).curve_to(target, controls=controls)
@@ -239,7 +239,7 @@ class Coordinate:
 
 
 @dataclass(frozen=True)
-class P(Coordinate):
+class Point(Coordinate):
     """A point in centimeters, as TikZ's `(x,y)`."""
 
     x: float
@@ -352,7 +352,7 @@ class _LineTo:
         return _LineTo(self.target, (*self.rest, _line_or_close(other.target), *other.rest))
 
     def __rsub__(self, start: object) -> Path:
-        # NOTE: For a tuple at the start of a path, as `(0, 0) -- P(1, 1)`
+        # NOTE: For a tuple at the start of a path, as `(0, 0) -- Point(1, 1)`
         return Path(_target(start)) - self
 
     def __ror__(self, start: object) -> Path:
@@ -367,8 +367,8 @@ def _coordinate(value: object) -> Coordinate:
     if isinstance(value, Coordinate):
         return value
     if isinstance(value, tuple) and len(value) == 2:
-        return P(*value)
-    raise TypeError(f"expected a coordinate, such as P(x, y), got {value!r}")
+        return Point(*value)
+    raise TypeError(f"expected a coordinate, such as Point(x, y), got {value!r}")
 
 
 def _target(value: object) -> Coordinate | _Relative:
@@ -469,7 +469,7 @@ class Path:
     def __add__(self, other: object) -> NoReturn:
         raise TypeError(
             "a path and a coordinate cannot be added; "
-            "put the sum in parentheses, as a -- (b + P(1, 0))"
+            "put the sum in parentheses, as a -- (b + Point(1, 0))"
         )
 
     def __or__(self, other: _LineTo) -> Path:
@@ -484,11 +484,11 @@ class Path:
         """A line to `target`, as `--`."""
         return self._then(_Line(_target(target)))
 
-    def hv(self, target: Target) -> Path:
+    def horizontal_then_vertical(self, target: Target) -> Path:
         """Horizontally, then vertically to `target`, as TikZ's `-|`."""
         return self._then(_Corner(_target(target), vertical_first=False))
 
-    def vh(self, target: Target) -> Path:
+    def vertical_then_horizontal(self, target: Target) -> Path:
         """Vertically, then horizontally to `target`, as TikZ's `|-`."""
         return self._then(_Corner(_target(target), vertical_first=True))
 
@@ -946,14 +946,14 @@ class Canvas:
         linewidth: LineWidth | None = None,
         linestyle: str | None = None,
         fontsize: float | None = None,
-        inner_sep: float | None = None,
+        padding: float | None = None,
         minimum_size: float = 0.0,
     ) -> Node:
         """Put text at `at`, as TikZ's `\\node`, and return the node.
 
         The node's `anchor` is put at `at`: `"south"` puts it above, as
         TikZ's `above`. `color` is of the text and border; `draw` draws the
-        border, and `fill` fills the shape. `inner_sep` and `minimum_size`
+        border, and `fill` fills the shape. `padding` and `minimum_size`
         are in points.
         """
         o = self._options(
@@ -969,7 +969,7 @@ class Canvas:
             fontsize=o.fontsize,
             color=o.color,
             shape=shape,
-            inner_sep=inner_sep,
+            padding=padding,
             minimum_size=minimum_size,
             draw=o.color if draw else None,
             linewidth=_linewidth(o.linewidth),
@@ -1022,14 +1022,14 @@ class Canvas:
         """The picture as a figure, sized to fit it."""
         return self._drawing.figure(padding=self.padding, dpi=self.dpi)
 
-    def savefig(
+    def save(
         self,
-        fname: str | os.PathLike[str] | _SupportsWrite,
+        file: str | os.PathLike[str] | _SupportsWrite,
         *,
         format: ImageFormatName | None = None,
     ) -> None:
-        """Save the picture; see `Figure.savefig`."""
-        self.figure().savefig(fname, format=format)
+        """Save the picture; see `Figure.save`."""
+        self.figure().save(file, format=format)
 
     def to_svg(self) -> str:
         """The picture as an SVG document."""

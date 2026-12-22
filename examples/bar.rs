@@ -9,7 +9,7 @@ const FRUITS: [&str; 4] = ["apple", "banana", "cherry", "grape"];
 fn main() -> sakz::Result<()> {
     let mut fig = Figure::new();
     fig.set_size_inches(12.0, 9.0);
-    fig.suptitle("sakz bar plots").fontsize(16.0);
+    fig.set_title("sakz bar plots").fontsize(16.0);
     let axes = fig.subplots(2, 2);
 
     // NOTE: Categories get positions 0, 1, 2, ... on the axis, which labels
@@ -30,7 +30,7 @@ fn main() -> sakz::Result<()> {
     }
     ax.set_title("Side by side");
     ax.axis(AxisName::Y).set_label("sales");
-    ax.legend().loc(LegendLoc::UpperRight);
+    ax.legend().location(LegendLocation::UpperRight);
 
     // NOTE: Each series starts on the top of the ones below
     let ax = &mut axes[1];
@@ -77,7 +77,7 @@ fn main() -> sakz::Result<()> {
                 .collect()
         })
         .collect();
-    ax.bar3d(x, y, z).width(0.7).depth(0.7).cmap("viridis");
+    ax.bar3d(x, y, z).width(0.7).depth(0.7).colormap("viridis");
     ax.colorbar(0).set_label("height");
     ax.set_title("3D bars over a grid");
     ax.axis(AxisName::X).set_label("x");

@@ -18,11 +18,11 @@ use crate::artists::Drawing;
 use crate::axes::{Aspect, Axes};
 use crate::axis::{Axis, AxisName};
 use crate::error::Error;
-use crate::figure::{Figure, SubplotParams};
-use crate::legend::LegendLoc;
+use crate::figure::{Figure, SubplotLayout};
+use crate::legend::LegendLocation;
 use crate::projection::Rotation;
 use crate::saver::ImageFormat;
-use crate::style::{Color, Colormap, Dash, LineFormat, Marker, Norm};
+use crate::style::{Color, Colormap, Dash, LineFormat, Marker};
 use crate::text::{Label, RichText};
 use crate::transform::Scale;
 use crate::{Artist, Bar, Bar3D, BarOrientation, EdgeColor, Line, Scatter};
@@ -146,7 +146,7 @@ enum NumberArg {
 }
 
 /// View limits of an axis, `(min, max)`, where `None` keeps a bound autoscaled.
-type Lim = (Option<f64>, Option<f64>);
+type Limits = (Option<f64>, Option<f64>);
 
 #[derive(FromPyObject)]
 enum AspectArg {
@@ -211,41 +211,6 @@ fn check_len(name: &str, len: usize, n: usize) -> PyResult<()> {
     }
 }
 
-/// How matplotlib's `c` is read, given the number of points `n`.
-enum FaceArg {
-    Single(Color),
-    PerPoint(Vec<Color>),
-    Values(Vec<f64>),
-}
-
-fn face_arg(c: &Bound<'_, PyAny>, n: usize) -> PyResult<FaceArg> {
-    if let Ok(spec) = c.extract::<String>() {
-        return Ok(FaceArg::Single(Color::parse(&spec)?));
-    }
-    // NOTE: As in matplotlib, numbers are values to colormap when there is one
-    // for each point, even if there are 3 or 4 of them, and an RGB(A) color
-    // otherwise.
-    if let Ok(Floats(values)) = c.extract::<Floats>() {
-        if values.len() == n {
-            return Ok(FaceArg::Values(values));
-        }
-        if let Ok(color) = c.extract::<ColorArg>() {
-            return Ok(FaceArg::Single(color.to_color()?));
-        }
-        return Err(PyValueError::new_err(format!(
-            "'c' has {} values, but there are {n} points",
-            values.len()
-        )));
-    }
-    if let Ok(args) = c.extract::<Vec<ColorArg>>() {
-        check_len("c", args.len(), n)?;
-        return Ok(FaceArg::PerPoint(colors(&args)?));
-    }
-    Err(PyValueError::new_err(
-        "'c' must be a color, a sequence of colors, or a sequence of numbers",
-    ))
-}
-
 fn edge_arg(edgecolors: &Bound<'_, PyAny>, n: usize) -> PyResult<EdgeColor> {
     if let Ok(spec) = edgecolors.extract::<String>() {
         return Ok(match spec.as_str() {
@@ -271,6 +236,17 @@ fn edge_arg(edgecolors: &Bound<'_, PyAny>, n: usize) -> PyResult<EdgeColor> {
 enum ColorsArg {
     One(ColorArg),
     Many(Vec<ColorArg>),
+}
+
+/// The colors of `n` items, from one color or one for each.
+fn colors_for(name: &str, arg: ColorsArg, n: usize) -> PyResult<Vec<Color>> {
+    match arg {
+        ColorsArg::One(color) => Ok(vec![color.to_color()?]),
+        ColorsArg::Many(args) => {
+            check_len(name, args.len(), n)?;
+            colors(&args)
+        }
+    }
 }
 
 /// Positions of bars: numbers, or names of categories, placed on the axis
@@ -358,14 +334,14 @@ impl PyFigure {
 #[pymethods]
 impl PyFigure {
     #[new]
-    #[pyo3(signature = (figsize=None, dpi=None, facecolor=None))]
+    #[pyo3(signature = (size=None, dpi=None, facecolor=None))]
     fn new(
-        figsize: Option<(f64, f64)>,
+        size: Option<(f64, f64)>,
         dpi: Option<f64>,
         facecolor: Option<ColorArg>,
     ) -> PyResult<Self> {
         let mut inner = Figure::new();
-        if let Some((width, height)) = figsize {
+        if let Some((width, height)) = size {
             check_size(width, height)?;
             inner.set_size_inches(width, height);
         }
@@ -382,42 +358,42 @@ impl PyFigure {
         })
     }
 
-    /// Replace the axes with an `nrows` x `ncols` grid of new axes. Returns
+    /// Replace the axes with a grid of `rows` x `columns` new axes. Returns
     /// a single Axes for a 1 x 1 grid, a list for a single row or column, and
     /// a list of rows otherwise; with `squeeze=False`, always a list of rows.
-    #[pyo3(signature = (nrows=1, ncols=1, *, squeeze=true))]
+    #[pyo3(signature = (rows=1, columns=1, *, squeeze=true))]
     fn subplots(
         slf: &Bound<'_, Self>,
-        nrows: usize,
-        ncols: usize,
+        rows: usize,
+        columns: usize,
         squeeze: bool,
     ) -> PyResult<Py<PyAny>> {
-        if nrows == 0 || ncols == 0 {
-            return Err(PyValueError::new_err("nrows and ncols must be positive"));
+        if rows == 0 || columns == 0 {
+            return Err(PyValueError::new_err("rows and columns must be positive"));
         }
         {
             let mut fig = slf.borrow_mut();
-            fig.inner.subplots(nrows, ncols);
+            fig.inner.subplots(rows, columns);
             fig.generation += 1;
         }
         let py = slf.py();
-        let mut rows: Vec<Vec<PyAxes>> = (0..nrows)
+        let mut grid: Vec<Vec<PyAxes>> = (0..rows)
             .map(|row| {
-                (0..ncols)
-                    .map(|col| Self::axes_handle(slf, row * ncols + col))
+                (0..columns)
+                    .map(|column| Self::axes_handle(slf, row * columns + column))
                     .collect()
             })
             .collect();
-        let result = match (squeeze, nrows, ncols) {
-            (true, 1, 1) => rows.remove(0).remove(0).into_pyobject(py)?.into_any(),
-            (true, 1, _) => rows.remove(0).into_pyobject(py)?.into_any(),
-            (true, _, 1) => rows
+        let result = match (squeeze, rows, columns) {
+            (true, 1, 1) => grid.remove(0).remove(0).into_pyobject(py)?.into_any(),
+            (true, 1, _) => grid.remove(0).into_pyobject(py)?.into_any(),
+            (true, _, 1) => grid
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .into_pyobject(py)?
                 .into_any(),
-            _ => rows.into_pyobject(py)?.into_any(),
+            _ => grid.into_pyobject(py)?.into_any(),
         };
         Ok(result.unbind())
     }
@@ -429,12 +405,13 @@ impl PyFigure {
         (0..n).map(|i| Self::axes_handle(slf, i)).collect()
     }
 
-    /// Figure size in inches, as `set_size_inches(w, h)` or `set_size_inches((w, h))`.
-    #[pyo3(signature = (w, h=None))]
-    fn set_size_inches(&mut self, w: &Bound<'_, PyAny>, h: Option<f64>) -> PyResult<()> {
-        let (width, height) = match h {
-            Some(h) => (w.extract::<f64>()?, h),
-            None => w.extract::<(f64, f64)>()?,
+    /// Figure size in inches, as `set_size_inches(width, height)` or
+    /// `set_size_inches((width, height))`.
+    #[pyo3(signature = (width, height=None))]
+    fn set_size_inches(&mut self, width: &Bound<'_, PyAny>, height: Option<f64>) -> PyResult<()> {
+        let (width, height) = match height {
+            Some(height) => (width.extract::<f64>()?, height),
+            None => width.extract::<(f64, f64)>()?,
         };
         check_size(width, height)?;
         self.inner.set_size_inches(width, height);
@@ -463,36 +440,36 @@ impl PyFigure {
     }
 
     /// A title above all axes.
-    #[pyo3(signature = (t, *, fontsize=None, color=None, fontweight=None))]
-    fn suptitle(
+    #[pyo3(signature = (text, *, fontsize=None, color=None, fontweight=None))]
+    fn set_title(
         &mut self,
-        t: TextArg,
+        text: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
     ) -> PyResult<()> {
-        style_label(self.inner.suptitle(t.0), fontsize, color, fontweight)
+        style_label(self.inner.set_title(text.0), fontsize, color, fontweight)
     }
 
     /// Position of the subplot grid, as fractions of the figure size.
-    #[pyo3(signature = (left=None, bottom=None, right=None, top=None, wspace=None, hspace=None))]
+    #[pyo3(signature = (left=None, bottom=None, right=None, top=None, column_spacing=None, row_spacing=None))]
     fn subplots_adjust(
         &mut self,
         left: Option<f64>,
         bottom: Option<f64>,
         right: Option<f64>,
         top: Option<f64>,
-        wspace: Option<f64>,
-        hspace: Option<f64>,
+        column_spacing: Option<f64>,
+        row_spacing: Option<f64>,
     ) -> PyResult<()> {
-        let old = self.inner.subplotpars();
-        let params = SubplotParams {
+        let old = self.inner.subplot_layout();
+        let params = SubplotLayout {
             left: left.unwrap_or(old.left),
             bottom: bottom.unwrap_or(old.bottom),
             right: right.unwrap_or(old.right),
             top: top.unwrap_or(old.top),
-            wspace: wspace.unwrap_or(old.wspace),
-            hspace: hspace.unwrap_or(old.hspace),
+            column_spacing: column_spacing.unwrap_or(old.column_spacing),
+            row_spacing: row_spacing.unwrap_or(old.row_spacing),
         };
         if params.left >= params.right || params.bottom >= params.top {
             return Err(PyValueError::new_err(
@@ -531,7 +508,7 @@ impl PyFigure {
                 Mappable::Scatter(_) => {
                     "the scatter plot has no values to map to colors; give it 'c' as numbers"
                 }
-                Mappable::Bar3D(_) => "the bars are not colored by height; give them a 'cmap'",
+                Mappable::Bar3D(_) => "the bars are not colored by height; give them a 'colormap'",
             };
             return Err(PyValueError::new_err(hint));
         }
@@ -546,15 +523,10 @@ impl PyFigure {
     ///
     /// The format is `format` if given, else the extension of the path, else
     /// PNG for file objects. One of `svg`, `png`, `jpg`/`jpeg`, `webp`, `pdf`.
-    #[pyo3(signature = (fname, *, format=None))]
-    fn savefig(
-        &self,
-        py: Python<'_>,
-        fname: &Bound<'_, PyAny>,
-        format: Option<&str>,
-    ) -> PyResult<()> {
+    #[pyo3(signature = (file, *, format=None))]
+    fn save(&self, py: Python<'_>, file: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<()> {
         let format = format.map(parse::<ImageFormat>).transpose()?;
-        if let Ok(path) = fname.extract::<PathBuf>() {
+        if let Ok(path) = file.extract::<PathBuf>() {
             let format = match format {
                 Some(format) => format,
                 None => ImageFormat::from_path(&path)?,
@@ -562,14 +534,14 @@ impl PyFigure {
             let fig = &self.inner;
             return py.detach(|| fig.save_as(&path, format)).map_err(Into::into);
         }
-        if fname.hasattr("write")? {
+        if file.hasattr("write")? {
             let fig = &self.inner;
             let bytes = py.detach(|| fig.to_bytes(format.unwrap_or(ImageFormat::Png)))?;
-            fname.call_method1("write", (PyBytes::new(py, &bytes),))?;
+            file.call_method1("write", (PyBytes::new(py, &bytes),))?;
             return Ok(());
         }
         Err(PyOSError::new_err(
-            "'fname' must be a path or a binary file object",
+            "'file' must be a path or a binary file object",
         ))
     }
 
@@ -622,7 +594,7 @@ impl PyFigure {
     }
 
     fn __repr__(&self) -> String {
-        let (w, h) = self.inner.size_px();
+        let (w, h) = self.inner.size_pixels();
         format!(
             "<Figure size {w}x{h} with {} Axes>",
             self.inner.axes().len()
@@ -712,14 +684,7 @@ impl PyAxes {
         if let Some(NumberArg::Many(Floats(bases))) = &args.base {
             check_len(base_name, bases.len(), n)?;
         }
-        let color = match args.color {
-            Some(ColorsArg::One(color)) => Some(vec![color.to_color()?]),
-            Some(ColorsArg::Many(colors_arg)) => {
-                check_len("color", colors_arg.len(), n)?;
-                Some(colors(&colors_arg)?)
-            }
-            None => None,
-        };
+        let color = args.color.map(|c| colors_for("color", c, n)).transpose()?;
         let edgecolor = args.edgecolor.map(|c| c.to_color()).transpose()?;
         check_not_negative("linewidth", args.linewidth)?;
         check_alpha(args.alpha)?;
@@ -820,7 +785,7 @@ impl Data {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
         if args.iter().any(|a| a.is_instance_of::<PyString>()) {
             return Err(PyTypeError::new_err(
-                "line takes only data as positional arguments; give a format string as fmt=...",
+                "line takes only data as positional arguments; give a format string as format=...",
             ));
         }
         let floats = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
@@ -865,18 +830,18 @@ impl Data {
 impl PyAxes {
     /// A scatter plot of `y` against `x`, or a 3D one of `(x, y, z)`.
     ///
-    /// Positional arguments are the data, and keyword arguments, named as
-    /// matplotlib's, how it is drawn. `c` is a color, a color for each point,
-    /// or a number for each point, colored through `cmap` and `norm` between
-    /// `vmin` and `vmax`.
+    /// Positional arguments are the data, and keyword arguments how it is
+    /// drawn. `color` is one color or a color for each point; `values` is a
+    /// number for each point, colored through `colormap` on `color_scale`
+    /// within `color_range`.
     ///
     /// `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
     /// It applies to the whole axes, as everything in them turns together;
     /// `set_rotation` sets its speed.
     #[pyo3(signature = (
-        x, y, z=None, /, *, s=None, c=None, marker=None, cmap=None, norm=None,
-        vmin=None, vmax=None, alpha=None, linewidths=None, edgecolors=None,
-        color=None, label=None, zorder=None, animate=None,
+        x, y, z=None, /, *, size=None, color=None, values=None, marker=None, colormap=None,
+        color_scale=None, color_range=None, alpha=None, linewidths=None, edgecolors=None,
+        label=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn scatter(
@@ -885,17 +850,16 @@ impl PyAxes {
         x: Floats,
         y: Floats,
         z: Option<Floats>,
-        s: Option<NumberArg>,
-        c: Option<&Bound<'_, PyAny>>,
+        size: Option<NumberArg>,
+        color: Option<ColorsArg>,
+        values: Option<Floats>,
         marker: Option<&str>,
-        cmap: Option<&str>,
-        norm: Option<&str>,
-        vmin: Option<f64>,
-        vmax: Option<f64>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
         alpha: Option<f64>,
         linewidths: Option<f64>,
         edgecolors: Option<&Bound<'_, PyAny>>,
-        color: Option<&Bound<'_, PyAny>>,
         label: Option<TextArg>,
         zorder: Option<f64>,
         animate: Option<bool>,
@@ -908,31 +872,28 @@ impl PyAxes {
         let n = data.x.len();
         check_animate(animate, data.z.as_deref(), "scatter plots")?;
         data.check_lengths()?;
-        let face = match (c, color) {
-            (Some(_), Some(_)) => {
-                return Err(PyValueError::new_err("give 'c' or 'color', not both"))
+        if color.is_some() && values.is_some() {
+            return Err(PyValueError::new_err("give 'color' or 'values', not both"));
+        }
+        let colors = color.map(|c| colors_for("color", c, n)).transpose()?;
+        if let Some(Floats(values)) = &values {
+            if values.len() != n {
+                return Err(PyValueError::new_err(format!(
+                    "'values' must have a number for each of the {n} points, got {}",
+                    values.len()
+                )));
             }
-            (Some(c), None) => Some(face_arg(c, n)?),
-            (None, Some(color)) => match face_arg(color, n)? {
-                FaceArg::Values(_) => {
-                    return Err(PyValueError::new_err(
-                        "'color' must be a color or a sequence of colors; give numbers as 'c'",
-                    ))
-                }
-                face => Some(face),
-            },
-            (None, None) => None,
-        };
-        if let Some(NumberArg::Many(Floats(sizes))) = &s {
-            check_len("s", sizes.len(), n)?;
+        }
+        if let Some(NumberArg::Many(Floats(sizes))) = &size {
+            check_len("size", sizes.len(), n)?;
         }
         check_alpha(alpha)?;
         if linewidths.is_some_and(|w| w < 0.0) {
             return Err(PyValueError::new_err("linewidths must not be negative"));
         }
         let marker = marker.map(parse::<Marker>).transpose()?;
-        let cmap = cmap.map(Colormap::named).transpose()?;
-        let norm = norm.map(parse::<Norm>).transpose()?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
         let edge = edgecolors.map(|e| edge_arg(e, n)).transpose()?;
 
         self.with(py, |axes| {
@@ -941,7 +902,7 @@ impl PyAxes {
                 Some(z) => axes.scatter3d(data.x, data.y, z),
                 None => axes.scatter(data.x, data.y),
             };
-            match s {
+            match size {
                 Some(NumberArg::One(size)) => {
                     scatter.size(size);
                 }
@@ -950,23 +911,14 @@ impl PyAxes {
                 }
                 None => {}
             }
-            match face {
-                Some(FaceArg::Single(color)) => {
-                    scatter.color(color);
-                }
-                Some(FaceArg::PerPoint(colors)) => {
-                    scatter.colors(colors);
-                }
-                Some(FaceArg::Values(values)) => {
-                    scatter.values(values);
-                }
-                None => {}
-            }
+            apply(scatter, colors, |s, c| s.colors(c));
+            apply(scatter, values.map(|v| v.0), Scatter::values);
             apply(scatter, marker, Scatter::marker);
-            apply(scatter, cmap, Scatter::cmap);
-            apply(scatter, norm, Scatter::norm);
-            apply(scatter, vmin, Scatter::vmin);
-            apply(scatter, vmax, Scatter::vmax);
+            apply(scatter, colormap, Scatter::colormap);
+            apply(scatter, color_scale, Scatter::color_scale);
+            apply(scatter, color_range, |s, (min, max)| {
+                s.color_range(min, max)
+            });
             apply(scatter, alpha, Scatter::alpha);
             apply(scatter, linewidths, Scatter::linewidth);
             apply(scatter, edge, Scatter::edgecolor);
@@ -982,11 +934,11 @@ impl PyAxes {
     /// `x` defaults to the indices of `y`.
     ///
     /// Positional arguments are the data, and keyword arguments, named as
-    /// matplotlib's, how it is drawn. `fmt` is a matplotlib format string
+    /// matplotlib's, how it is drawn. `format` is a matplotlib format string
     /// such as `"r--o"`, which the other keyword arguments override.
     /// `animate` is as for `scatter`.
     #[pyo3(signature = (
-        *args, fmt=None, color=None, linestyle=None, linewidth=None, marker=None,
+        *args, format=None, color=None, linestyle=None, linewidth=None, marker=None,
         markersize=None, markerfacecolor=None, markeredgecolor=None,
         markeredgewidth=None, alpha=None, label=None, zorder=None, animate=None,
     ))]
@@ -995,7 +947,7 @@ impl PyAxes {
         &self,
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
-        fmt: Option<&str>,
+        format: Option<&str>,
         color: Option<ColorArg>,
         linestyle: Option<&str>,
         linewidth: Option<f64>,
@@ -1024,7 +976,7 @@ impl PyAxes {
                 )));
             }
         }
-        let format = fmt.map(parse::<LineFormat>).transpose()?;
+        let format = format.map(parse::<LineFormat>).transpose()?;
         let color = color.map(|c| c.to_color()).transpose()?;
         let linestyle = linestyle.map(parse_linestyle).transpose()?;
         let marker = marker.map(parse_marker).transpose()?;
@@ -1146,12 +1098,13 @@ impl PyAxes {
     /// categories as for `bar`.
     ///
     /// `width` and `depth` are the sizes of the bars along x and y, and
-    /// `bottom` where they start on z. `color` colors every bar, and `cmap`
-    /// colors each by its height, through `norm` between `vmin` and `vmax`.
+    /// `bottom` where they start on z. `color` colors every bar, and
+    /// `colormap` colors each by its height, on `color_scale` within
+    /// `color_range`.
     /// `shade` darkens the sides. `animate` is as for `scatter`.
     #[pyo3(signature = (
-        x, y, z, /, *, width=0.8, depth=0.8, bottom=0.0, color=None, cmap=None, norm=None,
-        vmin=None, vmax=None, shade=true, edgecolor=None, linewidth=None, alpha=None,
+        x, y, z, /, *, width=0.8, depth=0.8, bottom=0.0, color=None, colormap=None,
+        color_scale=None, color_range=None, shade=true, edgecolor=None, linewidth=None, alpha=None,
         label=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -1165,10 +1118,9 @@ impl PyAxes {
         depth: f64,
         bottom: f64,
         color: Option<ColorArg>,
-        cmap: Option<&str>,
-        norm: Option<&str>,
-        vmin: Option<f64>,
-        vmax: Option<f64>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
         shade: bool,
         edgecolor: Option<ColorArg>,
         linewidth: Option<f64>,
@@ -1192,16 +1144,18 @@ impl PyAxes {
                 row.len()
             )));
         }
-        if color.is_some() && cmap.is_some() {
-            return Err(PyValueError::new_err("give 'color' or 'cmap', not both"));
+        if color.is_some() && colormap.is_some() {
+            return Err(PyValueError::new_err(
+                "give 'color' or 'colormap', not both",
+            ));
         }
         check_not_negative("width", Some(width))?;
         check_not_negative("depth", Some(depth))?;
         check_not_negative("linewidth", linewidth)?;
         check_alpha(alpha)?;
         let color = color.map(|c| c.to_color()).transpose()?;
-        let cmap = cmap.map(Colormap::named).transpose()?;
-        let norm = norm.map(parse::<Norm>).transpose()?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
         let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
@@ -1211,10 +1165,9 @@ impl PyAxes {
             let bars = axes.bar3d(x, y, z);
             bars.width(width).depth(depth).bottom(bottom).shade(shade);
             apply(bars, color, Bar3D::color);
-            apply(bars, cmap, Bar3D::cmap);
-            apply(bars, norm, Bar3D::norm);
-            apply(bars, vmin, Bar3D::vmin);
-            apply(bars, vmax, Bar3D::vmax);
+            apply(bars, colormap, Bar3D::colormap);
+            apply(bars, color_scale, Bar3D::color_scale);
+            apply(bars, color_range, |b, (min, max)| b.color_range(min, max));
             apply(bars, edgecolor, Bar3D::edgecolor);
             apply(bars, linewidth, Bar3D::linewidth);
             apply(bars, alpha, Bar3D::alpha);
@@ -1229,17 +1182,17 @@ impl PyAxes {
     /// View limits, as `(min, max)` for each axis given. `None` for a bound
     /// keeps it autoscaled, and `min > max` inverts the axis.
     #[pyo3(signature = (*, x=None, y=None, z=None))]
-    fn set_lim(
+    fn set_limits(
         &self,
         py: Python<'_>,
-        x: Option<Lim>,
-        y: Option<Lim>,
-        z: Option<Lim>,
+        x: Option<Limits>,
+        y: Option<Limits>,
+        z: Option<Limits>,
     ) -> PyResult<()> {
-        let lims = per_axis("set_lim", [x, y, z])?;
+        let limits = per_axis("set_limits", [x, y, z])?;
         self.with(py, |axes| {
-            for (name, (min, max)) in lims {
-                axes.axis(name).set_lim(min, max);
+            for (name, (min, max)) in limits {
+                axes.axis(name).set_limits(min, max);
             }
             Ok(())
         })
@@ -1247,9 +1200,9 @@ impl PyAxes {
 
     /// The view limits of `axis`, `'x'`, `'y'` or `'z'`, autoscaled from
     /// the data where not set.
-    fn get_lim(&self, py: Python<'_>, axis: &str) -> PyResult<(f64, f64)> {
+    fn get_limits(&self, py: Python<'_>, axis: &str) -> PyResult<(f64, f64)> {
         let name = parse::<AxisName>(axis)?;
-        self.with(py, |axes| Ok(axes.get_lim(name)))
+        self.with(py, |axes| Ok(axes.get_limits(name)))
     }
 
     /// The scale of each axis given, `'linear'` or `'log'`.
@@ -1275,7 +1228,7 @@ impl PyAxes {
 
     /// The label of each axis given, all in the style given.
     #[pyo3(signature = (
-        *, x=None, y=None, z=None, labelpad=None, fontsize=None, color=None, fontweight=None,
+        *, x=None, y=None, z=None, label_padding=None, fontsize=None, color=None, fontweight=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn set_label(
@@ -1284,7 +1237,7 @@ impl PyAxes {
         x: Option<TextArg>,
         y: Option<TextArg>,
         z: Option<TextArg>,
-        labelpad: Option<f64>,
+        label_padding: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
@@ -1294,8 +1247,8 @@ impl PyAxes {
         self.with(py, |axes| {
             for (name, text) in labels {
                 let axis = axes.axis(name);
-                if let Some(pad) = labelpad {
-                    axis.set_labelpad(pad);
+                if let Some(pad) = label_padding {
+                    axis.set_label_padding(pad);
                 }
                 let label = axis.set_label(text.0);
                 apply(label, fontsize, Label::fontsize);
@@ -1344,17 +1297,17 @@ impl PyAxes {
 
     /// Labels for the ticks set by `set_ticks` on each axis given, in order.
     #[pyo3(signature = (*, x=None, y=None, z=None))]
-    fn set_ticklabels(
+    fn set_tick_labels(
         &self,
         py: Python<'_>,
         x: Option<Vec<TextArg>>,
         y: Option<Vec<TextArg>>,
         z: Option<Vec<TextArg>>,
     ) -> PyResult<()> {
-        let labels = per_axis("set_ticklabels", [x, y, z])?;
+        let labels = per_axis("set_tick_labels", [x, y, z])?;
         self.with(py, |axes| {
             for (name, labels) in labels {
-                axes.axis(name).set_ticklabels(texts(labels));
+                axes.axis(name).set_tick_labels(texts(labels));
             }
             Ok(())
         })
@@ -1385,23 +1338,23 @@ impl PyAxes {
     }
 
     /// Show a legend of the labeled scatter plots.
-    #[pyo3(signature = (*, loc="best", frameon=true, title=None, fontsize=None, ncols=1))]
+    #[pyo3(signature = (*, location="best", frame=true, title=None, fontsize=None, columns=1))]
     fn legend(
         &self,
         py: Python<'_>,
-        loc: &str,
-        frameon: bool,
+        location: &str,
+        frame: bool,
         title: Option<TextArg>,
         fontsize: Option<f64>,
-        ncols: usize,
+        columns: usize,
     ) -> PyResult<()> {
-        let loc = parse::<LegendLoc>(loc)?;
-        if ncols == 0 {
-            return Err(PyValueError::new_err("ncols must be positive"));
+        let location = parse::<LegendLocation>(location)?;
+        if columns == 0 {
+            return Err(PyValueError::new_err("columns must be positive"));
         }
         self.with(py, |axes| {
             let legend = axes.legend();
-            legend.loc(loc).frameon(frameon).ncols(ncols);
+            legend.location(location).frame(frame).columns(columns);
             if let Some(title) = title {
                 legend.title(title.0);
             }
@@ -1477,9 +1430,9 @@ impl PyAxes {
         })
     }
 
-    fn set_frame_on(&self, py: Python<'_>, b: bool) -> PyResult<()> {
+    fn set_frame_on(&self, py: Python<'_>, on: bool) -> PyResult<()> {
         self.with(py, |axes| {
-            axes.set_frame_on(b);
+            axes.set_frame_on(on);
             Ok(())
         })
     }
@@ -1502,10 +1455,15 @@ impl PyAxes {
 
     /// The direction 3D axes are seen from, in degrees; matplotlib's defaults
     /// where not given.
-    #[pyo3(signature = (elev=None, azim=None))]
-    fn view_init(&self, py: Python<'_>, elev: Option<f64>, azim: Option<f64>) -> PyResult<()> {
+    #[pyo3(signature = (elevation=None, azimuth=None))]
+    fn set_view(
+        &self,
+        py: Python<'_>,
+        elevation: Option<f64>,
+        azimuth: Option<f64>,
+    ) -> PyResult<()> {
         self.with(py, |axes| {
-            axes.view_init(elev.unwrap_or(30.0), azim.unwrap_or(-60.0));
+            axes.set_view(elevation.unwrap_or(30.0), azimuth.unwrap_or(-60.0));
             Ok(())
         })
     }
@@ -1606,19 +1564,17 @@ impl PyLine {
         })
     }
 
-    fn set_linewidth(&self, py: Python<'_>, w: f64) -> PyResult<()> {
-        if w < 0.0 {
-            return Err(PyValueError::new_err("linewidth must not be negative"));
-        }
-        self.with(py, |l| {
-            l.linewidth(w);
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |line| {
+            line.linewidth(width);
         })
     }
 
-    fn set_linestyle(&self, py: Python<'_>, ls: &str) -> PyResult<()> {
-        let dash = parse_linestyle(ls)?;
-        self.with(py, |l| {
-            l.linestyle(dash);
+    fn set_linestyle(&self, py: Python<'_>, style: &str) -> PyResult<()> {
+        let dash = parse_linestyle(style)?;
+        self.with(py, |line| {
+            line.linestyle(dash);
         })
     }
 
@@ -1634,12 +1590,10 @@ impl PyLine {
         })
     }
 
-    fn set_markersize(&self, py: Python<'_>, sz: f64) -> PyResult<()> {
-        if sz < 0.0 {
-            return Err(PyValueError::new_err("markersize must not be negative"));
-        }
-        self.with(py, |l| {
-            l.markersize(sz);
+    fn set_markersize(&self, py: Python<'_>, size: f64) -> PyResult<()> {
+        check_not_negative("markersize", Some(size))?;
+        self.with(py, |line| {
+            line.markersize(size);
         })
     }
 
@@ -1696,19 +1650,19 @@ impl PyScatter {
         })
     }
 
-    fn set_cmap(&self, py: Python<'_>, cmap: &str) -> PyResult<()> {
-        let cmap = Colormap::named(cmap)?;
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
         self.with(py, |s| {
-            s.cmap(cmap);
+            s.colormap(colormap);
         })
     }
 
-    /// The values mapped to the ends of the colormap.
-    #[pyo3(signature = (vmin=None, vmax=None))]
-    fn set_clim(&self, py: Python<'_>, vmin: Option<f64>, vmax: Option<f64>) -> PyResult<()> {
+    /// The values mapped to the ends of the colormap; `None` for an end keeps
+    /// it at the lowest or highest value.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
         self.with(py, |s| {
-            apply(s, vmin, Scatter::vmin);
-            apply(s, vmax, Scatter::vmax);
+            s.color_range(min, max);
         })
     }
 
@@ -1811,19 +1765,19 @@ impl PyBar3D {
         })
     }
 
-    fn set_cmap(&self, py: Python<'_>, cmap: &str) -> PyResult<()> {
-        let cmap = Colormap::named(cmap)?;
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
         self.with(py, |b| {
-            b.cmap(cmap);
+            b.colormap(colormap);
         })
     }
 
-    /// The heights mapped to the ends of the colormap.
-    #[pyo3(signature = (vmin=None, vmax=None))]
-    fn set_clim(&self, py: Python<'_>, vmin: Option<f64>, vmax: Option<f64>) -> PyResult<()> {
+    /// The heights mapped to the ends of the colormap; `None` for an end keeps
+    /// it at the lowest or highest height.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
         self.with(py, |b| {
-            apply(b, vmin, Bar3D::vmin);
-            apply(b, vmax, Bar3D::vmax);
+            b.color_range(min, max);
         })
     }
 
@@ -1927,7 +1881,7 @@ impl PyDrawing {
     #[new]
     fn new() -> Self {
         Self {
-            inner: Drawing::cm(),
+            inner: Drawing::centimeters(),
         }
     }
 
@@ -1965,7 +1919,7 @@ impl PyDrawing {
 
     /// Add a node, and return its index.
     #[pyo3(signature = (
-        text, at, *, anchor, fontsize, color, shape, inner_sep, minimum_size,
+        text, at, *, anchor, fontsize, color, shape, padding, minimum_size,
         draw, linewidth, linestyle, fill,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -1977,7 +1931,7 @@ impl PyDrawing {
         fontsize: f64,
         color: ColorArg,
         shape: &str,
-        inner_sep: Option<f64>,
+        padding: Option<f64>,
         minimum_size: f64,
         draw: Option<ColorArg>,
         linewidth: f64,
@@ -1995,8 +1949,8 @@ impl PyDrawing {
             .color(color.to_color()?)
             .shape(parse::<NodeShape>(shape)?)
             .minimum_size(minimum_size);
-        if let Some(sep) = inner_sep {
-            node.inner_sep(sep);
+        if let Some(sep) = padding {
+            node.padding(sep);
         }
         if let Some(stroke) = stroke(draw, linewidth, linestyle)? {
             node.draw(stroke);

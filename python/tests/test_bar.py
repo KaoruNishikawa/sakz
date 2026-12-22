@@ -34,21 +34,21 @@ class TestBar:
 
     def test_starts_the_value_axis_at_the_base(self, ax):
         ax.bar([0, 1], [2, 4])
-        assert ax.get_lim("y") == pytest.approx((0.0, 4.2))
-        assert ax.get_lim("x") == pytest.approx((-0.49, 1.49))
+        assert ax.get_limits("y") == pytest.approx((0.0, 4.2))
+        assert ax.get_limits("x") == pytest.approx((-0.49, 1.49))
 
     def test_places_categories_in_order(self, fig_ax):
         fig, ax = fig_ax
         ax.bar(["apple", "banana"], [3, 5], width=0.4, offset=-0.2)
         ax.bar(["banana", "cherry"], [1, 2], width=0.4, offset=0.2)
-        assert ax.get_lim("x") == pytest.approx((-0.4 - 0.14, 2.4 + 0.14))
+        assert ax.get_limits("x") == pytest.approx((-0.4 - 0.14, 2.4 + 0.14))
         svg = fig.to_svg()
         assert [t for t in texts(svg) if t.isalpha()] == ["apple", "banana", "cherry"]
 
     def test_stacks_bars_on_bottoms(self, ax):
         ax.bar(["a", "b"], [1, 2])
         ax.bar(["a", "b"], [3, 4], bottom=np.array([1.0, 2.0]))
-        assert ax.get_lim("y")[1] == pytest.approx(6.3)
+        assert ax.get_limits("y")[1] == pytest.approx(6.3)
 
     def test_colors_each_bar(self, fig_ax):
         fig, ax = fig_ax
@@ -59,8 +59,8 @@ class TestBar:
 
     def test_barh_grows_along_x(self, ax):
         ax.barh(["a", "b", "c"], [1, 2, 3], height=0.5, left=1)
-        assert ax.get_lim("x") == pytest.approx((1.0, 4.15))
-        assert ax.get_lim("y") == pytest.approx((-0.375, 2.375))
+        assert ax.get_limits("x") == pytest.approx((1.0, 4.15))
+        assert ax.get_limits("y") == pytest.approx((-0.375, 2.375))
 
     def test_shows_in_the_legend(self, fig_ax):
         fig, ax = fig_ax
@@ -97,7 +97,7 @@ class TestBar3D:
         assert isinstance(bars, sakz.Bar3D)
         assert len(bars) == 6
         assert bars.get_label() == "grid"
-        assert ax.get_lim("z") == pytest.approx((0.0, 6.3))
+        assert ax.get_limits("z") == pytest.approx((0.0, 6.3))
 
     def test_accepts_a_2d_array(self, fig_ax):
         fig, ax = fig_ax
@@ -121,14 +121,14 @@ class TestBar3D:
 
     def test_shows_a_colorbar_of_heights(self, fig_ax):
         fig, ax = fig_ax
-        bars = ax.bar3d([0, 1], [0], [[1, 2]], cmap="viridis")
+        bars = ax.bar3d([0, 1], [0], [[1, 2]], colormap="viridis")
         fig.colorbar(bars, label="height")
         assert "height" in texts(fig.to_svg())
 
     def test_needs_a_cmap_for_a_colorbar(self, fig_ax):
         fig, ax = fig_ax
         bars = ax.bar3d([0, 1], [0], [[1, 2]])
-        with pytest.raises(ValueError, match="give them a 'cmap'"):
+        with pytest.raises(ValueError, match="give them a 'colormap'"):
             fig.colorbar(bars)
 
     @pytest.mark.parametrize(
@@ -144,4 +144,4 @@ class TestBar3D:
 
     def test_takes_color_or_cmap(self, ax):
         with pytest.raises(ValueError, match="not both"):
-            ax.bar3d([0], [0], [[1]], color="red", cmap="viridis")
+            ax.bar3d([0], [0], [[1]], color="red", colormap="viridis")

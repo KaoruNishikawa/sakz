@@ -54,14 +54,14 @@ class TestSubplots:
 
 class TestFigureSettings:
     def test_size_and_dpi(self):
-        fig = sakz.figure(figsize=(4, 3), dpi=50)
+        fig = sakz.figure(size=(4, 3), dpi=50)
         assert fig.get_size_inches() == (4, 3)
         assert fig.dpi == 50
         fig.set_size_inches(2, 1)
         fig.dpi = 100
         fig.subplots()
         buf = io.BytesIO()
-        fig.savefig(buf)
+        fig.save(buf)
         assert png_size(buf.getvalue()) == (200, 100)
 
     def test_size_as_tuple(self):
@@ -69,10 +69,10 @@ class TestFigureSettings:
         fig.set_size_inches((5, 2))
         assert fig.get_size_inches() == (5, 2)
 
-    @pytest.mark.parametrize("figsize", [(0, 1), (-1, 2)])
-    def test_invalid_size(self, figsize):
+    @pytest.mark.parametrize("size", [(0, 1), (-1, 2)])
+    def test_invalid_size(self, size):
         with pytest.raises(ValueError):
-            sakz.figure(figsize=figsize)
+            sakz.figure(size=size)
 
     def test_invalid_dpi(self):
         fig = sakz.figure()
@@ -81,19 +81,19 @@ class TestFigureSettings:
 
     def test_subplots_adjust(self):
         fig = sakz.figure()
-        fig.subplots_adjust(left=0.2, wspace=0.5)
+        fig.subplots_adjust(left=0.2, column_spacing=0.5)
         with pytest.raises(ValueError):
             fig.subplots_adjust(left=0.95)
 
     def test_suptitle(self):
         fig, _ = sakz.subplots()
-        fig.suptitle("Overall", fontsize=20, fontweight="bold")
+        fig.set_title("Overall", fontsize=20, fontweight="bold")
         assert "Overall" in fig.to_svg()
         with pytest.raises(ValueError, match="fontweight"):
-            fig.suptitle("x", fontweight="heavy")
+            fig.set_title("x", fontweight="heavy")
 
     def test_repr(self):
-        fig, _ = sakz.subplots(1, 2, figsize=(6, 3), dpi=100)
+        fig, _ = sakz.subplots(1, 2, size=(6, 3), dpi=100)
         assert repr(fig) == "<Figure size 600x300 with 2 Axes>"
 
 
@@ -112,32 +112,32 @@ class TestSavefig:
         fig, ax = sakz.subplots()
         ax.scatter([1, 2], [3, 4])
         path = tmp_path / f"out.{ext}"
-        fig.savefig(path)
+        fig.save(path)
         assert path.read_bytes().startswith(magic)
 
     def test_str_path_and_explicit_format(self, tmp_path):
         fig, _ = sakz.subplots()
         path = tmp_path / "out.bin"
-        fig.savefig(str(path), format="svg")
+        fig.save(str(path), format="svg")
         assert path.read_bytes().startswith(b"<svg")
 
     def test_file_object(self):
         fig, _ = sakz.subplots()
         buf = io.BytesIO()
-        fig.savefig(buf, format="svg")
+        fig.save(buf, format="svg")
         assert buf.getvalue().startswith(b"<svg")
 
     def test_unknown_format(self, tmp_path):
         fig, _ = sakz.subplots()
         with pytest.raises(ValueError):
-            fig.savefig(tmp_path / "out.gif")
+            fig.save(tmp_path / "out.gif")
         with pytest.raises(ValueError):
-            fig.savefig(io.BytesIO(), format="gif")
+            fig.save(io.BytesIO(), format="gif")
 
     def test_missing_directory(self, tmp_path):
         fig, _ = sakz.subplots()
         with pytest.raises(OSError):
-            fig.savefig(tmp_path / "missing" / "out.png")
+            fig.save(tmp_path / "missing" / "out.png")
 
 
 

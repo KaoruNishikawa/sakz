@@ -18,7 +18,7 @@ const VERY_THICK: f64 = 1.2;
 const BEND_CONTROL: f64 = 0.3915;
 
 fn main() -> sakz::Result<()> {
-    let mut drawing = Drawing::cm();
+    let mut drawing = Drawing::centimeters();
     automaton(&mut drawing)?;
     unit_circle(&mut drawing)?;
 

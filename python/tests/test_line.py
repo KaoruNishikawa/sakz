@@ -30,28 +30,28 @@ class TestLine:
 
     def test_y_only_uses_indices_for_x(self, ax):
         ax.line([5.0, 6.0, 7.0, 8.0, 9.0])
-        assert ax.get_lim("x") == pytest.approx((-0.2, 4.2))
+        assert ax.get_limits("x") == pytest.approx((-0.2, 4.2))
 
     def test_accepts_numpy_arrays(self, ax):
         x = np.linspace(0, 1, 11)
-        line = ax.line(x, np.sin(x), fmt="k:")
+        line = ax.line(x, np.sin(x), format="k:")
         assert len(line) == 11
 
     def test_format_string(self, fig_ax):
         fig, ax = fig_ax
-        ax.line([0, 1], [0, 1], fmt="r--s")
+        ax.line([0, 1], [0, 1], format="r--s")
         (line, *markers) = paths(fig.to_svg())[-3:]
         assert 'stroke="#ff0000"' in line and "stroke-dasharray" in line
         assert all('fill="#ff0000"' in m for m in markers)
 
     def test_marker_only_format_draws_no_line(self, fig_ax):
         fig, ax = fig_ax
-        ax.line([0, 1, 2], [0, 1, 0], fmt="o")
+        ax.line([0, 1, 2], [0, 1, 0], format="o")
         assert not any("stroke-linecap" in p for p in paths(fig.to_svg()))
 
     def test_keywords_override_the_format(self, fig_ax):
         fig, ax = fig_ax
-        ax.line([0, 1], [0, 1], fmt="r-", color="blue", linestyle="None", marker="x")
+        ax.line([0, 1], [0, 1], format="r-", color="blue", linestyle="None", marker="x")
         svg = fig.to_svg()
         assert "#ff0000" not in svg
         assert not any("stroke-linecap" in p for p in paths(svg))
@@ -109,7 +109,7 @@ class TestLine:
         fig, ax = fig_ax
         line = ax.line([0, 1, 2], [0, 1, 0], [0, 0, 1])
         assert len(line) == 3
-        assert ax.get_lim("z") == pytest.approx((-0.05, 1.05))
+        assert ax.get_limits("z") == pytest.approx((-0.05, 1.05))
         with pytest.raises(ValueError, match="x and z must have the same length"):
             ax.line([0, 1], [0, 1], [0])
 
@@ -140,14 +140,14 @@ class TestLineErrors:
             ax.line(*args)
 
     def test_format_string_is_a_keyword(self, ax):
-        with pytest.raises(TypeError, match="fmt="):
+        with pytest.raises(TypeError, match="format="):
             ax.line([1, 2], [1, 2], "r-")
 
     def test_rejects_bad_values(self, ax):
         with pytest.raises(ValueError, match="same length"):
             ax.line([1, 2], [1, 2, 3])
         with pytest.raises(ValueError, match="not a valid format"):
-            ax.line([1, 2], [1, 2], fmt="q")
+            ax.line([1, 2], [1, 2], format="q")
         with pytest.raises(ValueError, match="line style"):
             ax.line([1, 2], [1, 2], linestyle="~")
         with pytest.raises(ValueError, match="marker"):

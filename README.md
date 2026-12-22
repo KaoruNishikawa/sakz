@@ -38,13 +38,13 @@ import sakz
 x = [random.uniform(0, 10) for _ in range(100)]
 y = [random.uniform(0, 10) for _ in range(100)]
 
-fig, ax = sakz.subplots(figsize=(6, 4))
-sc = ax.scatter(x, y, c=y, s=40, cmap="viridis", edgecolors="k", label="samples")
-ax.line([0, 10], [0, 10], fmt="k--", label="y = x")  # a matplotlib format string
+fig, ax = sakz.subplots(size=(6, 4))
+sc = ax.scatter(x, y, values=y, size=40, colormap="viridis", edgecolors="k", label="samples")
+ax.line([0, 10], [0, 10], format="k--", label="y = x")  # a matplotlib format string
 fig.colorbar(sc, label="y")
 ax.set_label(x="x")
-ax.legend(loc="upper left")
-fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
+ax.legend(location="upper left")
+fig.save("scatter.png")  # or .svg, .pdf, .jpg, .webp
 ```
 
 Pass `x, y, z` to `line` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
@@ -54,7 +54,7 @@ Bars take numbers or names of categories as positions. `bottom=` stacks them, an
 ```python
 ax.bar(["apple", "banana"], [3, 5], width=0.4, offset=-0.2, label="2024")
 ax.bar(["apple", "banana"], [4, 2], width=0.4, offset=0.2, label="2025")
-ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], cmap="viridis")
+ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], colormap="viridis")
 ```
 
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
@@ -66,21 +66,21 @@ In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger tha
 `sakz.tikz` draws pictures as TikZ does: paths and nodes placed by coordinates in centimeters, saved at their own size.
 
 ```python
-from sakz.tikz import Canvas, P, Polar, cycle
+from sakz.tikz import Canvas, Point, Polar, cycle
 
 c = Canvas()
-c.draw(P(0, 0) -- P(2, 0) -- Polar(60, 2) -- cycle, fill="blue!20")  # \filldraw[fill=blue!20] ...
-a = c.node("A", at=(0, -1), draw=True)                              # \node[draw] (a) at (0,-1) {A};
+c.draw(Point(0, 0) -- Point(2, 0) -- Polar(60, 2) -- cycle, fill="blue!20")  # \filldraw[fill=blue!20] ...
+a = c.node("A", at=(0, -1), draw=True)                                    # \node[draw] (a) at (0,-1) {A};
 b = c.node("B", at=(3, -1), draw=True, shape="circle")
-c.draw(a -- b, arrows="->")                                         # \draw[->] (a) -- (b);
-c.draw(a.to(b, bend=30), arrows="-stealth", linestyle="dashed")     # to[bend left=30]
-c.draw(a.north -- +P(0, 1) -- ++P(1, 0))                            # relative coordinates
-with c.scope(shift=(5, 0), rotate=30, color="red"):                # \begin{scope}[...]
-    c.draw(P(0, 0).rectangle_to(P(2, 1)))
-c.savefig("picture.svg")
+c.draw(a -- b, arrows="->")                                               # \draw[->] (a) -- (b);
+c.draw(a.to(b, bend=30), arrows="-stealth", linestyle="dashed")           # to[bend left=30]
+c.draw(a.north -- +Point(0, 1) -- ++Point(1, 0))                          # relative coordinates
+with c.scope(shift=(5, 0), rotate=30, color="red"):                       # \begin{scope}[...]
+    c.draw(Point(0, 0).rectangle_to(Point(2, 1)))
+c.save("picture.svg")
 ```
 
-`--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.hv` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
+`--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.horizontal_then_vertical` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
 
 Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](examples/tikz.rs).
 
@@ -97,7 +97,7 @@ fn main() -> sakz::Result<()> {
     let ax = &mut fig.subplots(1, 1)[0];
     ax.scatter(x, y.clone())
         .values(y)
-        .cmap("plasma")
+        .colormap("plasma")
         .marker("^")
         .label("sin");
     ax.line(vec![0.0, 10.0], vec![0.0, 0.0])

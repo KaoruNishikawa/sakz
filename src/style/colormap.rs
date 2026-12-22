@@ -100,7 +100,7 @@ impl FromStr for BuiltinColormap {
     fn from_str(s: &str) -> Result<Self> {
         Self::ALL
             .into_iter()
-            .find(|cmap| cmap.name() == s)
+            .find(|colormap| colormap.name() == s)
             .ok_or_else(|| {
                 let names: Vec<&str> = Self::ALL.iter().map(|c| c.name()).collect();
                 Error::InvalidArgument(format!(
@@ -120,10 +120,14 @@ pub struct Colormap {
 }
 
 impl From<BuiltinColormap> for Colormap {
-    fn from(cmap: BuiltinColormap) -> Self {
+    fn from(colormap: BuiltinColormap) -> Self {
         Self {
-            name: cmap.name().to_string(),
-            colors: cmap.colors().iter().map(|h| Color::from_hex(*h)).collect(),
+            name: colormap.name().to_string(),
+            colors: colormap
+                .colors()
+                .iter()
+                .map(|h| Color::from_hex(*h))
+                .collect(),
         }
     }
 }
@@ -173,7 +177,7 @@ impl Colormap {
         }
         let position = t.clamp(0.0, 1.0) * last as f64;
         let i = (position.floor() as usize).min(last - 1);
-        self.colors[i].lerp(self.colors[i + 1], position - i as f64)
+        self.colors[i].mix(self.colors[i + 1], position - i as f64)
     }
 }
 
@@ -203,52 +207,46 @@ impl From<&str> for Colormap {
     }
 }
 
-/// How values are mapped to `0.0..=1.0` before looking up their color.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Norm {
-    #[default]
-    Linear,
-    /// Logarithmic; values `<= 0` have no color.
-    Log,
-}
-
-impl FromStr for Norm {
-    type Err = Error;
-
-    /// Parse a matplotlib norm name: `"linear"` or `"log"`.
-    fn from_str(s: &str) -> Result<Self> {
-        match s {
-            "linear" => Ok(Norm::Linear),
-            "log" => Ok(Norm::Log),
-            _ => Err(Error::InvalidArgument(format!(
-                "'{s}' is not a valid norm; use 'linear' or 'log'"
-            ))),
-        }
-    }
-}
-
-impl Norm {
-    pub(crate) fn scale(&self) -> Scale {
-        match self {
-            Norm::Linear => Scale::Linear,
-            Norm::Log => Scale::Log,
-        }
-    }
-}
-
 /// How an artist colors its points by value: shared with the colorbar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorMapping {
-    pub cmap: Colormap,
-    pub norm: Norm,
+    pub colormap: Colormap,
+    /// How values are spread over the colormap: evenly, or evenly in their
+    /// logarithm, where values `<= 0` have no color.
+    pub scale: Scale,
     /// The values mapped to the two ends of the colormap.
     pub range: Interval,
 }
 
 impl ColorMapping {
+    /// A mapping of `values` through `colormap` on `scale`, from the lowest
+    /// value to the highest, unless `range` sets either end.
+    pub(crate) fn new(
+        colormap: Colormap,
+        scale: Scale,
+        values: impl Iterator<Item = f64>,
+        range: (Option<f64>, Option<f64>),
+    ) -> Self {
+        let (lo, hi) = values
+            .filter(|v| scale.is_valid(*v))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            });
+        let (lo, hi) = match (lo <= hi, scale) {
+            (true, _) => (lo, hi),
+            (false, Scale::Linear) => (0.0, 1.0),
+            (false, Scale::Log) => (1.0, 10.0),
+        };
+        Self {
+            colormap,
+            scale,
+            range: (range.0.unwrap_or(lo), range.1.unwrap_or(hi)),
+        }
+    }
+
     /// The color of `value`, or `None` if it cannot be mapped, such as NaN.
     pub fn color(&self, value: f64) -> Option<Color> {
-        let scale = self.norm.scale();
+        let scale = self.scale;
         if !scale.is_valid(value) {
             return None;
         }
@@ -258,7 +256,7 @@ impl ColorMapping {
         } else {
             (scale.forward(value) - lo) / (hi - lo)
         };
-        Some(self.cmap.at(t))
+        Some(self.colormap.at(t))
     }
 }
 
@@ -268,26 +266,26 @@ mod tests {
 
     #[test]
     fn interpolates_and_clips() {
-        let cmap = Colormap::named("gray").unwrap();
-        assert_eq!(cmap.at(0.5).to_hex_rgb(), "#808080");
-        assert_eq!(cmap.at(-1.0), Color::BLACK);
-        assert_eq!(cmap.at(2.0), Color::WHITE);
+        let colormap = Colormap::named("gray").unwrap();
+        assert_eq!(colormap.at(0.5).to_hex_rgb(), "#808080");
+        assert_eq!(colormap.at(-1.0), Color::BLACK);
+        assert_eq!(colormap.at(2.0), Color::WHITE);
     }
 
     #[test]
     fn reverses_with_suffix() {
-        let cmap = Colormap::named("viridis_r").unwrap();
-        assert_eq!(cmap.name(), "viridis_r");
-        assert_eq!(cmap.at(0.0).to_hex_rgb(), "#fde725");
-        assert_eq!(cmap.reversed().name(), "viridis");
+        let colormap = Colormap::named("viridis_r").unwrap();
+        assert_eq!(colormap.name(), "viridis_r");
+        assert_eq!(colormap.at(0.0).to_hex_rgb(), "#fde725");
+        assert_eq!(colormap.reversed().name(), "viridis");
         assert!(Colormap::named("nope").is_err());
     }
 
     #[test]
-    fn maps_values_with_norm() {
+    fn maps_values_on_a_log_scale() {
         let mapping = ColorMapping {
-            cmap: Colormap::named("gray").unwrap(),
-            norm: Norm::Log,
+            colormap: Colormap::named("gray").unwrap(),
+            scale: Scale::Log,
             range: (1.0, 100.0),
         };
         assert_eq!(mapping.color(10.0).unwrap().to_hex_rgb(), "#808080");

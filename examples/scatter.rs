@@ -4,7 +4,7 @@
 
 use rand::Rng;
 use sakz::prelude::*;
-use sakz::SubplotParams;
+use sakz::SubplotLayout;
 
 fn main() -> sakz::Result<()> {
     let mut rng = rand::thread_rng();
@@ -13,11 +13,11 @@ fn main() -> sakz::Result<()> {
 
     let mut fig = Figure::new();
     fig.set_size_inches(15.0, 9.0);
-    fig.suptitle("sakz scatter plots").fontsize(16.0);
+    fig.set_title("sakz scatter plots").fontsize(16.0);
     // NOTE: Room between the rows for the x labels
-    fig.subplots_adjust(SubplotParams {
-        hspace: 0.35,
-        ..SubplotParams::default()
+    fig.subplots_adjust(SubplotLayout {
+        row_spacing: 0.35,
+        ..SubplotLayout::default()
     });
     let axes = fig.subplots(2, 3);
 
@@ -45,7 +45,7 @@ fn main() -> sakz::Result<()> {
     ax.axis(AxisName::Y).set_scale(Scale::Log);
     ax.set_title("Log scales");
     ax.axis(AxisName::X).set_label("x");
-    ax.legend().loc(LegendLoc::UpperLeft);
+    ax.legend().location(LegendLocation::UpperLeft);
 
     let ax = &mut axes[2];
     let (x, y) = (random(150, 1.0), random(150, 1.0));
@@ -57,7 +57,7 @@ fn main() -> sakz::Result<()> {
     let sizes: Vec<f64> = distance.iter().map(|d| 20.0 + 400.0 * d * d).collect();
     ax.scatter(x, y)
         .values(distance)
-        .cmap("plasma")
+        .colormap("plasma")
         .sizes(sizes)
         .alpha(0.7)
         .edgecolor("black")
@@ -91,7 +91,7 @@ fn main() -> sakz::Result<()> {
     let y: Vec<f64> = t.iter().map(|t| t.sin()).collect();
     ax.scatter3d(x, y, t.clone())
         .values(t)
-        .cmap("viridis")
+        .colormap("viridis")
         .size(20.0)
         .edgecolor("none");
     ax.set_title("A 3D helix, colored by height");
@@ -108,7 +108,7 @@ fn main() -> sakz::Result<()> {
         ax.scatter3d(x, y, z).label(label);
     }
     ax.set_title("3D, cycled colors and a legend");
-    ax.legend().loc(LegendLoc::UpperLeft);
+    ax.legend().location(LegendLocation::UpperLeft);
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/scatter.svg")?;

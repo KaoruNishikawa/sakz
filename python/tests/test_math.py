@@ -43,17 +43,17 @@ class TestMath:
             ax.line([1, 2], label=r"$\nosuchcommand$")
         ax.set_ticks(x=[1, 2])
         with pytest.raises(ValueError, match="typeset"):
-            ax.set_ticklabels(x=["$a$", "$}$"])
+            ax.set_tick_labels(x=["$a$", "$}$"])
         with pytest.raises(ValueError, match="typeset"):
-            fig.suptitle("$x^$")
+            fig.set_title("$x^$")
 
     def test_legend_tick_and_colorbar_labels(self, fig_ax):
         fig, ax = fig_ax
-        sc = ax.scatter([1, 2], [3, 4], c=[0, 1], label=r"$\alpha$")
+        sc = ax.scatter([1, 2], [3, 4], values=[0, 1], label=r"$\alpha$")
         ax.line([1, 2], [3, 4], label=r"$\beta$")
         ax.legend(title=r"$\gamma$")
         ax.set_ticks(x=[1, 2])
-        ax.set_ticklabels(x=["$1$", r"$\pi$"])
+        ax.set_tick_labels(x=["$1$", r"$\pi$"])
         fig.colorbar(sc, label=r"$\delta$")
         assert len(nested_svgs(fig.to_svg())) == 6
 
@@ -76,8 +76,8 @@ class TestMath:
     def test_rasters_and_pdf_draw_math(self, fig_ax, tmp_path):
         fig, ax = fig_ax
         ax.set_label(x=r"$\int_0^1 x\,dx$")
-        fig.savefig(tmp_path / "math.png")
-        fig.savefig(tmp_path / "math.pdf")
+        fig.save(tmp_path / "math.png")
+        fig.save(tmp_path / "math.pdf")
         assert (tmp_path / "math.png").stat().st_size > 0
         assert (tmp_path / "math.pdf").read_bytes().startswith(b"%PDF")
 

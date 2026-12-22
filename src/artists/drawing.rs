@@ -13,14 +13,14 @@ use svg::node::element::{Group, Path};
 use super::{paint, px, Artist, RenderContext};
 use crate::error::{Error, Result};
 use crate::style::{Color, Dash};
-use crate::text::{self, HAlign, Placement, RichText, VAlign};
+use crate::text::{self, HorizontalAlignment, Placement, RichText, VerticalAlignment};
 use crate::transform::{DataLimits, Scale};
 
 /// A point in data coordinates.
 pub type Point = (f64, f64);
 
 /// Points per centimeter: a drawing with this scale has 1 unit = 1 cm, as TikZ.
-pub const POINTS_PER_CM: f64 = 72.0 / 2.54;
+pub const POINTS_PER_CENTIMETER: f64 = 72.0 / 2.54;
 
 /// A piece of a path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,7 +103,7 @@ impl Default for Stroke {
 
 impl Stroke {
     fn apply(&self, element: Path, ctx: &RenderContext) -> Path {
-        let width = ctx.points_to_px(self.width);
+        let width = ctx.points_to_pixels(self.width);
         let mut element = paint(element, "stroke", self.color).set("stroke-width", px(width));
         if let Some(dasharray) = self.dash.dasharray(width) {
             element = element.set("stroke-dasharray", dasharray);
@@ -181,7 +181,7 @@ impl DrawPath {
         let mut segments = self
             .segments
             .iter()
-            .map(|s| to_px(*s, ctx))
+            .map(|s| to_pixels(*s, ctx))
             .collect::<Option<Vec<_>>>()?;
         let mut group = Group::new();
 
@@ -189,13 +189,13 @@ impl DrawPath {
         // filled tips so that its width does not show past their point
         let mut tips = Vec::new();
         if let Some(stroke) = self.stroke {
-            let width = ctx.points_to_px(stroke.width);
+            let width = ctx.points_to_pixels(stroke.width);
             for (tip, at_end) in [(self.arrows.start, false), (self.arrows.end, true)] {
                 if tip == ArrowTip::None {
                     continue;
                 }
                 if let Some((point, direction)) = end_direction(&segments, at_end) {
-                    let shape = TipShape::new(tip, width, ctx.points_to_px(1.0));
+                    let shape = TipShape::new(tip, width, ctx.points_to_pixels(1.0));
                     shorten(&mut segments, at_end, direction, shape.setback);
                     tips.push((shape, point, direction));
                 }
@@ -220,7 +220,7 @@ impl DrawPath {
     }
 }
 
-fn to_px(segment: Segment, ctx: &RenderContext) -> Option<Segment> {
+fn to_pixels(segment: Segment, ctx: &RenderContext) -> Option<Segment> {
     let t = |(x, y): Point| ctx.transform.apply(x, y);
     Some(match segment {
         Segment::MoveTo(p) => Segment::MoveTo(t(p)?),
@@ -501,7 +501,7 @@ pub struct Node {
     fontsize: f64,
     color: Color,
     shape: NodeShape,
-    inner_sep: f64,
+    padding: f64,
     minimum_size: f64,
     draw: Option<Stroke>,
     fill: Option<Color>,
@@ -522,7 +522,7 @@ impl Node {
             fontsize,
             color: Color::BLACK,
             shape: NodeShape::Rectangle,
-            inner_sep: fontsize / 3.0,
+            padding: fontsize / 3.0,
             minimum_size: 0.0,
             draw: None,
             fill: None,
@@ -555,8 +555,8 @@ impl Node {
 
     /// Space between the text and the border, in points. Default a third of
     /// the font size, as TikZ.
-    pub fn inner_sep(&mut self, sep: f64) -> &mut Self {
-        self.inner_sep = sep.max(0.0);
+    pub fn padding(&mut self, padding: f64) -> &mut Self {
+        self.padding = padding.max(0.0);
         self
     }
 
@@ -586,8 +586,8 @@ impl Node {
     /// are its radius.
     pub fn half_size(&self) -> (f64, f64) {
         let (text_width, text_height) = self.text_size;
-        let w = text_width / 2.0 + self.inner_sep;
-        let h = text_height / 2.0 + self.inner_sep;
+        let w = text_width / 2.0 + self.padding;
+        let h = text_height / 2.0 + self.padding;
         let min = self.minimum_size / 2.0;
         match self.shape {
             NodeShape::Rectangle => (w.max(min), h.max(min)),
@@ -671,7 +671,7 @@ impl Node {
         let (cx, cy) = self.center(points_per_unit);
         let (x, y) = ctx.transform.apply(cx, cy)?;
         let (hw, hh) = self.half_size();
-        let (hw, hh) = (ctx.points_to_px(hw), ctx.points_to_px(hh));
+        let (hw, hh) = (ctx.points_to_pixels(hw), ctx.points_to_pixels(hh));
         let mut group = Group::new();
         if self.draw.is_some() || self.fill.is_some() {
             let outline = match self.shape {
@@ -705,8 +705,8 @@ impl Node {
             group = group.add(shape);
         }
         if !self.text.is_empty() {
-            let at = Placement::new(x, y, HAlign::Center, VAlign::Center);
-            let size = ctx.points_to_px(self.fontsize);
+            let at = Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
+            let size = ctx.points_to_pixels(self.fontsize);
             group = group.add(text::draw(&self.text, size, self.color, false, at));
         }
         Some(group)
@@ -723,7 +723,7 @@ enum Item {
 ///
 /// Lengths in points become data units through [`Drawing::points_per_unit`],
 /// which must match how the axes show the drawing: a figure sized for
-/// [`POINTS_PER_CM`] shows 1 unit as 1 cm, as TikZ does. It is not clipped
+/// [`POINTS_PER_CENTIMETER`] shows 1 unit as 1 cm, as TikZ does. It is not clipped
 /// to the axes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawing {
@@ -740,8 +740,8 @@ impl Drawing {
     }
 
     /// A drawing of 1 unit = 1 cm, as TikZ.
-    pub fn cm() -> Self {
-        Self::new(POINTS_PER_CM)
+    pub fn centimeters() -> Self {
+        Self::new(POINTS_PER_CENTIMETER)
     }
 
     pub fn points_per_unit(&self) -> f64 {
@@ -810,16 +810,16 @@ impl Artist for Drawing {
 mod tests {
     use super::*;
     use crate::artists::Target;
-    use crate::transform::{Rect, Transform};
+    use crate::transform::{Rectangle, Transform};
 
     /// A context showing 0..10 on both axes in 100 pixels at 72 dpi.
     fn render(drawing: &Drawing) -> String {
         let transform = Transform {
-            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
-            xlim: (0.0, 10.0),
-            ylim: (0.0, 10.0),
-            xscale: Scale::Linear,
-            yscale: Scale::Linear,
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            x_limits: (0.0, 10.0),
+            y_limits: (0.0, 10.0),
+            x_scale: Scale::Linear,
+            y_scale: Scale::Linear,
         };
         let ctx = RenderContext {
             transform: &transform,
@@ -860,7 +860,7 @@ mod tests {
             .close()
             .stroke(Stroke::default())
             .fill("red");
-        let mut drawing = Drawing::cm();
+        let mut drawing = Drawing::centimeters();
         drawing.add_path(path);
         let svg = render(&drawing);
         assert!(svg.contains(r#"d="M0 100L100 100C100 50 50 0 0 0Z""#));
@@ -878,7 +878,7 @@ mod tests {
                 ..Stroke::default()
             })
             .arrows("latex-to".parse().unwrap());
-        let mut drawing = Drawing::cm();
+        let mut drawing = Drawing::centimeters();
         drawing.add_path(path);
         let svg = render(&drawing);
         // NOTE: The latex tip is 7.5 long, and the line stops 6 short of its point
@@ -889,11 +889,14 @@ mod tests {
     #[test]
     fn places_nodes_by_anchor() {
         let mut node = Node::new("", (1.0, 1.0));
-        node.inner_sep(0.0)
-            .minimum_size(2.0 * POINTS_PER_CM)
+        node.padding(0.0)
+            .minimum_size(2.0 * POINTS_PER_CENTIMETER)
             .anchor(Anchor::SouthWest);
-        assert_eq!(node.half_size(), (POINTS_PER_CM, POINTS_PER_CM));
-        let unit = POINTS_PER_CM;
+        assert_eq!(
+            node.half_size(),
+            (POINTS_PER_CENTIMETER, POINTS_PER_CENTIMETER)
+        );
+        let unit = POINTS_PER_CENTIMETER;
         let (cx, cy) = node.center(unit);
         assert!((cx - 2.0).abs() < 1e-12 && (cy - 2.0).abs() < 1e-12);
         let ne = node.anchor_point(Anchor::NorthEast, unit);
@@ -923,7 +926,7 @@ mod tests {
         let letters = Node::new("ab", (0.0, 0.0));
         assert!(fraction.text().is_math());
         assert!(fraction.half_size().1 > letters.half_size().1);
-        let mut drawing = Drawing::cm();
+        let mut drawing = Drawing::centimeters();
         drawing.add_node(fraction);
         assert!(render(&drawing).contains("<svg"));
     }
@@ -940,7 +943,7 @@ mod tests {
             });
         drawing.add_path(path);
         let mut node = Node::new("", (20.0, 0.0));
-        node.inner_sep(0.0).minimum_size(4.0);
+        node.padding(0.0).minimum_size(4.0);
         drawing.add_node(node);
         let limits = drawing.data_limits([Scale::Linear; 3]).unwrap();
         assert_eq!(limits.x, (-1.0, 22.0));

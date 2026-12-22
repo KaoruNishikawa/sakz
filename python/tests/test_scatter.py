@@ -43,9 +43,9 @@ class TestScatter:
     )
     def test_accepts_numpy_arrays(self, ax, x):
         y = np.linspace(0, 1, 6)
-        sc = ax.scatter(x, y, y, s=np.full(6, 5.0), c=y)
+        sc = ax.scatter(x, y, y, size=np.full(6, 5.0), values=y)
         assert len(sc) == 6
-        assert ax.get_lim("x") == pytest.approx((-0.25, 5.25))
+        assert ax.get_limits("x") == pytest.approx((-0.25, 5.25))
 
     def test_rejects_2d_arrays(self, ax):
         with pytest.raises(ValueError, match="1-dimensional"):
@@ -55,13 +55,12 @@ class TestScatter:
         ax.scatter(
             [1, 2, 3],
             [3, 2, 1],
-            s=[10, 20, 30],
-            c=[0.1, 0.5, 0.9],
+            size=[10, 20, 30],
+            values=[0.1, 0.5, 0.9],
             marker="D",
-            cmap="viridis_r",
-            norm="log",
-            vmin=0.1,
-            vmax=1.0,
+            colormap="viridis_r",
+            color_scale="log",
+            color_range=(0.1, 1.0),
             alpha=0.5,
             linewidths=2,
             edgecolors="k",
@@ -84,19 +83,18 @@ class TestScatter:
     @pytest.mark.parametrize(
         "kwargs",
         [
-            {"s": [1, 2]},
+            {"size": [1, 2]},
             {"marker": "?"},
-            {"cmap": "nope"},
-            {"norm": "sqrt"},
+            {"colormap": "nope"},
+            {"color_scale": "sqrt"},
             {"alpha": 1.5},
             {"linewidths": -1},
             {"edgecolors": ["r", "g"]},
-            {"c": "notacolor"},
-            {"c": [1, 2]},
-            {"c": ["r", "g"]},
-            {"c": [(1.5, 0, 0)] * 3},
-            {"color": [0.1, 0.2, 0.3]},
-            {"c": "r", "color": "b"},
+            {"color": "notacolor"},
+            {"color": ["r", "g"]},
+            {"color": [(1.5, 0, 0)] * 3},
+            {"values": [1, 2]},
+            {"color": "r", "values": [1, 2, 3]},
         ],
     )
     def test_invalid_arguments(self, ax, kwargs):
@@ -106,8 +104,8 @@ class TestScatter:
 
 class TestColors:
     def test_single_color_forms(self, ax):
-        for c in ["red", "#39f", "C3", "0.5", (0.2, 0.4, 0.6), (0.2, 0.4, 0.6, 0.5)]:
-            ax.scatter([1, 2], [1, 2], c=c)
+        for color in ["red", "#39f", "C3", "0.5", (0.2, 0.4, 0.6), (0.2, 0.4, 0.6, 0.5)]:
+            ax.scatter([1, 2], [1, 2], color=color)
 
     def test_color_cycle(self, ax):
         ax.scatter([1], [1])
@@ -116,20 +114,26 @@ class TestColors:
         assert "#1f77b4" in svg and "#ff7f0e" in svg
 
     def test_per_point_colors(self, ax):
-        ax.scatter([1, 2], [1, 2], c=["red", (0, 0, 1)])
+        ax.scatter([1, 2], [1, 2], color=["red", (0, 0, 1)])
         svg = ax.figure.to_svg()
         assert "#ff0000" in svg and "#0000ff" in svg
 
-    def test_values_matching_points_are_colormapped(self, ax):
-        # Three numbers for three points: values, not an RGB color
-        sc = ax.scatter([1, 2, 3], [1, 2, 3], c=[0.0, 0.5, 1.0])
+    def test_values_are_colormapped(self, ax):
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], values=[0.0, 0.5, 1.0])
         ax.figure.colorbar(sc)
 
-    def test_rgb_for_other_point_counts(self, ax):
-        sc = ax.scatter([1, 2], [1, 2], c=[1.0, 0.0, 0.0])
+    def test_three_numbers_as_color_are_rgb(self, ax):
+        # Three numbers for three points: one RGB color, as they are a color
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], color=[1.0, 0.0, 0.0])
         assert "#ff0000" in ax.figure.to_svg()
         with pytest.raises(ValueError, match="no values"):
             ax.figure.colorbar(sc)
+
+    def test_color_range(self, ax):
+        sc = ax.scatter([1, 2], [1, 2], values=[5.0, 5.0], colormap="gray", color_range=(0, 10))
+        assert "#808080" in ax.figure.to_svg()
+        sc.set_color_range(max=5)
+        assert "#ffffff" in ax.figure.to_svg()
 
     def test_edgecolors(self, ax):
         ax.scatter([1, 2], [1, 2], edgecolors="none")
@@ -141,7 +145,7 @@ class TestColors:
 class TestColorbar:
     def test_colorbar(self, fig_ax):
         fig, ax = fig_ax
-        sc = ax.scatter([1, 2, 3], [1, 2, 3], c=[1, 2, 3])
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], values=[1, 2, 3])
         cb = fig.colorbar(sc, label="value")
         assert isinstance(cb, sakz.Colorbar)
         cb.set_label("renamed", fontsize=12)
@@ -150,13 +154,13 @@ class TestColorbar:
 
     def test_scatter_setters(self, fig_ax):
         fig, ax = fig_ax
-        sc = ax.scatter([1, 2, 3], [1, 2, 3], c=[1, 2, 3])
-        sc.set_cmap("plasma")
-        sc.set_clim(0, 10)
+        sc = ax.scatter([1, 2, 3], [1, 2, 3], values=[1, 2, 3])
+        sc.set_colormap("plasma")
+        sc.set_color_range(0, 10)
         sc.set_alpha(0.3)
         sc.set_zorder(5)
         with pytest.raises(ValueError):
-            sc.set_cmap("nope")
+            sc.set_colormap("nope")
         with pytest.raises(ValueError):
             sc.set_alpha(-0.1)
         fig.colorbar(sc)
@@ -165,7 +169,7 @@ class TestColorbar:
     def test_other_figure(self, fig_ax):
         fig, _ = fig_ax
         _, other = sakz.subplots()
-        sc = other.scatter([1], [1], c=[1])
+        sc = other.scatter([1], [1], values=[1])
         with pytest.raises(ValueError, match="another figure"):
             fig.colorbar(sc)
 
@@ -176,7 +180,7 @@ def test_figures_render_in_threads():
     def draw(i):
         try:
             fig, ax = sakz.subplots()
-            ax.scatter(range(100), range(100), c=range(100))
+            ax.scatter(range(100), range(100), values=range(100))
             assert fig.to_svg().startswith("<svg")
         except Exception as err:  # noqa: BLE001
             errors.append(err)

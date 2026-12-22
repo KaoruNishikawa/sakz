@@ -13,7 +13,7 @@ def check_subplots(n: int, squeeze: bool) -> None:
     assert_type(sakz.subplots(), tuple[sakz.Figure, sakz.Axes])
     assert_type(sakz.subplots(1, 1), tuple[sakz.Figure, sakz.Axes])
     assert_type(sakz.subplots(1, 3), tuple[sakz.Figure, list[sakz.Axes]])
-    assert_type(sakz.subplots(ncols=3), tuple[sakz.Figure, list[sakz.Axes]])
+    assert_type(sakz.subplots(columns=3), tuple[sakz.Figure, list[sakz.Axes]])
     assert_type(sakz.subplots(2), tuple[sakz.Figure, list[sakz.Axes]])
     assert_type(sakz.subplots(2, 1), tuple[sakz.Figure, list[sakz.Axes]])
     assert_type(sakz.subplots(2, 2), tuple[sakz.Figure, list[list[sakz.Axes]]])
@@ -33,20 +33,20 @@ def check_subplots(n: int, squeeze: bool) -> None:
 
 def check_axes() -> None:
     fig, ax = sakz.subplots()
-    sc = ax.scatter([1, 2], [3, 4], c=[0.1, 0.2], marker="o")
+    sc = ax.scatter([1, 2], [3, 4], values=[0.1, 0.2], marker="o")
     assert_type(sc, sakz.Scatter)
     assert_type(fig.colorbar(sc, label="value"), sakz.Colorbar)
-    assert_type(ax.get_lim("x"), tuple[float, float])
+    assert_type(ax.get_limits("x"), tuple[float, float])
     assert_type(ax.figure, sakz.Figure)
     assert_type(fig.axes, list[sakz.Axes])
     assert_type(fig.dpi, float)
-    line = ax.line([1, 2], [3, 4], fmt="r--o", linewidth=2, label="line")
+    line = ax.line([1, 2], [3, 4], format="r--o", linewidth=2, label="line")
     assert_type(line, sakz.Line)
     assert_type(ax.line([1, 2, 3]), sakz.Line)
     assert_type(ax.line([1, 2], [3, 4], [5, 6], linestyle="None"), sakz.Line)
     assert_type(ax.bar(["a", "b"], [3, 4], bottom=[1, 2], color=["red", "blue"]), sakz.Bar)
     assert_type(ax.barh([1, 2], [3, 4], height=0.5, left=1), sakz.Bar)
-    bars = ax.bar3d([0, 1], ["x"], [[1, 2]], cmap="viridis")
+    bars = ax.bar3d([0, 1], ["x"], [[1, 2]], colormap="viridis")
     assert_type(bars, sakz.Bar3D)
     assert_type(fig.colorbar(bars), sakz.Colorbar)
 
@@ -54,8 +54,8 @@ def check_axes() -> None:
 def check_rejected() -> None:
     fig, ax = sakz.subplots()
     ax.set_scale(x="symlog")  # type: ignore[arg-type]
-    ax.legend(loc="top")  # type: ignore[arg-type]
-    fig.savefig(42)  # type: ignore[arg-type]
+    ax.legend(location="top")  # type: ignore[arg-type]
+    fig.save(42)  # type: ignore[arg-type]
     ax.line([1, 2], [3, 4], "r-")  # type: ignore[arg-type]
     ax.scatter([1, 2], [3, 4], 10)  # type: ignore[arg-type]
     ax.bar([1, 2], [3, 4], 0.5)  # type: ignore[call-arg]
@@ -70,27 +70,27 @@ def check_preview() -> None:
 def check_numpy() -> None:
     fig, ax = sakz.subplots()
     x = np.linspace(0, 1, 10)
-    assert_type(ax.scatter(x, x, x, s=x, c=x), sakz.Scatter)
-    ax.scatter(x, x, c=np.zeros((10, 3)))
+    assert_type(ax.scatter(x, x, x, size=x, values=x), sakz.Scatter)
+    ax.scatter(x, x, values=np.zeros((10, 3)))
     assert_type(ax.line(x, np.sin(x)), sakz.Line)
 
 
 def check_tikz() -> None:
-    from sakz.tikz import Anchor, Canvas, Node, P, Path, Polar, cycle
+    from sakz.tikz import Anchor, Canvas, Node, Point, Path, Polar, cycle
 
     c = Canvas()
     # fmt: off
-    assert_type(P(0, 0) -- P(1, 0), Path)
-    assert_type(P(0, 0) -- P(1, 0) -- cycle, Path)
-    assert_type(P(0, 0) -- +P(1, 0) -- ++Polar(30, 1), Path)
-    assert_type((0, 0) -- P(1, 0), Path)
-    assert_type(P(0, 0) | -P(1, 1), Path)
+    assert_type(Point(0, 0) -- Point(1, 0), Path)
+    assert_type(Point(0, 0) -- Point(1, 0) -- cycle, Path)
+    assert_type(Point(0, 0) -- +Point(1, 0) -- ++Polar(30, 1), Path)
+    assert_type((0, 0) -- Point(1, 0), Path)
+    assert_type(Point(0, 0) | -Point(1, 1), Path)
     # fmt: on
-    assert_type(P(0, 0).circle(1), Path)
+    assert_type(Point(0, 0).circle(1), Path)
     a = c.node("A", at=(0, 0), anchor="north east", draw=True)
     assert_type(a, Node)
     assert_type(a.north, Anchor)
     assert_type(a.angle(30), Anchor)
-    c.draw(a.to(P(1, 1), bend=30), arrows="->", linewidth="thick", color="red!30")
+    c.draw(a.to(Point(1, 1), bend=30), arrows="->", linewidth="thick", color="red!30")
     c.node("A", anchor="top")  # type: ignore[arg-type]
-    c.draw(P(0, 0) -- P(1, 0), linewidth="bold")  # type: ignore[arg-type]
+    c.draw(Point(0, 0) -- Point(1, 0), linewidth="bold")  # type: ignore[arg-type]

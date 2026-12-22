@@ -3,7 +3,7 @@ use sakz::prelude::*;
 fn main() -> sakz::Result<()> {
     let mut fig = Figure::new();
     fig.set_size_inches(12.0, 9.0);
-    fig.suptitle("sakz line plots").fontsize(16.0);
+    fig.set_title("sakz line plots").fontsize(16.0);
     let axes = fig.subplots(2, 2);
 
     // NOTE: Format strings set the color, line style and marker at once
@@ -23,7 +23,7 @@ fn main() -> sakz::Result<()> {
     .label("sin·cos");
     ax.set_title("Format strings and a legend");
     ax.grid(true);
-    ax.legend().loc(LegendLoc::LowerLeft);
+    ax.legend().location(LegendLocation::LowerLeft);
 
     let ax = &mut axes[1];
     let styles = [Dash::Solid, Dash::Dashed, Dash::Dotted, Dash::DashDot];
@@ -44,8 +44,10 @@ fn main() -> sakz::Result<()> {
             .label(format!("'{code}', width {}", 1.0 + i));
     }
     ax.set_title("Line styles, widths and markers");
-    ax.axis(AxisName::Y).set_lim(-0.25, 4.75);
-    ax.legend().loc(LegendLoc::UpperLeft).fontsize(9.0);
+    ax.axis(AxisName::Y).set_limits(-0.25, 4.75);
+    ax.legend()
+        .location(LegendLocation::UpperLeft)
+        .fontsize(9.0);
 
     // NOTE: The line breaks where values are NaN, or not positive on a log scale
     let ax = &mut axes[2];
@@ -64,7 +66,7 @@ fn main() -> sakz::Result<()> {
     ax.line(x, y).marker(".").label("eˣ, with a gap");
     ax.axis(AxisName::Y).set_scale(Scale::Log);
     ax.set_title("A gap on a log scale");
-    ax.legend().loc(LegendLoc::UpperLeft);
+    ax.legend().location(LegendLocation::UpperLeft);
 
     // NOTE: With z values, the axes are 3D; in SVG output they turn
     let ax = &mut axes[3];

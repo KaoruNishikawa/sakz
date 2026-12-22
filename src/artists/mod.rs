@@ -49,7 +49,7 @@ pub struct RenderContext<'a> {
 
 impl RenderContext<'_> {
     /// Convert a length in points (1/72 inch) to pixels.
-    pub fn points_to_px(&self, points: f64) -> f64 {
+    pub fn points_to_pixels(&self, points: f64) -> f64 {
         points * self.dpi / 72.0
     }
 }

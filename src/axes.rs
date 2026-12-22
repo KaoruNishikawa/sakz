@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::str::FromStr;
 
-use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
+use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
 use crate::artists::{
     px, Artist, Bar, Bar3D, BarOrientation, Line, RenderContext, Scatter, Target,
@@ -15,8 +15,8 @@ use crate::error::{Error, Result};
 use crate::legend::Legend;
 use crate::projection::{Projection3D, Rotation, View};
 use crate::style::{Color, TAB10};
-use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
-use crate::transform::{DataLimits, Interval, Rect, Scale, Transform};
+use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
+use crate::transform::{DataLimits, Interval, Rectangle, Scale, Transform};
 
 /// How the axes box relates data units on x to data units on y.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -54,7 +54,7 @@ impl FromStr for Aspect {
 /// and configure each axis through [`Axes::axis`].
 ///
 /// Axes holding 3D data, such as from [`Axes::line3d`] or [`Axes::scatter3d`],
-/// are drawn in 3D, seen from [`Axes::view_init`], and turning in SVG output
+/// are drawn in 3D, seen from [`Axes::set_view`], and turning in SVG output
 /// unless [`Axes::set_rotation`] turns that off.
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
@@ -230,7 +230,7 @@ impl Axes {
     /// use sakz::{AxisName, Scale};
     ///
     /// let mut ax = sakz::Axes::new();
-    /// ax.axis(AxisName::X).set_lim(0.0, 10.0).set_scale(Scale::Log);
+    /// ax.axis(AxisName::X).set_limits(0.0, 10.0).set_scale(Scale::Log);
     /// ax.axis(AxisName::Y).set_label("speed $v$");
     /// ```
     pub fn axis(&mut self, name: AxisName) -> &mut Axis {
@@ -242,11 +242,11 @@ impl Axes {
         self.data_limits().is_some_and(|l| l.z.is_some())
     }
 
-    /// The direction 3D axes are seen from, in degrees: `elev` above the x-y
-    /// plane, and `azim` around the z axis. Default `30` and `-60`.
-    pub fn view_init(&mut self, elev: f64, azim: f64) -> &mut Self {
-        self.view.elev = elev;
-        self.view.azim = azim;
+    /// The direction 3D axes are seen from, in degrees: `elevation` above the x-y
+    /// plane, and `azimuth` around the z axis. Default `30` and `-60`.
+    pub fn set_view(&mut self, elevation: f64, azimuth: f64) -> &mut Self {
+        self.view.elevation = elevation;
+        self.view.azimuth = azimuth;
         self
     }
 
@@ -330,7 +330,7 @@ impl Axes {
     }
 
     /// The view limits of an axis, autoscaled from the data where not set.
-    pub fn get_lim(&self, name: AxisName) -> Interval {
+    pub fn get_limits(&self, name: AxisName) -> Interval {
         let data = self.data_limits().and_then(|l| match name {
             AxisName::X => Some(l.x),
             AxisName::Y => Some(l.y),
@@ -356,58 +356,58 @@ impl Axes {
             .reduce(|a, b| a.union(&b))
     }
 
-    fn projection(&self, rect: Rect) -> Projection3D {
+    fn projection(&self, rectangle: Rectangle) -> Projection3D {
         Projection3D {
-            rect,
-            lims: AxisName::ALL.map(|name| self.get_lim(name)),
+            rectangle,
+            limits: AxisName::ALL.map(|name| self.get_limits(name)),
             scales: self.scales(),
             view: self.view,
         }
     }
 
-    /// The transform into `rect`, shrunk to keep the aspect ratio if one is set.
-    pub(crate) fn transform(&self, rect: Rect) -> Transform {
-        let (xlim, ylim) = (self.get_lim(AxisName::X), self.get_lim(AxisName::Y));
-        let [xscale, yscale, _] = self.scales();
+    /// The transform into `rectangle`, shrunk to keep the aspect ratio if one is set.
+    pub(crate) fn transform(&self, rectangle: Rectangle) -> Transform {
+        let (x_limits, y_limits) = (self.get_limits(AxisName::X), self.get_limits(AxisName::Y));
+        let [x_scale, y_scale, _] = self.scales();
         let ratio = match self.aspect {
             Aspect::Auto => None,
             Aspect::Equal => Some(1.0),
             Aspect::Ratio(r) => Some(r),
         };
-        let rect = match ratio {
+        let rectangle = match ratio {
             Some(ratio) => {
-                let dx = (xscale.forward(xlim.1) - xscale.forward(xlim.0)).abs();
-                let dy = (yscale.forward(ylim.1) - yscale.forward(ylim.0)).abs();
-                fit_aspect(rect, ratio * dy / dx)
+                let dx = (x_scale.forward(x_limits.1) - x_scale.forward(x_limits.0)).abs();
+                let dy = (y_scale.forward(y_limits.1) - y_scale.forward(y_limits.0)).abs();
+                fit_aspect(rectangle, ratio * dy / dx)
             }
-            None => rect,
+            None => rectangle,
         };
         Transform {
-            rect,
-            xlim,
-            ylim,
-            xscale,
-            yscale,
+            rectangle,
+            x_limits,
+            y_limits,
+            x_scale,
+            y_scale,
         }
     }
 
-    /// Draw the axes into `rect`. `id` must be unique in the document.
-    pub(crate) fn render(&self, rect: Rect, dpi: f64, target: Target, id: &str) -> Group {
+    /// Draw the axes into `rectangle`. `id` must be unique in the document.
+    pub(crate) fn render(&self, rectangle: Rectangle, dpi: f64, target: Target, id: &str) -> Group {
         let colorbar = self.colorbar.as_ref().and_then(|c| {
             let mapping = self.artists.get(c.artist())?.color_mapping()?;
             Some((c, mapping))
         });
-        let full_width = rect.width;
-        let rect = match colorbar {
-            Some(_) => Rect {
-                width: rect.width * (1.0 - colorbar::FRACTION - colorbar::PAD),
-                ..rect
+        let full_width = rectangle.width;
+        let rectangle = match colorbar {
+            Some(_) => Rectangle {
+                width: rectangle.width * (1.0 - colorbar::FRACTION - colorbar::PAD),
+                ..rectangle
             },
-            None => rect,
+            None => rectangle,
         };
-        let transform = self.transform(rect);
-        let rect = transform.rect;
-        let projection = self.is_3d().then(|| self.projection(rect));
+        let transform = self.transform(rectangle);
+        let rectangle = transform.rectangle;
+        let projection = self.is_3d().then(|| self.projection(rectangle));
         let ctx = RenderContext {
             transform: &transform,
             dpi,
@@ -427,15 +427,15 @@ impl Axes {
 
         if let Some(title) = &self.title {
             let at = Placement::new(
-                rect.x + rect.width / 2.0,
-                rect.y - ctx.points_to_px(6.0),
-                HAlign::Center,
-                VAlign::Bottom,
+                rectangle.x + rectangle.width / 2.0,
+                rectangle.y - ctx.points_to_pixels(6.0),
+                HorizontalAlignment::Center,
+                VerticalAlignment::Bottom,
             );
             let style = title.style;
             group = group.add(text::draw(
                 &title.text,
-                ctx.points_to_px(style.fontsize),
+                ctx.points_to_pixels(style.fontsize),
                 style.color,
                 style.bold,
                 at,
@@ -443,7 +443,7 @@ impl Axes {
         }
 
         if let Some((colorbar, mapping)) = &colorbar {
-            let bar = Colorbar::place(rect, full_width);
+            let bar = Colorbar::place(rectangle, full_width);
             group = group.add(colorbar.render(mapping, bar, dpi, &format!("{id}-colorbar")));
         }
 
@@ -463,7 +463,7 @@ impl Axes {
     fn render_2d(&self, artists: &[&dyn Artist], ctx: &RenderContext, id: &str) -> Group {
         let (transform, dpi) = (ctx.transform, ctx.dpi);
         let [xaxis, yaxis, _] = &self.axes;
-        let rect = transform.rect;
+        let rectangle = transform.rectangle;
         let clip_id = format!("{id}-clip");
 
         let mut group = Group::new()
@@ -471,11 +471,11 @@ impl Axes {
                 Definitions::new().add(
                     ClipPath::new()
                         .set("id", clip_id.clone())
-                        .add(rect_element(rect)),
+                        .add(rectangle_element(rectangle)),
                 ),
             )
             .add(
-                rect_element(rect)
+                rectangle_element(rectangle)
                     .set("fill", self.facecolor.to_hex_rgb())
                     .set("fill-opacity", self.facecolor.a),
             )
@@ -490,10 +490,10 @@ impl Axes {
 
         if self.frame_on {
             group = group.add(
-                rect_element(rect)
+                rectangle_element(rectangle)
                     .set("fill", "none")
                     .set("stroke", "black")
-                    .set("stroke-width", px(ctx.points_to_px(0.8))),
+                    .set("stroke-width", px(ctx.points_to_pixels(0.8))),
             );
         }
         group
@@ -523,27 +523,27 @@ impl Axes {
     }
 }
 
-fn rect_element(rect: Rect) -> Rectangle {
-    Rectangle::new()
-        .set("x", px(rect.x))
-        .set("y", px(rect.y))
-        .set("width", px(rect.width))
-        .set("height", px(rect.height))
+fn rectangle_element(rectangle: Rectangle) -> SvgRectangle {
+    SvgRectangle::new()
+        .set("x", px(rectangle.x))
+        .set("y", px(rectangle.y))
+        .set("width", px(rectangle.width))
+        .set("height", px(rectangle.height))
 }
 
-/// The largest rectangle centered in `rect` whose height is `ratio` times its width.
-fn fit_aspect(rect: Rect, ratio: f64) -> Rect {
+/// The largest rectangle centered in `rectangle` whose height is `ratio` times its width.
+fn fit_aspect(rectangle: Rectangle, ratio: f64) -> Rectangle {
     if !ratio.is_finite() || ratio <= 0.0 {
-        return rect;
+        return rectangle;
     }
-    let (width, height) = if rect.height / rect.width > ratio {
-        (rect.width, rect.width * ratio)
+    let (width, height) = if rectangle.height / rectangle.width > ratio {
+        (rectangle.width, rectangle.width * ratio)
     } else {
-        (rect.height / ratio, rect.height)
+        (rectangle.height / ratio, rectangle.height)
     };
-    Rect::new(
-        rect.x + (rect.width - width) / 2.0,
-        rect.y + (rect.height - height) / 2.0,
+    Rectangle::new(
+        rectangle.x + (rectangle.width - width) / 2.0,
+        rectangle.y + (rectangle.height - height) / 2.0,
         width,
         height,
     )
@@ -598,28 +598,28 @@ mod tests {
     fn autoscales_with_margins() {
         let mut ax = Axes::new();
         ax.scatter(vec![0.0, 10.0], vec![-1.0, 1.0]);
-        assert_eq!(ax.get_lim(AxisName::X), (-0.5, 10.5));
-        assert_eq!(ax.get_lim(AxisName::Y), (-1.1, 1.1));
+        assert_eq!(ax.get_limits(AxisName::X), (-0.5, 10.5));
+        assert_eq!(ax.get_limits(AxisName::Y), (-1.1, 1.1));
     }
 
     #[test]
     fn does_not_pad_past_the_base_of_bars() {
         let mut ax = Axes::new();
         ax.bar(vec![0.0, 1.0], vec![2.0, 4.0]);
-        assert_eq!(ax.get_lim(AxisName::Y), (0.0, 4.2));
+        assert_eq!(ax.get_limits(AxisName::Y), (0.0, 4.2));
         let mut ax = Axes::new();
         ax.bar(vec![0.0, 1.0], vec![-2.0, 4.0]);
-        assert_eq!(ax.get_lim(AxisName::Y), (-2.3, 4.3));
+        assert_eq!(ax.get_limits(AxisName::Y), (-2.3, 4.3));
     }
 
     #[test]
     fn keeps_user_limits() {
         let mut ax = Axes::new();
         ax.scatter(vec![0.0, 10.0], vec![0.0, 10.0]);
-        ax.axis(AxisName::X).set_lim(2.0, None);
-        ax.axis(AxisName::Y).set_lim(5.0, -5.0);
-        assert_eq!(ax.get_lim(AxisName::X), (2.0, 10.5));
-        assert_eq!(ax.get_lim(AxisName::Y), (5.0, -5.0));
+        ax.axis(AxisName::X).set_limits(2.0, None);
+        ax.axis(AxisName::Y).set_limits(5.0, -5.0);
+        assert_eq!(ax.get_limits(AxisName::X), (2.0, 10.5));
+        assert_eq!(ax.get_limits(AxisName::Y), (5.0, -5.0));
     }
 
     #[test]
@@ -641,10 +641,10 @@ mod tests {
     #[test]
     fn keeps_equal_aspect() {
         let mut ax = Axes::new();
-        ax.axis(AxisName::X).set_lim(0.0, 2.0);
-        ax.axis(AxisName::Y).set_lim(0.0, 1.0);
+        ax.axis(AxisName::X).set_limits(0.0, 2.0);
+        ax.axis(AxisName::Y).set_limits(0.0, 1.0);
         ax.set_aspect(Aspect::Equal);
-        let t = ax.transform(Rect::new(0.0, 0.0, 100.0, 100.0));
-        assert_eq!(t.rect, Rect::new(0.0, 25.0, 100.0, 50.0));
+        let t = ax.transform(Rectangle::new(0.0, 0.0, 100.0, 100.0));
+        assert_eq!(t.rectangle, Rectangle::new(0.0, 25.0, 100.0, 50.0));
     }
 }

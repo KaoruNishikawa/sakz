@@ -7,7 +7,7 @@ use svg::node::element::{Group, Line};
 use crate::artists::px;
 use crate::error::{Error, Result};
 use crate::style::{Color, LineStyle};
-use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
+use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
 use crate::ticks::{self, Ticks};
 use crate::transform::{Interval, Scale, Transform};
 
@@ -22,23 +22,23 @@ pub enum TickDirection {
 
 /// Appearance of ticks and tick labels. Lengths are in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TickParams {
+pub struct TickStyle {
     pub direction: TickDirection,
     pub major_length: f64,
     pub minor_length: f64,
     pub major_width: f64,
     pub minor_width: f64,
     /// Gap between the tick marks and their labels.
-    pub pad: f64,
+    pub padding: f64,
     pub color: Color,
     /// Font size of tick labels.
-    pub labelsize: f64,
-    pub labelcolor: Color,
+    pub label_size: f64,
+    pub label_color: Color,
     /// Counterclockwise rotation of tick labels, in degrees.
-    pub labelrotation: f64,
+    pub label_rotation: f64,
 }
 
-impl Default for TickParams {
+impl Default for TickStyle {
     fn default() -> Self {
         Self {
             direction: TickDirection::Out,
@@ -46,11 +46,11 @@ impl Default for TickParams {
             minor_length: 2.0,
             major_width: 0.8,
             minor_width: 0.6,
-            pad: 3.5,
+            padding: 3.5,
             color: Color::BLACK,
-            labelsize: 10.0,
-            labelcolor: Color::BLACK,
-            labelrotation: 0.0,
+            label_size: 10.0,
+            label_color: Color::BLACK,
+            label_rotation: 0.0,
         }
     }
 }
@@ -102,12 +102,12 @@ pub struct Axis {
     pub(crate) scale: Scale,
     pub(crate) margin: f64,
     label: Option<Label>,
-    labelpad: f64,
+    label_padding: f64,
     ticks: Option<Vec<f64>>,
-    ticklabels: Option<Vec<String>>,
+    tick_labels: Option<Vec<String>>,
     categories: Vec<String>,
     minor_ticks: Option<bool>,
-    tick_params: TickParams,
+    tick_style: TickStyle,
     grid: Option<LineStyle>,
     visible: bool,
 }
@@ -119,12 +119,12 @@ impl Default for Axis {
             scale: Scale::Linear,
             margin: 0.05,
             label: None,
-            labelpad: 4.0,
+            label_padding: 4.0,
             ticks: None,
-            ticklabels: None,
+            tick_labels: None,
             categories: Vec::new(),
             minor_ticks: None,
-            tick_params: TickParams::default(),
+            tick_style: TickStyle::default(),
             grid: None,
             visible: true,
         }
@@ -134,7 +134,7 @@ impl Default for Axis {
 impl Axis {
     /// View limits. Give `None` for a bound to keep it autoscaled, and
     /// `min > max` to invert the axis.
-    pub fn set_lim(
+    pub fn set_limits(
         &mut self,
         min: impl Into<Option<f64>>,
         max: impl Into<Option<f64>>,
@@ -157,13 +157,13 @@ impl Axis {
 
     /// The axis label, returned to change its style.
     pub fn set_label(&mut self, text: impl Into<RichText>) -> &mut Label {
-        let fontsize = self.tick_params.labelsize;
+        let fontsize = self.tick_style.label_size;
         self.label.insert(Label::new(text, fontsize))
     }
 
     /// Gap between the tick labels and the axis label, in points. Default `4`.
-    pub fn set_labelpad(&mut self, pad: f64) -> &mut Self {
-        self.labelpad = pad;
+    pub fn set_label_padding(&mut self, padding: f64) -> &mut Self {
+        self.label_padding = padding;
         self
     }
 
@@ -174,11 +174,11 @@ impl Axis {
     }
 
     /// Label the ticks set by [`Axis::set_ticks`] with these, in order.
-    pub fn set_ticklabels<S: Into<String>>(
+    pub fn set_tick_labels<S: Into<String>>(
         &mut self,
         labels: impl IntoIterator<Item = S>,
     ) -> &mut Self {
-        self.ticklabels = Some(labels.into_iter().map(Into::into).collect());
+        self.tick_labels = Some(labels.into_iter().map(Into::into).collect());
         self
     }
 
@@ -219,16 +219,16 @@ impl Axis {
         self
     }
 
-    pub fn tick_params(&mut self) -> &mut TickParams {
-        &mut self.tick_params
+    pub fn tick_style(&mut self) -> &mut TickStyle {
+        &mut self.tick_style
     }
 
     pub(crate) fn label(&self) -> Option<&Label> {
         self.label.as_ref()
     }
 
-    pub(crate) fn style(&self) -> &TickParams {
-        &self.tick_params
+    pub(crate) fn style(&self) -> &TickStyle {
+        &self.tick_style
     }
 
     pub(crate) fn is_visible(&self) -> bool {
@@ -261,7 +261,7 @@ impl Axis {
         orientation: Orientation,
     ) -> Ticks {
         let mut ticks = match &self.ticks {
-            Some(values) => ticks::fixed(values, self.ticklabels.as_deref(), lim),
+            Some(values) => ticks::fixed(values, self.tick_labels.as_deref(), lim),
             None if !self.categories.is_empty() => {
                 let positions: Vec<f64> = (0..self.categories.len()).map(|i| i as f64).collect();
                 ticks::fixed(&positions, Some(&self.categories), lim)
@@ -274,7 +274,7 @@ impl Axis {
                     Orientation::X => 3.0,
                     Orientation::Y => 2.0,
                 };
-                let nbins = (length_pt / (self.tick_params.labelsize * room)).floor() as usize;
+                let nbins = (length_pt / (self.tick_style.label_size * room)).floor() as usize;
                 ticks::auto(lim, self.scale, nbins.clamp(1, 9))
             }
         };
@@ -291,8 +291,8 @@ impl Axis {
             return group;
         };
         let lim = match orientation {
-            Orientation::X => t.xlim,
-            Orientation::Y => t.ylim,
+            Orientation::X => t.x_limits,
+            Orientation::Y => t.y_limits,
         };
         let length = along(orientation, t);
         let width = style.width * dpi / 72.0;
@@ -310,16 +310,16 @@ impl Axis {
                     Line::new()
                         .set("x1", x)
                         .set("x2", x)
-                        .set("y1", px(t.rect.y))
-                        .set("y2", px(t.rect.bottom()))
+                        .set("y1", px(t.rectangle.y))
+                        .set("y2", px(t.rectangle.bottom()))
                 }
                 Orientation::Y => {
                     let y = px(t.y(value));
                     Line::new()
                         .set("y1", y)
                         .set("y2", y)
-                        .set("x1", px(t.rect.x))
-                        .set("x2", px(t.rect.right()))
+                        .set("x1", px(t.rectangle.x))
+                        .set("x2", px(t.rectangle.right()))
                 }
             };
             group = group.add(line);
@@ -333,11 +333,11 @@ impl Axis {
         if !self.visible {
             return group;
         }
-        let to_px = |pt: f64| pt * dpi / 72.0;
-        let p = &self.tick_params;
+        let to_pixels = |pt: f64| pt * dpi / 72.0;
+        let p = &self.tick_style;
         let lim = match orientation {
-            Orientation::X => t.xlim,
-            Orientation::Y => t.ylim,
+            Orientation::X => t.x_limits,
+            Orientation::Y => t.y_limits,
         };
         let ticks = self.ticks(lim, along(orientation, t), dpi, orientation);
 
@@ -358,11 +358,11 @@ impl Axis {
                     .map(|v| (*v, p.minor_length, p.minor_width)),
             );
         for (value, length, width) in marks {
-            let (from, to) = (-inward * to_px(length), outward * to_px(length));
+            let (from, to) = (-inward * to_pixels(length), outward * to_pixels(length));
             let line = match orientation {
                 Orientation::X => {
                     let x = px(t.x(value));
-                    let y = t.rect.bottom();
+                    let y = t.rectangle.bottom();
                     Line::new()
                         .set("x1", x)
                         .set("x2", x)
@@ -371,7 +371,7 @@ impl Axis {
                 }
                 Orientation::Y => {
                     let y = px(t.y(value));
-                    let x = t.rect.x;
+                    let x = t.rectangle.x;
                     Line::new()
                         .set("y1", y)
                         .set("y2", y)
@@ -381,72 +381,76 @@ impl Axis {
             };
             group = group.add(
                 line.set("stroke", p.color.to_hex_rgb())
-                    .set("stroke-width", px(to_px(width))),
+                    .set("stroke-width", px(to_pixels(width))),
             );
         }
 
-        let labelsize = to_px(p.labelsize);
-        let gap = outward * to_px(p.major_length) + to_px(p.pad);
+        let label_size = to_pixels(p.label_size);
+        let gap = outward * to_pixels(p.major_length) + to_pixels(p.padding);
         let mut extent = gap;
         for (value, label) in &ticks.major {
             let at = match orientation {
                 Orientation::X => Placement::new(
                     t.x(*value),
-                    t.rect.bottom() + gap,
-                    HAlign::Center,
-                    VAlign::Top,
+                    t.rectangle.bottom() + gap,
+                    HorizontalAlignment::Center,
+                    VerticalAlignment::Top,
                 ),
-                Orientation::Y => {
-                    Placement::new(t.rect.x - gap, t.y(*value), HAlign::Right, VAlign::Center)
-                }
+                Orientation::Y => Placement::new(
+                    t.rectangle.x - gap,
+                    t.y(*value),
+                    HorizontalAlignment::Right,
+                    VerticalAlignment::Center,
+                ),
             };
-            let at = rotated_tick_label(at, p.labelrotation, orientation);
-            group = group.add(text::draw(label, labelsize, p.labelcolor, false, at));
-            extent = extent.max(gap + label_extent(label, labelsize, p.labelrotation, orientation));
+            let at = rotated_tick_label(at, p.label_rotation, orientation);
+            group = group.add(text::draw(label, label_size, p.label_color, false, at));
+            extent =
+                extent.max(gap + label_extent(label, label_size, p.label_rotation, orientation));
         }
 
         if let Some(offset) = &ticks.offset {
             let at = match orientation {
                 Orientation::X => Placement::new(
-                    t.rect.right(),
-                    t.rect.bottom() + extent,
-                    HAlign::Right,
-                    VAlign::Top,
+                    t.rectangle.right(),
+                    t.rectangle.bottom() + extent,
+                    HorizontalAlignment::Right,
+                    VerticalAlignment::Top,
                 ),
                 Orientation::Y => Placement::new(
-                    t.rect.x,
-                    t.rect.y - to_px(4.0),
-                    HAlign::Left,
-                    VAlign::Bottom,
+                    t.rectangle.x,
+                    t.rectangle.y - to_pixels(4.0),
+                    HorizontalAlignment::Left,
+                    VerticalAlignment::Bottom,
                 ),
             };
-            group = group.add(text::draw(offset, labelsize, p.labelcolor, false, at));
+            group = group.add(text::draw(offset, label_size, p.label_color, false, at));
             if orientation == Orientation::X {
-                extent += 1.2 * labelsize;
+                extent += 1.2 * label_size;
             }
         }
 
         if let Some(label) = &self.label {
-            let distance = extent + to_px(self.labelpad);
+            let distance = extent + to_pixels(self.label_padding);
             let at = match orientation {
                 Orientation::X => Placement::new(
-                    t.rect.x + t.rect.width / 2.0,
-                    t.rect.bottom() + distance,
-                    HAlign::Center,
-                    VAlign::Top,
+                    t.rectangle.x + t.rectangle.width / 2.0,
+                    t.rectangle.bottom() + distance,
+                    HorizontalAlignment::Center,
+                    VerticalAlignment::Top,
                 ),
                 Orientation::Y => Placement::new(
-                    t.rect.x - distance,
-                    t.rect.y + t.rect.height / 2.0,
-                    HAlign::Center,
-                    VAlign::Bottom,
+                    t.rectangle.x - distance,
+                    t.rectangle.y + t.rectangle.height / 2.0,
+                    HorizontalAlignment::Center,
+                    VerticalAlignment::Bottom,
                 )
                 .rotated(90.0),
             };
             let style = label.style;
             group = group.add(text::draw(
                 &label.text,
-                to_px(style.fontsize),
+                to_pixels(style.fontsize),
                 style.color,
                 style.bold,
                 at,
@@ -459,8 +463,8 @@ impl Axis {
 /// Length of the axis in pixels.
 fn along(orientation: Orientation, t: &Transform) -> f64 {
     match orientation {
-        Orientation::X => t.rect.width,
-        Orientation::Y => t.rect.height,
+        Orientation::X => t.rectangle.width,
+        Orientation::Y => t.rectangle.height,
     }
 }
 
@@ -469,14 +473,14 @@ fn rotated_tick_label(at: Placement, rotation: f64, orientation: Orientation) ->
     if rotation == 0.0 || orientation == Orientation::Y {
         return at.rotated(rotation);
     }
-    let halign = if rotation > 0.0 {
-        HAlign::Right
+    let horizontal_alignment = if rotation > 0.0 {
+        HorizontalAlignment::Right
     } else {
-        HAlign::Left
+        HorizontalAlignment::Left
     };
     Placement {
-        halign,
-        valign: VAlign::Center,
+        horizontal_alignment,
+        vertical_alignment: VerticalAlignment::Center,
         ..at
     }
     .rotated(rotation)

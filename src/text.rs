@@ -211,14 +211,14 @@ pub(crate) fn measure_width(text: &str, size: f64) -> f64 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HAlign {
+pub(crate) enum HorizontalAlignment {
     Left,
     Center,
     Right,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VAlign {
+pub(crate) enum VerticalAlignment {
     Top,
     Center,
     Bottom,
@@ -283,19 +283,24 @@ impl Label {
 pub(crate) struct Placement {
     pub x: f64,
     pub y: f64,
-    pub halign: HAlign,
-    pub valign: VAlign,
+    pub horizontal_alignment: HorizontalAlignment,
+    pub vertical_alignment: VerticalAlignment,
     /// Counterclockwise rotation in degrees, around `(x, y)`.
     pub rotation: f64,
 }
 
 impl Placement {
-    pub fn new(x: f64, y: f64, halign: HAlign, valign: VAlign) -> Self {
+    pub fn new(
+        x: f64,
+        y: f64,
+        horizontal_alignment: HorizontalAlignment,
+        vertical_alignment: VerticalAlignment,
+    ) -> Self {
         Self {
             x,
             y,
-            halign,
-            valign,
+            horizontal_alignment,
+            vertical_alignment,
             rotation: 0.0,
         }
     }
@@ -306,13 +311,13 @@ impl Placement {
 }
 
 /// How far below the anchor point the baseline is, for text of `size` pixels.
-pub(crate) fn baseline_offset(valign: VAlign, size: f64) -> f64 {
+pub(crate) fn baseline_offset(vertical_alignment: VerticalAlignment, size: f64) -> f64 {
     // NOTE: Not every renderer supports `dominant-baseline`, so shift the
     // baseline by approximate font metrics instead
-    match valign {
-        VAlign::Top => 0.76 * size,
-        VAlign::Center => 0.36 * size,
-        VAlign::Bottom => -0.24 * size,
+    match vertical_alignment {
+        VerticalAlignment::Top => 0.76 * size,
+        VerticalAlignment::Center => 0.36 * size,
+        VerticalAlignment::Bottom => -0.24 * size,
     }
 }
 
@@ -333,21 +338,21 @@ pub(crate) fn draw(text: &RichText, size: f64, color: Color, bold: bool, at: Pla
 pub(crate) fn position_offset(text: &RichText, size: f64, bold: bool, at: Placement) -> (f64, f64) {
     match text.typeset(size, Color::BLACK, bold) {
         Some(image) => math_offset(&image, at),
-        None => (0.0, baseline_offset(at.valign, size)),
+        None => (0.0, baseline_offset(at.vertical_alignment, size)),
     }
 }
 
 /// From the placement to the top left corner of the math.
 fn math_offset(image: &MathImage, at: Placement) -> (f64, f64) {
-    let dx = match at.halign {
-        HAlign::Left => 0.0,
-        HAlign::Center => -image.width / 2.0,
-        HAlign::Right => -image.width,
+    let dx = match at.horizontal_alignment {
+        HorizontalAlignment::Left => 0.0,
+        HorizontalAlignment::Center => -image.width / 2.0,
+        HorizontalAlignment::Right => -image.width,
     };
-    let dy = match at.valign {
-        VAlign::Top => 0.0,
-        VAlign::Center => -image.height / 2.0,
-        VAlign::Bottom => -image.height,
+    let dy = match at.vertical_alignment {
+        VerticalAlignment::Top => 0.0,
+        VerticalAlignment::Center => -image.height / 2.0,
+        VerticalAlignment::Bottom => -image.height,
     };
     (dx, dy)
 }
@@ -390,12 +395,12 @@ fn draw_spans(text: &RichText, size: f64, color: Color, bold: bool, at: Placemen
             &source
         }
     };
-    let anchor = match at.halign {
-        HAlign::Left => "start",
-        HAlign::Center => "middle",
-        HAlign::Right => "end",
+    let anchor = match at.horizontal_alignment {
+        HorizontalAlignment::Left => "start",
+        HorizontalAlignment::Center => "middle",
+        HorizontalAlignment::Right => "end",
     };
-    let dy = baseline_offset(at.valign, size);
+    let dy = baseline_offset(at.vertical_alignment, size);
 
     let mut element = SvgText::new("")
         .set("x", px(at.x))
@@ -456,7 +461,12 @@ mod tests {
             10.0,
             Color::BLACK,
             false,
-            Placement::new(0.0, 0.0, HAlign::Center, VAlign::Top),
+            Placement::new(
+                0.0,
+                0.0,
+                HorizontalAlignment::Center,
+                VerticalAlignment::Top,
+            ),
         )
         .to_string();
         assert!(svg.contains(r#"10<tspan dy="-4" font-size="7">3</tspan>"#));
@@ -464,7 +474,12 @@ mod tests {
 
     #[test]
     fn escapes_markup() {
-        let at = Placement::new(0.0, 0.0, HAlign::Center, VAlign::Top);
+        let at = Placement::new(
+            0.0,
+            0.0,
+            HorizontalAlignment::Center,
+            VerticalAlignment::Top,
+        );
         let svg = draw(&"a<b & c".into(), 10.0, Color::BLACK, false, at).to_string();
         assert!(svg.contains("a&lt;b &amp; c"));
     }
@@ -485,7 +500,12 @@ mod tests {
     fn draws_math_as_outlines_placed_by_its_box() {
         let text = RichText::new(r"$\alpha^2$");
         let image = text.typeset(20.0, Color::BLACK, false).unwrap();
-        let at = Placement::new(100.0, 50.0, HAlign::Right, VAlign::Bottom);
+        let at = Placement::new(
+            100.0,
+            50.0,
+            HorizontalAlignment::Right,
+            VerticalAlignment::Bottom,
+        );
         let svg = draw(&text, 20.0, Color::BLACK, false, at).to_string();
         assert!(svg.starts_with("<svg") && svg.contains("<path"));
         assert!(svg.contains(&format!(r#"x="{}""#, px(100.0 - image.width))));

@@ -15,18 +15,18 @@ OUTPUT = Path(__file__).parent / "output"
 
 
 def main() -> None:
-    fig, axs = sakz.subplots(2, 2, figsize=(12, 9))
+    fig, axs = sakz.subplots(2, 2, size=(12, 9))
     (waves, styles), (gaps, helix) = axs
-    fig.suptitle("sakz line plots", fontsize=16)
+    fig.set_title("sakz line plots", fontsize=16)
 
     # Format strings set the color, line style and marker at once
     x = [i * 0.1 for i in range(64)]
     waves.line(x, [math.sin(v) for v in x], label="sin")
-    waves.line(x, [math.cos(v) for v in x], fmt="--", label="cos")
-    waves.line(x[::4], [math.sin(v) * math.cos(v) for v in x[::4]], fmt="ko", label="sin·cos")
+    waves.line(x, [math.cos(v) for v in x], format="--", label="cos")
+    waves.line(x[::4], [math.sin(v) * math.cos(v) for v in x[::4]], format="ko", label="sin·cos")
     waves.set_title("Format strings and a legend")
     waves.grid()
-    waves.legend(loc="lower left")
+    waves.legend(location="lower left")
 
     for i, linestyle in enumerate(["-", "--", ":", "-."]):
         styles.line(
@@ -39,8 +39,8 @@ def main() -> None:
             label=f"'{linestyle}', width {1 + i}",
         )
     styles.set_title("Line styles, widths and markers")
-    styles.set_lim(y=(-0.25, 4.75))
-    styles.legend(loc="upper left", fontsize=9)
+    styles.set_limits(y=(-0.25, 4.75))
+    styles.legend(location="upper left", fontsize=9)
 
     # The line breaks where values are NaN, or not positive on a log scale
     x = [1 + i * 0.25 for i in range(40)]
@@ -48,7 +48,7 @@ def main() -> None:
     gaps.line(x, y, marker=".", label="eˣ, with a gap")
     gaps.set_scale(y="log")
     gaps.set_title("A gap on a log scale")
-    gaps.legend(loc="upper left")
+    gaps.legend(location="upper left")
 
     # With z values, the axes are 3D; in SVG output they turn
     t = [i * 0.05 for i in range(300)]
@@ -57,8 +57,8 @@ def main() -> None:
     helix.set_label(x="x", y="y", z="z")
 
     OUTPUT.mkdir(exist_ok=True)
-    fig.savefig(OUTPUT / "line_py.svg")
-    fig.savefig(OUTPUT / "line_py.png")
+    fig.save(OUTPUT / "line_py.svg")
+    fig.save(OUTPUT / "line_py.png")
 
 
 if __name__ == "__main__":

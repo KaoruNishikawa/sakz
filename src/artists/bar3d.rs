@@ -4,7 +4,7 @@ use svg::node::element::{Group, Path};
 
 use super::{paint, polyline_d, px, span, Artist, RenderContext, Target};
 use crate::projection::{Point3, Projection3D};
-use crate::style::{Color, ColorMapping, Colormap, Norm, TAB10};
+use crate::style::{Color, ColorMapping, Colormap, TAB10};
 use crate::transform::{DataLimits, Scale};
 
 /// Brightness of the sides of bars facing along x and y, relative to their
@@ -31,7 +31,7 @@ pub enum BarColor {
 /// let mut fig = sakz::Figure::new();
 /// fig.subplots(1, 1)[0]
 ///     .bar3d(vec![0.0, 1.0, 2.0], vec![0.0, 1.0], vec![vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 1.0]])
-///     .cmap("viridis")
+///     .colormap("viridis")
 ///     .width(0.6);
 /// ```
 ///
@@ -49,9 +49,8 @@ pub struct Bar3D {
     width: f64,
     depth: f64,
     color: BarColor,
-    norm: Norm,
-    vmin: Option<f64>,
-    vmax: Option<f64>,
+    color_scale: Scale,
+    color_range: (Option<f64>, Option<f64>),
     shade: bool,
     edgecolor: Option<Color>,
     linewidth: f64,
@@ -98,9 +97,8 @@ impl Bar3D {
             width: 0.8,
             depth: 0.8,
             color: BarColor::Single(TAB10[0]),
-            norm: Norm::Linear,
-            vmin: None,
-            vmax: None,
+            color_scale: Scale::Linear,
+            color_range: (None, None),
             shade: true,
             edgecolor: None,
             linewidth: 0.5,
@@ -143,28 +141,28 @@ impl Bar3D {
         self
     }
 
-    /// Color each bar by its height through `cmap`, a [`Colormap`] or the
+    /// Color each bar by its height through `colormap`, a [`Colormap`] or the
     /// name of a built-in one.
-    pub fn cmap(&mut self, cmap: impl Into<Colormap>) -> &mut Self {
-        self.color = BarColor::Heights(cmap.into());
+    pub fn colormap(&mut self, colormap: impl Into<Colormap>) -> &mut Self {
+        self.color = BarColor::Heights(colormap.into());
         self
     }
 
-    /// How heights map to colors when colored by height. Default linear.
-    pub fn norm(&mut self, norm: Norm) -> &mut Self {
-        self.norm = norm;
+    /// How heights are spread over the colormap. Default linear; on a log
+    /// scale, heights that are not positive have no color.
+    pub fn color_scale(&mut self, scale: Scale) -> &mut Self {
+        self.color_scale = scale;
         self
     }
 
-    /// The height at the low end of the colormap. Default: the lowest.
-    pub fn vmin(&mut self, vmin: f64) -> &mut Self {
-        self.vmin = Some(vmin);
-        self
-    }
-
-    /// The height at the high end of the colormap. Default: the highest.
-    pub fn vmax(&mut self, vmax: f64) -> &mut Self {
-        self.vmax = Some(vmax);
+    /// The heights mapped to the two ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest height.
+    pub fn color_range(
+        &mut self,
+        min: impl Into<Option<f64>>,
+        max: impl Into<Option<f64>>,
+    ) -> &mut Self {
+        self.color_range = (min.into(), max.into());
         self
     }
 
@@ -228,19 +226,15 @@ impl Bar3D {
     }
 
     fn mapping(&self) -> Option<ColorMapping> {
-        let BarColor::Heights(cmap) = &self.color else {
+        let BarColor::Heights(colormap) = &self.color else {
             return None;
         };
-        let scale = self.norm.scale();
-        let range = span(&mut self.bars().map(|(_, _, h)| h), scale).unwrap_or(match self.norm {
-            Norm::Linear => (0.0, 1.0),
-            Norm::Log => (1.0, 10.0),
-        });
-        Some(ColorMapping {
-            cmap: cmap.clone(),
-            norm: self.norm,
-            range: (self.vmin.unwrap_or(range.0), self.vmax.unwrap_or(range.1)),
-        })
+        Some(ColorMapping::new(
+            colormap.clone(),
+            self.color_scale,
+            self.bars().map(|(_, _, h)| h),
+            self.color_range,
+        ))
     }
 
     /// The color of the top of a bar `h` high, or `None` if it has none.
@@ -262,7 +256,7 @@ impl Bar3D {
                 if projection.scales[axis].is_valid(v) {
                     v
                 } else {
-                    let (lo, hi) = projection.lims[axis];
+                    let (lo, hi) = projection.limits[axis];
                     lo.min(hi)
                 }
             };
@@ -309,7 +303,7 @@ impl Bar3D {
         if let Some(edge) = self.edgecolor.filter(|_| self.linewidth > 0.0) {
             let edge = self.alpha.map_or(edge, |a| edge.with_alpha(a));
             path = paint(path, "stroke", edge)
-                .set("stroke-width", px(ctx.points_to_px(self.linewidth)))
+                .set("stroke-width", px(ctx.points_to_pixels(self.linewidth)))
                 .set("stroke-linejoin", "round");
         }
         path
@@ -317,7 +311,7 @@ impl Bar3D {
 
     /// The bars as seen in the first frame.
     fn render_still(&self, ctx: &RenderContext, projection: &Projection3D) -> Group {
-        let facing = Facing::at(projection.azimuth_at(0.0), projection.view.elev);
+        let facing = Facing::at(projection.azimuth_at(0.0), projection.view.elevation);
         let mut group = Group::new();
         for (corners, color) in self.faces(&self.blocks(projection), facing) {
             let d = polyline_d([corners.iter().map(|u| projection.project_unit(*u))]);
@@ -332,10 +326,10 @@ impl Bar3D {
     /// shown only while the view is in it.
     fn render_turning(&self, ctx: &RenderContext, projection: &Projection3D) -> Option<Group> {
         let frames = projection.frame_count()?;
-        let elev = projection.view.elev;
+        let elevation = projection.view.elevation;
         // NOTE: What is seen between a frame and the next, from the middle
         let facings: Vec<Facing> = (0..frames)
-            .map(|k| Facing::at(projection.azimuth_at(k as f64 + 0.5), elev))
+            .map(|k| Facing::at(projection.azimuth_at(k as f64 + 0.5), elevation))
             .collect();
         let mut distinct: Vec<Facing> = Vec::new();
         for facing in &facings {
@@ -399,9 +393,9 @@ struct Facing {
 }
 
 impl Facing {
-    fn at(azim: f64, elev: f64) -> Self {
-        let (sin_a, cos_a) = azim.to_radians().sin_cos();
-        let (sin_e, cos_e) = elev.to_radians().sin_cos();
+    fn at(azimuth: f64, elevation: f64) -> Self {
+        let (sin_a, cos_a) = azimuth.to_radians().sin_cos();
+        let (sin_e, cos_e) = elevation.to_radians().sin_cos();
         Self {
             x: cos_a * cos_e > 0.0,
             y: sin_a * cos_e > 0.0,
@@ -546,12 +540,12 @@ impl Artist for Bar3D {
 mod tests {
     use super::*;
     use crate::projection::{Rotation, View};
-    use crate::transform::{Rect, Transform};
+    use crate::transform::{Rectangle, Transform};
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
         Projection3D {
-            rect: Rect::new(0.0, 0.0, 200.0, 200.0),
-            lims: [(-0.5, 1.5), (-0.5, 1.5), (0.0, 4.0)],
+            rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
+            limits: [(-0.5, 1.5), (-0.5, 1.5), (0.0, 4.0)],
             scales: [Scale::Linear; 3],
             view: View {
                 rotation,
@@ -562,11 +556,11 @@ mod tests {
 
     fn render(bars: &Bar3D, projection: &Projection3D, target: Target) -> String {
         let transform = Transform {
-            rect: projection.rect,
-            xlim: (0.0, 1.0),
-            ylim: (0.0, 1.0),
-            xscale: Scale::Linear,
-            yscale: Scale::Linear,
+            rectangle: projection.rectangle,
+            x_limits: (0.0, 1.0),
+            y_limits: (0.0, 1.0),
+            x_scale: Scale::Linear,
+            y_scale: Scale::Linear,
         };
         let ctx = RenderContext {
             transform: &transform,
@@ -653,7 +647,7 @@ mod tests {
     #[test]
     fn colors_by_height() {
         let mut bars = grid();
-        bars.cmap("viridis").shade(false);
+        bars.colormap("viridis").shade(false);
         let mapping = bars.color_mapping().unwrap();
         assert_eq!(mapping.range, (1.0, 3.0));
         let svg = render(&bars, &projection(None), Target::Vector);
