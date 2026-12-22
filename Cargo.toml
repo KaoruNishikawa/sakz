@@ -14,11 +14,11 @@ crate-type = ["cdylib", "rlib"]
 image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "webp"] }
 latex-rust = "3"
 pyo3 = { version = "0.30.1", features = ["abi3-py311", "extension-module"], optional = true }
-resvg = "0.44.0"
+resvg = "0.45"
 svg = "0.18.0"
-svg2pdf = "0.12.0"
+svg2pdf = "0.13"
 tiny-skia = "0.11.4"
-usvg = "0.44.0"
+usvg = "0.45"
 
 [dev-dependencies]
 rand = "0.8.5"
