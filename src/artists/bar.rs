@@ -353,6 +353,7 @@ mod tests {
             dpi: 72.0,
             projection: None,
             target: Target::Vector,
+            id: "test",
         };
         bar.render(&ctx).to_string()
     }

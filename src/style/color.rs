@@ -153,8 +153,14 @@ impl Color {
     /// The color as `#rrggbb`, ignoring alpha. Use with an SVG opacity
     /// attribute to keep alpha.
     pub fn to_hex_rgb(&self) -> String {
+        let [r, g, b] = self.rgb8();
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+
+    /// The red, green and blue channels, from 0 to 255.
+    pub(crate) fn rgb8(&self) -> [u8; 3] {
         let c = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        format!("#{:02x}{:02x}{:02x}", c(self.r), c(self.g), c(self.b))
+        [c(self.r), c(self.g), c(self.b)]
     }
 }
 

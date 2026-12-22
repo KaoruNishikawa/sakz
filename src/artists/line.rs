@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use svg::node::element::{Group, Path};
 
+use super::points::{Placed, Points};
 use super::{polyline_d, px, Artist, RenderContext, Scatter, Target};
 use crate::projection::Point3;
 use crate::style::{Color, Dash, LineFormat, Marker, TAB10};
@@ -33,9 +36,8 @@ const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
 /// that are not positive on a log scale.
 #[derive(Clone, Debug)]
 pub struct Line {
-    x: Vec<f64>,
-    y: Vec<f64>,
-    z: Option<Vec<f64>>,
+    /// Shared with the scatter plot that draws the markers.
+    points: Arc<Points>,
     color: Color,
     linewidth: f64,
     linestyle: Option<Dash>,
@@ -54,18 +56,21 @@ impl Line {
     ///
     /// Panics if `x` and `y` have different lengths.
     pub fn new(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> Self {
-        let (x, y) = (x.into(), y.into());
-        assert_eq!(
-            x.len(),
-            y.len(),
-            "x and y must have the same length, got {} and {}",
-            x.len(),
-            y.len()
-        );
+        Self::from_points(Points::new(x.into(), y.into()))
+    }
+
+    /// A 3D line. Axes holding it are drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn new_3d(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>, z: impl Into<Vec<f64>>) -> Self {
+        Self::from_points(Points::new_3d(x.into(), y.into(), z.into()))
+    }
+
+    fn from_points(points: Points) -> Self {
         Self {
-            x,
-            y,
-            z: None,
+            points: Arc::new(points),
             color: TAB10[0],
             linewidth: 1.5,
             linestyle: Some(Dash::Solid),
@@ -80,31 +85,12 @@ impl Line {
         }
     }
 
-    /// A 3D line. Axes holding it are drawn in 3D.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `x`, `y` and `z` have different lengths.
-    pub fn new_3d(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>, z: impl Into<Vec<f64>>) -> Self {
-        let mut line = Self::new(x, y);
-        let z = z.into();
-        assert_eq!(
-            line.len(),
-            z.len(),
-            "x and z must have the same length, got {} and {}",
-            line.len(),
-            z.len()
-        );
-        line.z = Some(z);
-        line
-    }
-
     pub fn len(&self) -> usize {
-        self.x.len()
+        self.points.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.x.is_empty()
+        self.points.is_empty()
     }
 
     /// Color of the line, and of the markers unless set.
@@ -194,38 +180,20 @@ impl Line {
         self
     }
 
-    fn points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        self.x.iter().copied().zip(self.y.iter().copied())
-    }
-
-    /// The points in 3D, with 2D data at `z = 0`.
-    fn points_3d(&self) -> impl Iterator<Item = Point3> + '_ {
-        self.points().enumerate().map(|(i, (x, y))| {
-            let z = self.z.as_ref().map_or(0.0, |z| z[i]);
-            (x, y, z)
-        })
-    }
-
-    /// Runs of consecutive points that can be shown, in pixels, and in data
-    /// coordinates in 3D. The line breaks between runs.
-    fn segments(&self, ctx: &RenderContext) -> Vec<Vec<(Point3, (f64, f64))>> {
-        let mut segments = vec![Vec::new()];
-        for p in self.points_3d() {
-            let position = match ctx.projection {
-                Some(projection) => projection.project(p),
-                None => ctx.transform.apply(p.0, p.1),
-            };
-            match position {
-                Some(position) => segments
-                    .last_mut()
-                    .expect("never empty")
-                    .push((p, position)),
-                None if segments.last().is_some_and(|s| !s.is_empty()) => segments.push(Vec::new()),
-                None => {}
+    /// Runs of consecutive points that can be shown. The line breaks
+    /// between runs, and runs of a single point are not drawn.
+    fn runs(&self, ctx: &RenderContext) -> Vec<Vec<Placed>> {
+        let mut runs: Vec<Vec<Placed>> = Vec::new();
+        for placed in self.points.place(ctx) {
+            match runs.last_mut() {
+                Some(run) if run.last().is_some_and(|p| p.index + 1 == placed.index) => {
+                    run.push(placed);
+                }
+                _ => runs.push(vec![placed]),
             }
         }
-        segments.retain(|s| s.len() > 1);
-        segments
+        runs.retain(|run| run.len() > 1);
+        runs
     }
 
     fn with_alpha(&self, color: Color) -> Color {
@@ -267,10 +235,7 @@ impl Line {
     /// The markers, drawn as a scatter plot of the same points.
     fn markers(&self) -> Option<Scatter> {
         let marker = self.marker?;
-        let mut scatter = match &self.z {
-            Some(z) => Scatter::new_3d(self.x.clone(), self.y.clone(), z.clone()),
-            None => Scatter::new(self.x.clone(), self.y.clone()),
-        };
+        let mut scatter = Scatter::from_points(Arc::clone(&self.points));
         let edge = self.markeredgecolor.unwrap_or(self.color);
         // NOTE: Line markers have no inside, and a scatter plot draws them in
         // its face color
@@ -294,37 +259,47 @@ impl Line {
 
 impl Artist for Line {
     fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits> {
-        match self.z {
-            Some(_) => DataLimits::from_points_3d(self.points_3d(), scales),
-            None => DataLimits::from_points(self.points(), scales),
-        }
+        self.points.data_limits(scales)
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
         let mut group = Group::new();
-        let segments = self.segments(ctx);
-        // NOTE: Every frame of a turning 3D line needs the same points, so
-        // only still lines are simplified
-        let animated = ctx.target == Target::Vector
-            && ctx.projection.is_some_and(|p| p.view.rotation.is_some());
-        let pixels = segments
-            .iter()
-            .map(|s| s.iter().map(|(_, p)| *p).collect::<Vec<_>>());
-        let d = if animated {
-            polyline_d(pixels)
-        } else {
-            polyline_d(pixels.map(|run| simplify(&run)))
+        let runs = self.runs(ctx);
+        let turning = match (ctx.target, ctx.projection) {
+            (Target::Vector, Some(projection)) => projection.turn().map(|t| (projection, t)),
+            _ => None,
         };
-        if let Some(mut path) = self.line_path(ctx, d) {
-            if animated {
-                let data: Vec<Vec<Point3>> = segments
+        let path = match turning {
+            // NOTE: Every frame needs the same points, so the line is
+            // simplified in the unit box, where it moves by at most the zoom
+            // times as much on screen
+            Some((projection, turn)) => {
+                let camera = projection.camera();
+                let tolerance = SIMPLIFY_THRESHOLD / camera.zoom();
+                let units: Vec<Vec<Point3>> = runs
                     .iter()
-                    .map(|s| s.iter().map(|(p, _)| *p).collect())
+                    .map(|run| {
+                        let run: Vec<Point3> = run.iter().filter_map(|p| p.unit).collect();
+                        simplify_3d(&run, tolerance)
+                    })
                     .collect();
-                if let Some(animation) = ctx.projection.and_then(|p| p.animate_polyline(&data)) {
-                    path = path.add(animation);
-                }
+                let d = polyline_d(
+                    units
+                        .iter()
+                        .map(|run| run.iter().map(|u| camera.project(*u))),
+                );
+                self.line_path(ctx, d)
+                    .map(|path| path.add(turn.polyline(&units, None)))
             }
+            None => {
+                let d = polyline_d(runs.iter().map(|run| {
+                    let pixels: Vec<(f64, f64)> = run.iter().map(|p| p.pixel).collect();
+                    simplify(&pixels)
+                }));
+                self.line_path(ctx, d)
+            }
+        };
+        if let Some(path) = path {
             group = group.add(path);
         }
         if let Some(markers) = self.markers() {
@@ -350,11 +325,7 @@ impl Artist for Line {
     }
 
     fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
-        self.segments(ctx)
-            .into_iter()
-            .flatten()
-            .map(|(_, p)| p)
-            .collect()
+        self.runs(ctx).iter().flatten().map(|p| p.pixel).collect()
     }
 
     fn zorder(&self) -> f64 {
@@ -457,6 +428,50 @@ fn simplify(run: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
+/// Drop the points of a run in the unit box that are within `tolerance`
+/// of the line through the points kept, by the Ramer-Douglas-Peucker
+/// algorithm, which keeps spikes.
+fn simplify_3d(run: &[Point3], tolerance: f64) -> Vec<Point3> {
+    if run.len() < SIMPLIFY_MIN_POINTS {
+        return run.to_vec();
+    }
+    let mut keep = vec![false; run.len()];
+    keep[0] = true;
+    keep[run.len() - 1] = true;
+    let mut pending = vec![(0, run.len() - 1)];
+    while let Some((first, last)) = pending.pop() {
+        let (farthest, distance) = (first + 1..last)
+            .map(|i| (i, distance_to_segment(run[i], run[first], run[last])))
+            .fold(
+                (first, 0.0),
+                |far, near| if near.1 > far.1 { near } else { far },
+            );
+        if distance > tolerance {
+            keep[farthest] = true;
+            pending.push((first, farthest));
+            pending.push((farthest, last));
+        }
+    }
+    run.iter()
+        .zip(keep)
+        .filter_map(|(p, keep)| keep.then_some(*p))
+        .collect()
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn distance_to_segment(p: Point3, a: Point3, b: Point3) -> f64 {
+    let ab = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+    let ap = (p.0 - a.0, p.1 - a.1, p.2 - a.2);
+    let length2 = ab.0 * ab.0 + ab.1 * ab.1 + ab.2 * ab.2;
+    let t = if length2 > 0.0 {
+        ((ap.0 * ab.0 + ap.1 * ab.1 + ap.2 * ab.2) / length2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let d = (ap.0 - t * ab.0, ap.1 - t * ab.1, ap.2 - t * ab.2);
+    (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).sqrt()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +496,7 @@ mod tests {
             dpi: 72.0,
             projection: None,
             target: Target::Vector,
+            id: "test",
         };
         line.render(&ctx).to_string()
     }
@@ -512,7 +528,9 @@ mod tests {
             .markerfacecolor("red");
         let svg = render(&line);
         assert!(svg.contains("stroke-dasharray"));
-        assert_eq!(svg.matches("<path").count(), 3);
+        // NOTE: The line, and the outline the two markers share
+        assert_eq!(svg.matches("<path").count(), 2);
+        assert_eq!(svg.matches("<use").count(), 2);
         assert!(svg.contains(r##"fill="#ff0000""##));
     }
 
@@ -521,7 +539,7 @@ mod tests {
         let mut line = Line::new(vec![1.0, 2.0], vec![1.0, 2.0]);
         line.format("o".parse().unwrap());
         let svg = render(&line);
-        assert_eq!(svg.matches("<path").count(), 2);
+        assert_eq!(svg.matches("<use").count(), 2);
         assert!(!svg.contains("stroke-linecap"));
     }
 
@@ -581,6 +599,39 @@ mod tests {
     }
 
     #[test]
+    fn simplifies_3d_lines_within_the_tolerance() {
+        let straight: Vec<Point3> = (0..1000)
+            .map(|i| {
+                let t = i as f64 / 1000.0;
+                (t, 2.0 * t, -t)
+            })
+            .collect();
+        assert_eq!(
+            simplify_3d(&straight, 1e-3),
+            vec![straight[0], straight[999]]
+        );
+
+        let helix: Vec<Point3> = (0..5000)
+            .map(|i| {
+                let t = i as f64 / 100.0;
+                (0.4 * t.cos(), 0.4 * t.sin(), t / 100.0)
+            })
+            .collect();
+        let tolerance = 1e-3;
+        let simple = simplify_3d(&helix, tolerance);
+        assert!(simple.len() < helix.len() / 4, "{} points", simple.len());
+        assert_eq!(simple.first(), helix.first());
+        assert_eq!(simple.last(), helix.last());
+        for p in &helix {
+            let nearest = simple
+                .windows(2)
+                .map(|w| distance_to_segment(*p, w[0], w[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest <= tolerance, "{p:?} is {nearest} away");
+        }
+    }
+
+    #[test]
     fn keeps_short_runs() {
         let run: Vec<(f64, f64)> = (0..10).map(|i| (i as f64, 0.0)).collect();
         assert_eq!(simplify(&run), run);
@@ -607,6 +658,7 @@ mod tests {
             dpi: 72.0,
             projection: Some(&projection),
             target: Target::Vector,
+            id: "test",
         };
         let line = Line::new_3d(
             vec![0.0, 1.0, 1.0],

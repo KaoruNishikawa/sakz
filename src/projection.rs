@@ -4,7 +4,9 @@ use std::fmt::Write;
 
 use svg::node::element::{Animate, AnimateTransform};
 
-use crate::artists::{polyline_d, px};
+#[cfg(doc)]
+use crate::artists::polyline_d;
+use crate::artists::{px, write_polyline_d};
 use crate::transform::{Interval, Rectangle, Scale};
 
 /// A point in data coordinates.
@@ -96,75 +98,130 @@ impl Projection3D {
         fit * ROOM_FOR_LABELS
     }
 
-    fn project_at(&self, (x, y, z): Point3, azimuth: f64) -> (f64, f64) {
+    /// The camera looking from `azimuth`, at the view's elevation.
+    fn camera_at(&self, azimuth: f64) -> Camera {
         let (sin_a, cos_a) = azimuth.to_radians().sin_cos();
         let (sin_e, cos_e) = self.view.elevation.to_radians().sin_cos();
-        let horizontal = -x * sin_a + y * cos_a;
-        let toward_viewer = x * cos_a + y * sin_a;
-        let vertical = z * cos_e - toward_viewer * sin_e;
-        let zoom = self.zoom();
-        (
-            self.rectangle.x + self.rectangle.width / 2.0 + horizontal * zoom,
-            self.rectangle.y + self.rectangle.height / 2.0 - vertical * zoom,
-        )
+        Camera {
+            sin_a,
+            cos_a,
+            sin_e,
+            cos_e,
+            zoom: self.zoom(),
+            center: (
+                self.rectangle.x + self.rectangle.width / 2.0,
+                self.rectangle.y + self.rectangle.height / 2.0,
+            ),
+        }
+    }
+
+    /// The camera of the first frame.
+    pub(crate) fn camera(&self) -> Camera {
+        self.camera_at(self.view.azimuth)
+    }
+
+    /// The cameras of one turn, or `None` without rotation.
+    pub(crate) fn turn(&self) -> Option<Turn> {
+        let rotation = self.view.rotation?;
+        let frames = rotation.frames.max(1);
+        let step = 360.0 * rotation.period.signum() / frames as f64;
+        Some(Turn {
+            cameras: (0..=frames)
+                .map(|k| self.camera_at(self.view.azimuth + step * k as f64))
+                .collect(),
+            step,
+            azimuth: self.view.azimuth,
+            period: rotation.period.abs(),
+        })
     }
 
     /// Pixel position of a data point in the first frame.
     pub fn project(&self, p: Point3) -> Option<(f64, f64)> {
-        Some(self.project_unit(self.unit_point(p)?))
-    }
-
-    /// Pixel position of a point of the unit box in the first frame.
-    pub(crate) fn project_unit(&self, u: Point3) -> (f64, f64) {
-        self.project_at(u, self.view.azimuth)
+        Some(self.camera().project(self.unit_point(p)?))
     }
 
     /// How close a data point is to the viewer in the first frame; higher is closer.
     pub fn depth(&self, p: Point3) -> f64 {
-        let Some((x, y, z)) = self.unit_point(p) else {
-            return f64::NEG_INFINITY;
-        };
-        let (sin_a, cos_a) = self.view.azimuth.to_radians().sin_cos();
-        let (sin_e, cos_e) = self.view.elevation.to_radians().sin_cos();
-        (x * cos_a + y * sin_a) * cos_e + z * sin_e
+        self.unit_point(p)
+            .map_or(f64::NEG_INFINITY, |u| self.camera().depth(u))
     }
 
-    /// The number of frames of a turn, or `None` without rotation.
-    pub(crate) fn frame_count(&self) -> Option<usize> {
-        self.view.rotation.map(|r| r.frames.max(1))
+    /// Animation moving an element that is drawn at the first frame's position
+    /// of the data point `p`, with a `translate` transform, along with the rotation.
+    pub fn animate_translate(&self, p: Point3) -> Option<AnimateTransform> {
+        Some(self.turn()?.translate(self.unit_point(p)?))
     }
 
-    /// The azimuth at frame `k` of the rotation, which may be between
-    /// frames; the view's azimuth without rotation.
-    pub(crate) fn azimuth_at(&self, k: f64) -> f64 {
-        match self.view.rotation {
-            Some(rotation) => {
-                let step = 360.0 * rotation.period.signum() / rotation.frames.max(1) as f64;
-                self.view.azimuth + step * k
-            }
-            None => self.view.azimuth,
-        }
+    /// Animation of the `d` attribute of a path drawn through runs of data
+    /// points at the first frame's positions, along with the rotation. The
+    /// path draws each run as a polyline: a move to its first point, and
+    /// lines to the others.
+    pub fn animate_polyline(&self, runs: &[Vec<Point3>]) -> Option<Animate> {
+        let units: Vec<Vec<Point3>> = runs
+            .iter()
+            .map(|run| run.iter().map(|p| self.unit_point(*p)).collect())
+            .collect::<Option<_>>()?;
+        Some(self.turn()?.polyline(&units, None))
     }
+}
 
-    /// Pixel position of a point of the unit box at frame `k`.
-    pub(crate) fn project_unit_at_frame(&self, u: Point3, k: usize) -> (f64, f64) {
-        self.project_at(u, self.azimuth_at(k as f64))
-    }
+/// The view from one azimuth, with its trigonometry worked out once: it
+/// maps points of the unit box to pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Camera {
+    sin_a: f64,
+    cos_a: f64,
+    sin_e: f64,
+    cos_e: f64,
+    zoom: f64,
+    center: (f64, f64),
+}
 
-    /// Pixel positions of a point of the unit box over one turn, from the
-    /// first frame back to it, or `None` without rotation.
-    fn frames(&self, u: Point3) -> Option<Vec<(f64, f64)>> {
-        let frames = self.frame_count()?;
-        Some(
-            (0..=frames)
-                .map(|k| self.project_unit_at_frame(u, k))
-                .collect(),
+impl Camera {
+    /// Pixel position of a point of the unit box.
+    pub(crate) fn project(&self, (x, y, z): Point3) -> (f64, f64) {
+        let horizontal = -x * self.sin_a + y * self.cos_a;
+        let toward_viewer = x * self.cos_a + y * self.sin_a;
+        let vertical = z * self.cos_e - toward_viewer * self.sin_e;
+        (
+            self.center.0 + horizontal * self.zoom,
+            self.center.1 - vertical * self.zoom,
         )
     }
 
-    fn duration(&self) -> String {
-        let period = self.view.rotation.map_or(0.0, |r| r.period.abs());
-        format!("{period}s")
+    /// How close a point of the unit box is to the viewer; higher is closer.
+    pub(crate) fn depth(&self, (x, y, z): Point3) -> f64 {
+        (x * self.cos_a + y * self.sin_a) * self.cos_e + z * self.sin_e
+    }
+
+    /// Pixels on screen per box unit at most: no segment of the box gets
+    /// longer than this many times its length.
+    pub(crate) fn zoom(&self) -> f64 {
+        self.zoom
+    }
+}
+
+/// The cameras of one turn of a rotating view, a frame each, from the first
+/// frame back to it, and the animations moving elements along with it.
+pub(crate) struct Turn {
+    cameras: Vec<Camera>,
+    /// Degrees turned from a frame to the next.
+    step: f64,
+    /// Azimuth of the first frame.
+    azimuth: f64,
+    /// Seconds per turn.
+    period: f64,
+}
+
+impl Turn {
+    /// The number of frames, not counting the return to the first one.
+    pub(crate) fn frames(&self) -> usize {
+        self.cameras.len() - 1
+    }
+
+    /// The azimuth at frame `k`, which may be between frames.
+    pub(crate) fn azimuth_at(&self, k: f64) -> f64 {
+        self.azimuth + self.step * k
     }
 
     /// An animation of `attribute` through `values`, one turn long, repeated.
@@ -172,125 +229,127 @@ impl Projection3D {
         Animate::new()
             .set("attributeName", attribute)
             .set("values", values)
-            .set("dur", self.duration())
+            .set("dur", format!("{}s", self.period))
             .set("repeatCount", "indefinite")
     }
 
-    /// Animation moving an element that is drawn at the first frame's position
-    /// of the data point `p`, with a `translate` transform, along with the rotation.
-    pub fn animate_translate(&self, p: Point3) -> Option<AnimateTransform> {
-        let frames = self.frames(self.unit_point(p)?)?;
-        let values = join(frames.iter().map(|(x, y)| format!("{} {}", px(*x), px(*y))));
-        Some(
-            AnimateTransform::new()
-                .set("attributeName", "transform")
-                .set("type", "translate")
-                .set("values", values)
-                .set("dur", self.duration())
-                .set("repeatCount", "indefinite"),
-        )
+    /// Write the `values` of [`Turn::translate`] for the point `u` of the unit box.
+    pub(crate) fn write_translate_values(&self, out: &mut String, u: Point3) {
+        for (k, camera) in self.cameras.iter().enumerate() {
+            let (x, y) = camera.project(u);
+            let separator = if k == 0 { "" } else { ";" };
+            write!(out, "{separator}{} {}", px(x), px(y)).expect("writing to a String");
+        }
     }
 
-    /// Animation of the `d` attribute of a path drawn through runs of data
-    /// points at the first frame's positions, with [`polyline_d`], along with
-    /// the rotation.
-    pub fn animate_polyline(&self, runs: &[Vec<Point3>]) -> Option<Animate> {
-        let units: Vec<Vec<Point3>> = runs
-            .iter()
-            .map(|run| run.iter().map(|p| self.unit_point(*p)).collect())
-            .collect::<Option<_>>()?;
-        let keyframes: Vec<usize> = (0..=self.frame_count()?).collect();
-        self.animate_unit_polyline(&units, &keyframes)
+    /// The SMIL element of [`Turn::translate`], written as markup.
+    pub(crate) fn write_translate(&self, out: &mut String, u: Point3) {
+        out.push_str(r#"<animateTransform attributeName="transform" type="translate" values=""#);
+        self.write_translate_values(out, u);
+        write!(
+            out,
+            r#"" dur="{}s" repeatCount="indefinite"/>"#,
+            self.period
+        )
+        .expect("writing to a String");
+    }
+
+    /// Animation moving an element that is drawn at the first frame's
+    /// position of the point `u` of the unit box, with a `translate`
+    /// transform, along with the rotation.
+    pub(crate) fn translate(&self, u: Point3) -> AnimateTransform {
+        let mut values = String::new();
+        self.write_translate_values(&mut values, u);
+        AnimateTransform::new()
+            .set("attributeName", "transform")
+            .set("type", "translate")
+            .set("values", values)
+            .set("dur", format!("{}s", self.period))
+            .set("repeatCount", "indefinite")
     }
 
     /// Animation of the `d` attribute of a path drawn through runs of points
-    /// of the unit box, with [`polyline_d`], along with the rotation. The
-    /// positions are computed at `keyframes` only: frame numbers in
-    /// increasing order, from 0 to [`Projection3D::frame_count`]. The path
-    /// moves straight between them, so frames may be left out where it is
-    /// hidden.
-    pub(crate) fn animate_unit_polyline(
-        &self,
-        runs: &[Vec<Point3>],
-        keyframes: &[usize],
-    ) -> Option<Animate> {
-        let frames = self.frame_count()?;
-        let values = join(keyframes.iter().map(|&k| {
-            polyline_d(
+    /// of the unit box, with [`polyline_d`](crate::artists::polyline_d),
+    /// along with the rotation. With
+    /// `keyframes`, frame numbers in increasing order from 0 to
+    /// [`Turn::frames`], the positions are computed at those frames only,
+    /// and the path moves straight between them, so frames may be left out
+    /// where it is hidden.
+    pub(crate) fn polyline(&self, runs: &[Vec<Point3>], keyframes: Option<&[usize]>) -> Animate {
+        let all: Vec<usize>;
+        let keyframes = match keyframes {
+            Some(keyframes) => keyframes,
+            None => {
+                all = (0..self.cameras.len()).collect();
+                &all
+            }
+        };
+        let mut values = String::new();
+        for (i, &k) in keyframes.iter().enumerate() {
+            if i > 0 {
+                values.push(';');
+            }
+            let camera = &self.cameras[k];
+            write_polyline_d(
+                &mut values,
                 runs.iter()
-                    .map(|run| run.iter().map(move |u| self.project_unit_at_frame(*u, k))),
-            )
-        }));
-        let animation = self.animate("d", values);
-        if keyframes.len() == frames + 1 {
-            return Some(animation);
+                    .map(|run| run.iter().map(|u| camera.project(*u))),
+            );
         }
-        let times = join(
-            keyframes
-                .iter()
-                .map(|&k| (k as f64 / frames as f64).to_string()),
-        );
-        Some(animation.set("keyTimes", times))
+        let animation = self.animate("d", values);
+        if keyframes.len() == self.cameras.len() {
+            return animation;
+        }
+        animation.set("keyTimes", self.key_times(keyframes))
     }
 
     /// Animation of the `visibility` attribute, given whether the element is
     /// seen between each frame and the next, along with the rotation.
-    pub(crate) fn animate_visibility(&self, visible: &[bool]) -> Option<Animate> {
-        let frames = self.frame_count()?;
+    pub(crate) fn visibility(&self, visible: &[bool]) -> Animate {
         // NOTE: Discrete values hold from their key time to the next, so
         // only the frames where the visibility changes are needed
-        let changes: Vec<(usize, bool)> = visible
-            .iter()
-            .enumerate()
-            .filter(|(k, v)| *k == 0 || visible[k - 1] != **v)
-            .map(|(k, v)| (k, *v))
+        let changes: Vec<usize> = (0..visible.len())
+            .filter(|&k| k == 0 || visible[k - 1] != visible[k])
             .collect();
-        let names = |v: bool| if v { "visible" } else { "hidden" };
-        let values = join(changes.iter().map(|(_, v)| names(*v).to_owned()));
-        let times = join(
-            changes
-                .iter()
-                .map(|(k, _)| (*k as f64 / frames as f64).to_string()),
-        );
-        Some(
-            self.animate("visibility", values)
-                .set("calcMode", "discrete")
-                .set("keyTimes", times),
-        )
+        let values = changes
+            .iter()
+            .map(|&k| if visible[k] { "visible" } else { "hidden" })
+            .collect::<Vec<_>>()
+            .join(";");
+        self.animate("visibility", values)
+            .set("calcMode", "discrete")
+            .set("keyTimes", self.key_times(&changes))
     }
 
     /// Animations of the x and y attributes named `x_name` and `y_name`, for
     /// an element drawn at the point `u` of the unit box, shifted by `offset`
     /// pixels.
-    pub(crate) fn animate_position(
+    pub(crate) fn position(
         &self,
         u: Point3,
         (x_name, y_name): (&str, &str),
         offset: (f64, f64),
-    ) -> Option<[Animate; 2]> {
-        let frames = self.frames(u)?;
-        Some([
-            self.animate(
-                x_name,
-                join(frames.iter().map(|(x, _)| px(x + offset.0).to_string())),
-            ),
-            self.animate(
-                y_name,
-                join(frames.iter().map(|(_, y)| px(y + offset.1).to_string())),
-            ),
-        ])
-    }
-}
-
-fn join(values: impl Iterator<Item = String>) -> String {
-    let mut out = String::new();
-    for (i, v) in values.enumerate() {
-        if i > 0 {
-            out.push(';');
+    ) -> [Animate; 2] {
+        let (mut xs, mut ys) = (String::new(), String::new());
+        for (k, camera) in self.cameras.iter().enumerate() {
+            let (x, y) = camera.project(u);
+            let separator = if k == 0 { "" } else { ";" };
+            write!(xs, "{separator}{}", px(x + offset.0)).expect("writing to a String");
+            write!(ys, "{separator}{}", px(y + offset.1)).expect("writing to a String");
         }
-        write!(out, "{v}").expect("writing to a String");
+        [self.animate(x_name, xs), self.animate(y_name, ys)]
     }
-    out
+
+    /// The `keyTimes` of `keyframes`, as fractions of the turn.
+    fn key_times(&self, keyframes: &[usize]) -> String {
+        let frames = self.frames() as f64;
+        let mut times = String::new();
+        for (i, &k) in keyframes.iter().enumerate() {
+            let separator = if i == 0 { "" } else { ";" };
+            write!(times, "{separator}{}", k as f64 / frames).expect("writing to a String");
+        }
+        times
+    }
 }
 
 #[cfg(test)]
@@ -316,7 +375,7 @@ mod tests {
         assert_eq!(p.project((0.5, 0.5, 0.5)), Some((50.0, 50.0)));
         assert_eq!(
             p.project((0.5, 0.5, -1.0)),
-            Some((50.0, 50.0 + 1.5 * p.zoom()))
+            Some((50.0, 50.0 + 1.5 * p.camera().zoom()))
         );
     }
 

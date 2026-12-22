@@ -1,9 +1,11 @@
-use std::borrow::Cow;
+use std::fmt::Write;
+use std::sync::Arc;
 
 use svg::node::element::{Group, Path};
+use svg::node::Blob;
 
-use super::{paint, px, Artist, RenderContext, Target};
-use crate::projection::Point3;
+use super::points::{Placed, Points};
+use super::{paint, px, write_paint, Artist, RenderContext, Target};
 use crate::raster::{self, Layer, Stamp};
 use crate::style::{Color, ColorMapping, Colormap, Marker, TAB10};
 use crate::transform::{DataLimits, Rectangle, Scale};
@@ -76,9 +78,8 @@ impl From<Color> for EdgeColor {
 /// value, or one for each point.
 #[derive(Clone, Debug)]
 pub struct Scatter {
-    x: Vec<f64>,
-    y: Vec<f64>,
-    z: Option<Vec<f64>>,
+    /// Shared with the line a scatter plot draws the markers of.
+    points: Arc<Points>,
     sizes: Vec<f64>,
     marker: Marker,
     face: FaceColor,
@@ -97,18 +98,22 @@ impl Scatter {
     ///
     /// Panics if `x` and `y` have different lengths.
     pub fn new(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> Self {
-        let (x, y) = (x.into(), y.into());
-        assert_eq!(
-            x.len(),
-            y.len(),
-            "x and y must have the same length, got {} and {}",
-            x.len(),
-            y.len()
-        );
+        Self::from_points(Arc::new(Points::new(x.into(), y.into())))
+    }
+
+    /// A 3D scatter plot. Axes holding it are drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn new_3d(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>, z: impl Into<Vec<f64>>) -> Self {
+        Self::from_points(Arc::new(Points::new_3d(x.into(), y.into(), z.into())))
+    }
+
+    /// A scatter plot of `points`, in the default style.
+    pub(crate) fn from_points(points: Arc<Points>) -> Self {
         Self {
-            x,
-            y,
-            z: None,
+            points,
             sizes: vec![36.0],
             marker: Marker::Circle,
             face: FaceColor::Single(TAB10[0]),
@@ -123,31 +128,12 @@ impl Scatter {
         }
     }
 
-    /// A 3D scatter plot. Axes holding it are drawn in 3D.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `x`, `y` and `z` have different lengths.
-    pub fn new_3d(x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>, z: impl Into<Vec<f64>>) -> Self {
-        let mut scatter = Self::new(x, y);
-        let z = z.into();
-        assert_eq!(
-            scatter.len(),
-            z.len(),
-            "x and z must have the same length, got {} and {}",
-            scatter.len(),
-            z.len()
-        );
-        scatter.z = Some(z);
-        scatter
-    }
-
     pub fn len(&self) -> usize {
-        self.x.len()
+        self.points.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.x.is_empty()
+        self.points.is_empty()
     }
 
     /// Marker area in points squared, like matplotlib's `s`. Default `36`.
@@ -260,41 +246,16 @@ impl Scatter {
         values
     }
 
-    fn points(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        self.x.iter().copied().zip(self.y.iter().copied())
-    }
-
-    /// The points in 3D, with 2D data at `z = 0`.
-    fn points_3d(&self) -> impl Iterator<Item = Point3> + '_ {
-        self.points().enumerate().map(|(i, (x, y))| {
-            let z = self.z.as_ref().map_or(0.0, |z| z[i]);
-            (x, y, z)
-        })
-    }
-
-    /// Pixel positions of the points that can be shown, with their index.
-    fn positions(&self, ctx: &RenderContext) -> Vec<(usize, (f64, f64))> {
-        match ctx.projection {
-            Some(projection) => {
-                let mut visible: Vec<(usize, Point3)> = self
-                    .points_3d()
-                    .enumerate()
-                    .filter(|(_, p)| projection.project(*p).is_some())
-                    .collect();
-                // NOTE: Draw from the back, so that nearer points cover
-                // farther ones in the first frame
-                visible.sort_by(|a, b| projection.depth(a.1).total_cmp(&projection.depth(b.1)));
-                visible
-                    .into_iter()
-                    .filter_map(|(i, p)| Some((i, projection.project(p)?)))
-                    .collect()
-            }
-            None => self
-                .points()
-                .enumerate()
-                .filter_map(|(i, (x, y))| Some((i, ctx.transform.apply(x, y)?)))
-                .collect(),
+    /// The points that can be shown. In 3D, they are drawn from the back,
+    /// so that nearer points cover farther ones in the first frame.
+    fn placed(&self, ctx: &RenderContext) -> Vec<Placed> {
+        let mut placed = self.points.place(ctx);
+        if let Some(projection) = ctx.projection {
+            let camera = projection.camera();
+            let depth = |p: &Placed| p.unit.map_or(f64::NEG_INFINITY, |u| camera.depth(u));
+            placed.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
         }
+        placed
     }
 
     fn mapping(&self) -> Option<ColorMapping> {
@@ -352,29 +313,127 @@ impl Scatter {
         shared_d: Option<&str>,
     ) -> Option<Path> {
         let (face, edge) = self.colors_of(i, mapping)?;
-        let d: Cow<str> = match shared_d {
-            Some(d) => Cow::Borrowed(d),
-            None => Cow::Owned(self.marker_d(ctx, self.size_of(i))?),
+        let d = match shared_d {
+            Some(d) => d.to_owned(),
+            None => self.marker_d(ctx, self.size_of(i))?,
         };
-
-        let mut path = Path::new().set("d", d.as_ref()).set(
+        let mut path = Path::new().set("d", d).set(
             "transform",
             format!("translate({} {})", px(center.0), px(center.1)),
         );
+        let (fill, stroke) = self.paint_of(face, edge);
+        path = match fill {
+            Some(fill) => paint(path, "fill", fill),
+            None => path.set("fill", "none"),
+        };
+        if let Some(stroke) = stroke {
+            path = paint(path, "stroke", stroke);
+        }
+        Some(path)
+    }
+
+    /// The fill and stroke of a marker with the colors `face` and `edge`.
+    fn paint_of(&self, face: Color, edge: Option<Color>) -> (Option<Color>, Option<Color>) {
         // NOTE: Line markers have no inside, so they are drawn in the face color
         let (fill, stroke) = if self.marker.is_filled() {
             (Some(face), edge)
         } else {
             (None, Some(face))
         };
-        path = match fill {
-            Some(fill) => paint(path, "fill", fill),
-            None => path.set("fill", "none"),
+        (fill, stroke.filter(|_| self.linewidth > 0.0))
+    }
+
+    /// The face and edge colors of every point, when they are the same.
+    fn uniform_colors(&self) -> Option<(Color, Option<Color>)> {
+        let single_face = matches!(self.face, FaceColor::Single(_));
+        let single_edge = !matches!(self.edge, EdgeColor::PerPoint(_));
+        (single_face && single_edge && !self.is_empty())
+            .then(|| self.colors_of(0, None))
+            .flatten()
+    }
+
+    /// Draw the markers as SVG, written straight as markup: a plot may have
+    /// a great many. Markers of the same size share one outline, placed with
+    /// `<use>`, and colors that every marker has are set once on the group.
+    fn render_markup(&self, ctx: &RenderContext) -> Group {
+        let shared_d = match self.sizes.as_slice() {
+            [size] => match self.marker_d(ctx, *size) {
+                Some(d) => Some(d),
+                None => return Group::new(),
+            },
+            _ => None,
         };
-        if let Some(stroke) = stroke.filter(|_| self.linewidth > 0.0) {
-            path = paint(path, "stroke", stroke);
+        let turn = match ctx.target {
+            Target::Vector => ctx.projection.and_then(|p| p.turn()),
+            Target::Raster { .. } => None,
+        };
+        let mapping = self.mapping();
+        let uniform = self.uniform_colors();
+        let shared_id = format!("{}-marker", ctx.id);
+
+        let mut out = String::new();
+        if let Some(d) = &shared_d {
+            write!(out, r#"<defs><path id="{shared_id}" d="{d}"/></defs>"#)
+                .expect("writing to a String");
         }
-        Some(path)
+        for placed in self.placed(ctx) {
+            let Some((face, edge)) = self.colors_of(placed.index, mapping.as_ref()) else {
+                continue;
+            };
+            let (x, y) = (px(placed.pixel.0), px(placed.pixel.1));
+            let tag = match &shared_d {
+                Some(_) => {
+                    write!(out, r##"<use href="#{shared_id}""##).expect("writing to a String");
+                    "use"
+                }
+                None => {
+                    let Some(d) = self.marker_d(ctx, self.size_of(placed.index)) else {
+                        continue;
+                    };
+                    write!(out, r#"<path d="{d}""#).expect("writing to a String");
+                    "path"
+                }
+            };
+            // NOTE: The animation moves the marker through its transform
+            if shared_d.is_some() && turn.is_none() {
+                write!(out, r#" x="{x}" y="{y}""#)
+            } else {
+                write!(out, r#" transform="translate({x} {y})""#)
+            }
+            .expect("writing to a String");
+            if uniform.is_none() {
+                let (fill, stroke) = self.paint_of(face, edge);
+                if let Some(fill) = fill {
+                    write_paint(&mut out, "fill", fill);
+                }
+                if let Some(stroke) = stroke {
+                    write_paint(&mut out, "stroke", stroke);
+                }
+            }
+            match (&turn, placed.unit) {
+                (Some(turn), Some(u)) => {
+                    out.push('>');
+                    turn.write_translate(&mut out, u);
+                    write!(out, "</{tag}>").expect("writing to a String");
+                }
+                _ => out.push_str("/>"),
+            }
+        }
+
+        let mut group = self.style_group(ctx);
+        if !self.marker.is_filled() {
+            group = group.set("fill", "none");
+        }
+        if let Some((face, edge)) = uniform {
+            let (fill, stroke) = self.paint_of(face, edge);
+            if let Some(fill) = fill {
+                group = paint(group, "fill", fill);
+            }
+            if let Some(stroke) = stroke {
+                group = paint(group, "stroke", stroke);
+            }
+        }
+        group.add(Blob::new(out))
     }
 
     fn marker_d(&self, ctx: &RenderContext, size: f64) -> Option<String> {
@@ -423,7 +482,12 @@ impl Scatter {
         };
 
         let mapping = self.mapping();
-        for (i, center) in self.positions(ctx) {
+        for Placed {
+            index: i,
+            pixel: center,
+            ..
+        } in self.placed(ctx)
+        {
             let Some((face, edge)) = self.colors_of(i, mapping.as_ref()) else {
                 continue;
             };
@@ -455,10 +519,7 @@ impl Scatter {
 
 impl Artist for Scatter {
     fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits> {
-        match self.z {
-            Some(_) => DataLimits::from_points_3d(self.points_3d(), scales),
-            None => DataLimits::from_points(self.points(), scales),
-        }
+        self.points.data_limits(scales)
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
@@ -473,31 +534,7 @@ impl Artist for Scatter {
                 return self.render_pixels(ctx, area);
             }
         }
-        let mapping = self.mapping();
-        let shared_d = match self.sizes.as_slice() {
-            [size] => match self.marker_d(ctx, *size) {
-                Some(d) => Some(d),
-                None => return Group::new(),
-            },
-            _ => None,
-        };
-
-        let mut group = self.style_group(ctx);
-        let points_3d: Vec<Point3> = self.points_3d().collect();
-        for (i, center) in self.positions(ctx) {
-            let marker = self.marker_element(ctx, i, center, mapping.as_ref(), shared_d.as_deref());
-            let Some(mut marker) = marker else {
-                continue;
-            };
-            if let Some(animation) = ctx
-                .projection
-                .and_then(|p| p.animate_translate(points_3d[i]))
-            {
-                marker = marker.add(animation);
-            }
-            group = group.add(marker);
-        }
-        group
+        self.render_markup(ctx)
     }
 
     fn legend_handle(
@@ -513,7 +550,7 @@ impl Artist for Scatter {
     }
 
     fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
-        self.positions(ctx).into_iter().map(|(_, p)| p).collect()
+        self.points.place(ctx).iter().map(|p| p.pixel).collect()
     }
 
     fn zorder(&self) -> f64 {
@@ -552,6 +589,7 @@ mod tests {
             dpi: 72.0,
             projection: None,
             target,
+            id: "test",
         };
         scatter.render(&ctx).to_string()
     }
@@ -576,6 +614,17 @@ mod tests {
     }
 
     #[test]
+    fn shares_one_outline_and_one_color() {
+        let mut scatter = Scatter::new(vec![1.0, 2.0, 3.0], vec![1.0, 2.0, 3.0]);
+        scatter.color("red");
+        let svg = render(&scatter);
+        assert_eq!(svg.matches("<path").count(), 1);
+        assert_eq!(svg.matches(r##"<use href="#test-marker""##).count(), 3);
+        assert_eq!(svg.matches("#ff0000").count(), 2, "{svg}");
+        assert!(svg.contains(r#"x="10" y="90""#));
+    }
+
+    #[test]
     fn maps_values_to_colors() {
         let mut scatter = Scatter::new(vec![1.0, 2.0, 3.0], vec![1.0, 2.0, 3.0]);
         scatter.values(vec![0.0, f64::NAN, 10.0]).colormap("gray");
@@ -583,7 +632,7 @@ mod tests {
         assert!(svg.contains(r##"fill="#000000""##));
         assert!(svg.contains(r##"fill="#ffffff""##));
         // NOTE: The NaN value is not drawn
-        assert_eq!(svg.matches("<path").count(), 2);
+        assert_eq!(svg.matches("<use").count(), 2);
     }
 
     #[test]
@@ -645,6 +694,7 @@ mod tests {
             dpi: 72.0,
             projection: Some(&projection),
             target: Target::Vector,
+            id: "test",
         };
         // NOTE: Seen from +x, the point at x = 1 is in front
         let mut scatter = Scatter::new_3d(vec![1.0, 0.0], vec![0.5, 0.5], vec![0.5, 0.5]);

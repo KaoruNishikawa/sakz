@@ -826,6 +826,7 @@ mod tests {
             dpi: 72.0,
             projection: None,
             target: Target::Vector,
+            id: "test",
         };
         drawing.render(&ctx).to_string()
     }

@@ -331,17 +331,22 @@ impl Axes {
 
     /// The view limits of an axis, autoscaled from the data where not set.
     pub fn get_limits(&self, name: AxisName) -> Interval {
-        let data = self.data_limits().and_then(|l| match name {
-            AxisName::X => Some(l.x),
-            AxisName::Y => Some(l.y),
-            AxisName::Z => l.z,
-        });
-        let sticky: Vec<f64> = self
-            .artists
-            .iter()
-            .flat_map(|a| a.sticky_edges()[name.index()].clone())
-            .collect();
-        view_limits(&self.axes[name.index()], data, &sticky)
+        self.limits(self.data_limits().as_ref())[name.index()]
+    }
+
+    /// The view limits of the x, y and z axes, given the `data` limits.
+    fn limits(&self, data: Option<&DataLimits>) -> [Interval; 3] {
+        let data = [data.map(|l| l.x), data.map(|l| l.y), data.and_then(|l| l.z)];
+        let mut sticky: [Vec<f64>; 3] = Default::default();
+        for artist in &self.artists {
+            for (all, edges) in sticky.iter_mut().zip(artist.sticky_edges()) {
+                all.extend(edges);
+            }
+        }
+        AxisName::ALL.map(|name| {
+            let i = name.index();
+            view_limits(&self.axes[i], data[i], &sticky[i])
+        })
     }
 
     fn scales(&self) -> [Scale; 3] {
@@ -356,18 +361,18 @@ impl Axes {
             .reduce(|a, b| a.union(&b))
     }
 
-    fn projection(&self, rectangle: Rectangle) -> Projection3D {
+    fn projection(&self, rectangle: Rectangle, limits: [Interval; 3]) -> Projection3D {
         Projection3D {
             rectangle,
-            limits: AxisName::ALL.map(|name| self.get_limits(name)),
+            limits,
             scales: self.scales(),
             view: self.view,
         }
     }
 
-    /// The transform into `rectangle`, shrunk to keep the aspect ratio if one is set.
-    pub(crate) fn transform(&self, rectangle: Rectangle) -> Transform {
-        let (x_limits, y_limits) = (self.get_limits(AxisName::X), self.get_limits(AxisName::Y));
+    /// The transform of the view `limits` into `rectangle`, shrunk to keep
+    /// the aspect ratio if one is set.
+    fn transform(&self, rectangle: Rectangle, [x_limits, y_limits, _]: [Interval; 3]) -> Transform {
         let [x_scale, y_scale, _] = self.scales();
         let ratio = match self.aspect {
             Aspect::Auto => None,
@@ -405,14 +410,18 @@ impl Axes {
             },
             None => rectangle,
         };
-        let transform = self.transform(rectangle);
+        let data = self.data_limits();
+        let limits = self.limits(data.as_ref());
+        let transform = self.transform(rectangle, limits);
         let rectangle = transform.rectangle;
-        let projection = self.is_3d().then(|| self.projection(rectangle));
+        let is_3d = data.is_some_and(|l| l.z.is_some());
+        let projection = is_3d.then(|| self.projection(rectangle, limits));
         let ctx = RenderContext {
             transform: &transform,
             dpi,
             projection: projection.as_ref(),
             target,
+            id,
         };
 
         let mut artists: Vec<&dyn Artist> = self.artists().collect();
@@ -483,8 +492,8 @@ impl Axes {
             .add(yaxis.render_grid(Orientation::Y, transform, dpi));
 
         let mut content = Group::new().set("clip-path", format!("url(#{clip_id})"));
-        for artist in artists {
-            content = content.add(artist.render(ctx));
+        for (k, artist) in artists.iter().enumerate() {
+            content = content.add(render_artist(*artist, ctx, k));
         }
         group = group.add(content);
 
@@ -516,11 +525,17 @@ impl Axes {
                 ctx.dpi,
             ));
         }
-        for artist in artists {
-            group = group.add(artist.render(ctx));
+        for (k, artist) in artists.iter().enumerate() {
+            group = group.add(render_artist(*artist, ctx, k));
         }
         group
     }
+}
+
+/// Draw the `k`-th artist of the axes, with ids of its own.
+fn render_artist(artist: &dyn Artist, ctx: &RenderContext, k: usize) -> Group {
+    let id = format!("{}-{k}", ctx.id);
+    artist.render(&RenderContext { id: &id, ..*ctx })
 }
 
 fn rectangle_element(rectangle: Rectangle) -> SvgRectangle {
@@ -644,7 +659,8 @@ mod tests {
         ax.axis(AxisName::X).set_limits(0.0, 2.0);
         ax.axis(AxisName::Y).set_limits(0.0, 1.0);
         ax.set_aspect(Aspect::Equal);
-        let t = ax.transform(Rectangle::new(0.0, 0.0, 100.0, 100.0));
+        let limits = ax.limits(None);
+        let t = ax.transform(Rectangle::new(0.0, 0.0, 100.0, 100.0), limits);
         assert_eq!(t.rectangle, Rectangle::new(0.0, 25.0, 100.0, 50.0));
     }
 }

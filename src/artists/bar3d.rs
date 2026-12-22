@@ -311,10 +311,11 @@ impl Bar3D {
 
     /// The bars as seen in the first frame.
     fn render_still(&self, ctx: &RenderContext, projection: &Projection3D) -> Group {
-        let facing = Facing::at(projection.azimuth_at(0.0), projection.view.elevation);
+        let facing = Facing::at(projection.view.azimuth, projection.view.elevation);
+        let camera = projection.camera();
         let mut group = Group::new();
         for (corners, color) in self.faces(&self.blocks(projection), facing) {
-            let d = polyline_d([corners.iter().map(|u| projection.project_unit(*u))]);
+            let d = polyline_d([corners.iter().map(|u| camera.project(*u))]);
             group = group.add(self.face_path(ctx, d, color));
         }
         group
@@ -325,11 +326,13 @@ impl Bar3D {
     /// there is a group of faces for each of the four quarters of the turn,
     /// shown only while the view is in it.
     fn render_turning(&self, ctx: &RenderContext, projection: &Projection3D) -> Option<Group> {
-        let frames = projection.frame_count()?;
+        let turn = projection.turn()?;
+        let frames = turn.frames();
+        let camera = projection.camera();
         let elevation = projection.view.elevation;
         // NOTE: What is seen between a frame and the next, from the middle
         let facings: Vec<Facing> = (0..frames)
-            .map(|k| Facing::at(projection.azimuth_at(k as f64 + 0.5), elevation))
+            .map(|k| Facing::at(turn.azimuth_at(k as f64 + 0.5), elevation))
             .collect();
         let mut distinct: Vec<Facing> = Vec::new();
         for facing in &facings {
@@ -353,10 +356,10 @@ impl Bar3D {
                 .collect();
             let mut part = Group::new()
                 .set("visibility", if visible[0] { "visible" } else { "hidden" })
-                .add(projection.animate_visibility(&visible)?);
+                .add(turn.visibility(&visible));
             for (corners, color) in self.faces(&blocks, facing) {
-                let d = polyline_d([corners.iter().map(|u| projection.project_unit(*u))]);
-                let animation = projection.animate_unit_polyline(&[corners], &keyframes)?;
+                let d = polyline_d([corners.iter().map(|u| camera.project(*u))]);
+                let animation = turn.polyline(&[corners], Some(&keyframes));
                 part = part.add(self.face_path(ctx, d, color).add(animation));
             }
             group = group.add(part);
@@ -513,9 +516,10 @@ impl Artist for Bar3D {
         let Some(projection) = ctx.projection else {
             return Vec::new();
         };
+        let camera = projection.camera();
         self.blocks(projection)
             .iter()
-            .map(|block| projection.project_unit(block.center()))
+            .map(|block| camera.project(block.center()))
             .collect()
     }
 
@@ -567,6 +571,7 @@ mod tests {
             dpi: 72.0,
             projection: Some(projection),
             target,
+            id: "test",
         };
         bars.render(&ctx).to_string()
     }

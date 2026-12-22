@@ -9,11 +9,13 @@ mod bar;
 mod bar3d;
 pub mod drawing;
 mod line;
+mod points;
 mod scatter;
 
 use std::any::Any;
 
-use svg::node::element::{Group, Path};
+use svg::node::element::Group;
+use svg::Node;
 
 use crate::projection::Projection3D;
 use crate::style::{Color, ColorMapping};
@@ -45,6 +47,8 @@ pub struct RenderContext<'a> {
     /// `transform`, with 2D data placed at `z = 0`.
     pub projection: Option<&'a Projection3D>,
     pub target: Target,
+    /// Unique in the document: ids the artist gives its elements start with it.
+    pub id: &'a str,
 }
 
 impl RenderContext<'_> {
@@ -113,14 +117,24 @@ pub(crate) fn span(values: &mut dyn Iterator<Item = f64>, scale: Scale) -> Optio
     })
 }
 
-/// Paint `attribute`, `"fill"` or `"stroke"`, of a path with `color`,
+/// Paint `attribute`, `"fill"` or `"stroke"`, of an element with `color`,
 /// with its opacity if it is not opaque.
-pub(crate) fn paint(path: Path, attribute: &str, color: Color) -> Path {
-    let path = path.set(attribute, color.to_hex_rgb());
+pub(crate) fn paint<N: Node>(mut node: N, attribute: &str, color: Color) -> N {
+    node.assign(attribute, color.to_hex_rgb());
     if color.a < 1.0 {
-        path.set(format!("{attribute}-opacity"), color.a)
-    } else {
-        path
+        node.assign(format!("{attribute}-opacity"), color.a);
+    }
+    node
+}
+
+/// Write the attributes of [`paint`] to `out`, as markup.
+pub(crate) fn write_paint(out: &mut String, attribute: &str, color: Color) {
+    use std::fmt::Write;
+
+    let [r, g, b] = color.rgb8();
+    write!(out, r##" {attribute}="#{r:02x}{g:02x}{b:02x}""##).expect("writing to a String");
+    if color.a < 1.0 {
+        write!(out, r#" {attribute}-opacity="{}""#, color.a).expect("writing to a String");
     }
 }
 
@@ -130,16 +144,25 @@ where
     R: IntoIterator<Item = P>,
     P: IntoIterator<Item = (f64, f64)>,
 {
+    let mut d = String::new();
+    write_polyline_d(&mut d, runs);
+    d
+}
+
+/// Write the path data of [`polyline_d`] to `out`.
+pub(crate) fn write_polyline_d<R, P>(out: &mut String, runs: R)
+where
+    R: IntoIterator<Item = P>,
+    P: IntoIterator<Item = (f64, f64)>,
+{
     use std::fmt::Write;
 
-    let mut d = String::new();
     for run in runs {
         for (i, (x, y)) in run.into_iter().enumerate() {
             let command = if i == 0 { 'M' } else { 'L' };
-            write!(d, "{command}{} {}", px(x), px(y)).expect("writing to a String");
+            write!(out, "{command}{} {}", px(x), px(y)).expect("writing to a String");
         }
     }
-    d
 }
 
 /// Round a pixel value, to keep SVG output small.
