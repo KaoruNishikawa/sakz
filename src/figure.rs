@@ -1,7 +1,6 @@
 //! The top level container: a canvas holding a grid of axes.
 
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
 
 use svg::node::element::Rectangle;
 use svg::Document;
@@ -206,7 +205,7 @@ impl Figure {
         let (width, height) = self.size_px();
         let svg = self.render(Target::Raster { width, height });
         let options = usvg::Options {
-            fontdb: system_fonts(),
+            fontdb: text::system_fonts(),
             ..Default::default()
         };
         let tree =
@@ -253,18 +252,6 @@ impl Figure {
         std::fs::write(path, self.to_bytes(format)?)?;
         Ok(())
     }
-}
-
-/// System fonts, loaded once: loading them takes a while.
-fn system_fonts() -> Arc<usvg::fontdb::Database> {
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        })
-        .clone()
 }
 
 #[cfg(test)]

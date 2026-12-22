@@ -1,5 +1,7 @@
 //! Text: titles, axis labels and tick labels.
 
+use std::sync::{Arc, OnceLock};
+
 use svg::node::element::Text as SvgText;
 use svg::node::Blob;
 
@@ -94,6 +96,42 @@ impl From<String> for RichText {
 }
 
 const SUPERSCRIPT_SCALE: f64 = 0.7;
+
+/// System fonts, loaded once: loading them takes a while.
+pub(crate) fn system_fonts() -> Arc<usvg::fontdb::Database> {
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    FONTS
+        .get_or_init(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            Arc::new(db)
+        })
+        .clone()
+}
+
+/// Width of plain text at the font size `size`, in the same unit, laid out
+/// with the system fonts as it will be drawn. Falls back to the estimate of
+/// [`RichText::width`] when no font has the glyphs.
+pub(crate) fn measure_width(text: &str, size: f64) -> f64 {
+    let estimate = || RichText::plain(text).width(size);
+    if text.trim().is_empty() {
+        return estimate();
+    }
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><text font-family="{FONT_FAMILY}" font-size="{size}">{}</text></svg>"#,
+        escape(text)
+    );
+    let options = usvg::Options {
+        fontdb: system_fonts(),
+        ..Default::default()
+    };
+    match usvg::Tree::from_str(&svg, &options) {
+        // NOTE: Text is laid out by font metrics, so the box spans the
+        // advance widths of the glyphs
+        Ok(tree) if tree.root().has_children() => tree.root().bounding_box().width() as f64,
+        _ => estimate(),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HAlign {
