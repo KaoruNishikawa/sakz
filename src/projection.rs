@@ -270,37 +270,73 @@ impl Turn {
 
     /// Animation of the `d` attribute of a path drawn through runs of points
     /// of the unit box, with [`polyline_d`](crate::artists::polyline_d),
-    /// along with the rotation. With
-    /// `keyframes`, frame numbers in increasing order from 0 to
-    /// [`Turn::frames`], the positions are computed at those frames only,
-    /// and the path moves straight between them, so frames may be left out
-    /// where it is hidden.
-    pub(crate) fn polyline(&self, runs: &[Vec<Point3>], keyframes: Option<&[usize]>) -> Animate {
-        let all: Vec<usize>;
-        let keyframes = match keyframes {
-            Some(keyframes) => keyframes,
-            None => {
-                all = (0..self.cameras.len()).collect();
-                &all
-            }
-        };
+    /// along with the rotation. With `keyframes`, frame numbers in increasing
+    /// order from 0 to [`Turn::frames`], the positions are computed at those
+    /// frames only, and the path moves straight between them, so frames may
+    /// be left out where it is hidden.
+    pub(crate) fn polyline<R: AsRef<[Point3]>>(
+        &self,
+        runs: &[R],
+        keyframes: Option<&[usize]>,
+    ) -> Animate {
         let mut values = String::new();
-        for (i, &k) in keyframes.iter().enumerate() {
-            if i > 0 {
-                values.push(';');
-            }
-            let camera = &self.cameras[k];
-            write_polyline_d(
-                &mut values,
-                runs.iter()
-                    .map(|run| run.iter().map(|u| camera.project(*u))),
-            );
-        }
+        self.write_polyline_values(&mut values, runs, keyframes);
         let animation = self.animate("d", values);
-        if keyframes.len() == self.cameras.len() {
-            return animation;
+        match keyframes {
+            Some(keyframes) => animation.set("keyTimes", self.key_times(keyframes)),
+            None => animation,
         }
-        animation.set("keyTimes", self.key_times(keyframes))
+    }
+
+    /// The SMIL element of [`Turn::polyline`], written as markup.
+    pub(crate) fn write_polyline<R: AsRef<[Point3]>>(
+        &self,
+        out: &mut String,
+        runs: &[R],
+        keyframes: Option<&[usize]>,
+    ) {
+        out.push_str(r#"<animate attributeName="d" values=""#);
+        self.write_polyline_values(out, runs, keyframes);
+        if let Some(keyframes) = keyframes {
+            write!(out, r#"" keyTimes="{}"#, self.key_times(keyframes))
+                .expect("writing to a String");
+        }
+        write!(
+            out,
+            r#"" dur="{}s" repeatCount="indefinite"/>"#,
+            self.period
+        )
+        .expect("writing to a String");
+    }
+
+    fn write_polyline_values<R: AsRef<[Point3]>>(
+        &self,
+        out: &mut String,
+        runs: &[R],
+        keyframes: Option<&[usize]>,
+    ) {
+        let mut write_frame = |i: usize, camera: &Camera| {
+            if i > 0 {
+                out.push(';');
+            }
+            write_polyline_d(
+                out,
+                runs.iter()
+                    .map(|run| run.as_ref().iter().map(|u| camera.project(*u))),
+            );
+        };
+        match keyframes {
+            Some(keyframes) => {
+                for (i, &k) in keyframes.iter().enumerate() {
+                    write_frame(i, &self.cameras[k]);
+                }
+            }
+            None => {
+                for (i, camera) in self.cameras.iter().enumerate() {
+                    write_frame(i, camera);
+                }
+            }
+        }
     }
 
     /// Animation of the `visibility` attribute, given whether the element is

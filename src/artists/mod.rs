@@ -165,9 +165,67 @@ where
     }
 }
 
-/// Round a pixel value, to keep SVG output small.
-pub(crate) fn px(v: f64) -> f64 {
-    let rounded = (v * 100.0).round() / 100.0;
-    // NOTE: Adding zero turns -0 into 0, which would print as "-0"
-    rounded + 0.0
+/// Round a pixel value to hundredths, to keep SVG output small.
+pub(crate) fn px(v: f64) -> Pixels {
+    Pixels(v)
+}
+
+/// A pixel value written rounded to hundredths, as `12.5` or `-3.07`.
+///
+/// Rounded values are written from integers: formatting floats in their
+/// shortest form takes most of the time spent writing large SVGs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pixels(f64);
+
+impl std::fmt::Display for Pixels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let hundredths = (self.0 * 100.0).round();
+        // NOTE: Beyond this, values are not whole numbers of hundredths in
+        // an i64; such values are off the image anyway
+        if !hundredths.is_finite() || hundredths.abs() >= 1e15 {
+            return write!(f, "{}", hundredths / 100.0);
+        }
+        let hundredths = hundredths as i64;
+        let sign = if hundredths < 0 { "-" } else { "" };
+        let (whole, fraction) = (hundredths.abs() / 100, hundredths.abs() % 100);
+        match fraction {
+            0 => write!(f, "{sign}{whole}"),
+            _ if fraction % 10 == 0 => write!(f, "{sign}{whole}.{}", fraction / 10),
+            _ => write!(f, "{sign}{whole}.{fraction:02}"),
+        }
+    }
+}
+
+impl From<Pixels> for svg::node::Value {
+    fn from(pixels: Pixels) -> Self {
+        pixels.to_string().into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_pixels_as_rounded_values() {
+        for (value, text) in [
+            (0.0, "0"),
+            (-0.001, "0"),
+            (12.5, "12.5"),
+            (3.0749, "3.07"),
+            (-3.075, "-3.08"),
+            (0.1, "0.1"),
+            (100.0, "100"),
+            (-0.5, "-0.5"),
+            (f64::NAN, "NaN"),
+        ] {
+            assert_eq!(px(value).to_string(), text, "{value}");
+        }
+        // NOTE: The same text as the shortest form of the rounded value
+        for i in -2000..2000 {
+            let v = i as f64 * 0.137;
+            let rounded = (v * 100.0).round() / 100.0 + 0.0;
+            assert_eq!(px(v).to_string(), rounded.to_string(), "{v}");
+        }
+    }
 }

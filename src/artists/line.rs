@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::sync::Arc;
 
 use svg::node::element::{Group, Path};
@@ -180,22 +181,6 @@ impl Line {
         self
     }
 
-    /// Runs of consecutive points that can be shown. The line breaks
-    /// between runs, and runs of a single point are not drawn.
-    fn runs(&self, ctx: &RenderContext) -> Vec<Vec<Placed>> {
-        let mut runs: Vec<Vec<Placed>> = Vec::new();
-        for placed in self.points.place(ctx) {
-            match runs.last_mut() {
-                Some(run) if run.last().is_some_and(|p| p.index + 1 == placed.index) => {
-                    run.push(placed);
-                }
-                _ => runs.push(vec![placed]),
-            }
-        }
-        runs.retain(|run| run.len() > 1);
-        runs
-    }
-
     fn with_alpha(&self, color: Color) -> Color {
         self.alpha.map_or(color, |a| color.with_alpha(a))
     }
@@ -264,7 +249,8 @@ impl Artist for Line {
 
     fn render(&self, ctx: &RenderContext) -> Group {
         let mut group = Group::new();
-        let runs = self.runs(ctx);
+        let placed = self.points.place(ctx);
+        let runs = runs(&placed);
         let turning = match (ctx.target, ctx.projection) {
             (Target::Vector, Some(projection)) => projection.turn().map(|t| (projection, t)),
             _ => None,
@@ -279,7 +265,8 @@ impl Artist for Line {
                 let units: Vec<Vec<Point3>> = runs
                     .iter()
                     .map(|run| {
-                        let run: Vec<Point3> = run.iter().filter_map(|p| p.unit).collect();
+                        let run: Vec<Point3> =
+                            placed[run.clone()].iter().filter_map(|p| p.unit).collect();
                         simplify_3d(&run, tolerance)
                     })
                     .collect();
@@ -292,10 +279,10 @@ impl Artist for Line {
                     .map(|path| path.add(turn.polyline(&units, None)))
             }
             None => {
-                let d = polyline_d(runs.iter().map(|run| {
-                    let pixels: Vec<(f64, f64)> = run.iter().map(|p| p.pixel).collect();
-                    simplify(&pixels)
-                }));
+                let d = polyline_d(
+                    runs.iter()
+                        .map(|run| simplify(placed[run.clone()].iter().map(|p| p.pixel))),
+                );
                 self.line_path(ctx, d)
             }
         };
@@ -325,7 +312,11 @@ impl Artist for Line {
     }
 
     fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
-        self.runs(ctx).iter().flatten().map(|p| p.pixel).collect()
+        let placed = self.points.place(ctx);
+        runs(&placed)
+            .into_iter()
+            .flat_map(|run| placed[run].iter().map(|p| p.pixel))
+            .collect()
     }
 
     fn zorder(&self) -> f64 {
@@ -343,30 +334,31 @@ impl Artist for Line {
 /// Points are added to the straight line being drawn while they stay close
 /// to it, keeping the farthest point reached forward and backward along it,
 /// so spikes are kept. A dense line is then a few points per pixel.
-fn simplify(run: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    let [first, rest @ ..] = run else {
+fn simplify(mut run: impl ExactSizeIterator<Item = (f64, f64)>) -> Vec<(f64, f64)> {
+    if run.len() < SIMPLIFY_MIN_POINTS {
+        return run.collect();
+    }
+    let Some(first) = run.next() else {
         return Vec::new();
     };
-    if run.len() < SIMPLIFY_MIN_POINTS {
-        return run.to_vec();
-    }
+    let rest = run;
     let threshold2 = SIMPLIFY_THRESHOLD * SIMPLIFY_THRESHOLD;
-    let mut out = vec![*first];
-    let mut last = *first;
+    let mut out = vec![first];
+    let mut last = first;
     // NOTE: The line being drawn: its start, direction and the farthest
     // points reached forward and backward along it, with their squared
     // distances, and whether the last point was one of them
-    let mut start = *first;
+    let mut start = first;
     let mut dir = (0.0, 0.0);
     let mut dir2 = 0.0;
-    let mut forward = *first;
+    let mut forward = first;
     let mut forward2 = 0.0;
-    let mut backward = *first;
+    let mut backward = first;
     let mut backward2 = 0.0;
     let mut last_is_forward = false;
     let mut last_is_backward = false;
 
-    for &p in rest {
+    for p in rest {
         if dir2 == 0.0 {
             dir = (p.0 - last.0, p.1 - last.1);
             dir2 = dir.0 * dir.0 + dir.1 * dir.1;
@@ -426,6 +418,24 @@ fn simplify(run: &[(f64, f64)]) -> Vec<(f64, f64)> {
         out.push(last);
     }
     out
+}
+
+/// The ranges of `placed` that are runs of consecutive points: the line
+/// breaks between them, at points that cannot be shown. Runs of a single
+/// point are left out, as they draw nothing.
+fn runs(placed: &[Placed]) -> Vec<Range<usize>> {
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for i in 1..=placed.len() {
+        let breaks = i == placed.len() || placed[i].index != placed[i - 1].index + 1;
+        if breaks {
+            if i - start > 1 {
+                runs.push(start..i);
+            }
+            start = i;
+        }
+    }
+    runs
 }
 
 /// Drop the points of a run in the unit box that are within `tolerance`
@@ -556,14 +566,17 @@ mod tests {
     fn simplifies_dense_lines_without_moving_them() {
         // NOTE: A straight line of many points is its two ends
         let straight: Vec<(f64, f64)> = (0..1000).map(|i| (i as f64, 2.0 * i as f64)).collect();
-        assert_eq!(simplify(&straight), vec![(0.0, 0.0), (999.0, 1998.0)]);
+        assert_eq!(
+            simplify(straight.iter().copied()),
+            vec![(0.0, 0.0), (999.0, 1998.0)]
+        );
 
         // NOTE: A zigzag far denser than the pixels keeps its extremes in
         // each column, and its ends
         let zigzag: Vec<(f64, f64)> = (0..10_000)
             .map(|i| (i as f64 / 1000.0, if i % 2 == 0 { 0.0 } else { 10.0 }))
             .collect();
-        let simple = simplify(&zigzag);
+        let simple = simplify(zigzag.iter().copied());
         assert!(simple.len() < 100, "{} points", simple.len());
         assert_eq!(simple.first(), zigzag.first());
         assert_eq!(simple.last(), zigzag.last());
@@ -582,7 +595,7 @@ mod tests {
                 (t * 20.0, 50.0 * t.sin())
             })
             .collect();
-        let simple = simplify(&curve);
+        let simple = simplify(curve.iter().copied());
         assert!(simple.len() < curve.len() / 2);
         let distance = |p: (f64, f64), a: (f64, f64), b: (f64, f64)| {
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -634,7 +647,7 @@ mod tests {
     #[test]
     fn keeps_short_runs() {
         let run: Vec<(f64, f64)> = (0..10).map(|i| (i as f64, 0.0)).collect();
-        assert_eq!(simplify(&run), run);
+        assert_eq!(simplify(run.iter().copied()), run);
     }
 
     #[test]

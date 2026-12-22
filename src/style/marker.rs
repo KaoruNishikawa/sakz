@@ -281,8 +281,8 @@ impl Shape {
         let mut d = String::new();
         match self {
             Shape::Circle(radius) => {
-                let r = px(*radius);
-                write!(d, "M{r},0A{r},{r} 0 1 0 {},0A{r},{r} 0 1 0 {r},0Z", -r)
+                let (r, minus_r) = (px(*radius), px(-radius));
+                write!(d, "M{r},0A{r},{r} 0 1 0 {minus_r},0A{r},{r} 0 1 0 {r},0Z")
             }
             Shape::Polygon(points) => points
                 .iter()
