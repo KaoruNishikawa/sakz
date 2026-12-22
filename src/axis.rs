@@ -1,8 +1,11 @@
 //! One axis of an [`Axes`](crate::Axes): its limits, scale, ticks and label.
 
+use std::str::FromStr;
+
 use svg::node::element::{Group, Line};
 
 use crate::artists::px;
+use crate::error::{Error, Result};
 use crate::style::{Color, LineStyle};
 use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
 use crate::ticks::{self, Ticks};
@@ -52,13 +55,47 @@ impl Default for TickParams {
     }
 }
 
+/// One of the axes of an [`Axes`](crate::Axes), as given to
+/// [`Axes::axis`](crate::Axes::axis).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AxisName {
+    X,
+    Y,
+    /// The vertical axis of 3D axes.
+    Z,
+}
+
+impl AxisName {
+    pub const ALL: [AxisName; 3] = [AxisName::X, AxisName::Y, AxisName::Z];
+
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+}
+
+impl FromStr for AxisName {
+    type Err = Error;
+
+    /// Parse `"x"`, `"y"` or `"z"`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "x" => Ok(AxisName::X),
+            "y" => Ok(AxisName::Y),
+            "z" => Ok(AxisName::Z),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not an axis; use 'x', 'y' or 'z'"
+            ))),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Orientation {
     X,
     Y,
 }
 
-/// The x or y axis of an [`Axes`](crate::Axes).
+/// The x, y or z axis of an [`Axes`](crate::Axes).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Axis {
     pub(crate) lim: (Option<f64>, Option<f64>),
@@ -152,7 +189,7 @@ impl Axis {
     ///
     /// ```
     /// let mut ax = sakz::Axes::new();
-    /// let x = ax.xaxis().category_positions(["apple", "banana"]);
+    /// let x = ax.axis(sakz::AxisName::X).category_positions(["apple", "banana"]);
     /// assert_eq!(x, [0.0, 1.0]);
     /// ax.bar(x, vec![3.0, 5.0]);
     /// ```

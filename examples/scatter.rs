@@ -29,8 +29,8 @@ fn main() -> sakz::Result<()> {
         .size(16.0)
         .marker("s");
     ax.set_title("Cycled colors and a legend");
-    ax.set_xlabel("x");
-    ax.set_ylabel("y");
+    ax.axis(AxisName::X).set_label("x");
+    ax.axis(AxisName::Y).set_label("y");
     ax.grid(true);
     ax.legend();
 
@@ -41,9 +41,10 @@ fn main() -> sakz::Result<()> {
         .collect();
     let y: Vec<f64> = x.iter().map(|v| v * v * 1e4).collect();
     ax.scatter(x, y).label("y = 10⁴x²").marker("x");
-    ax.set_xscale(Scale::Log).set_yscale(Scale::Log);
+    ax.axis(AxisName::X).set_scale(Scale::Log);
+    ax.axis(AxisName::Y).set_scale(Scale::Log);
     ax.set_title("Log scales");
-    ax.set_xlabel("x");
+    ax.axis(AxisName::X).set_label("x");
     ax.legend().loc(LegendLoc::UpperLeft);
 
     let ax = &mut axes[2];
@@ -79,8 +80,8 @@ fn main() -> sakz::Result<()> {
     }
     ax.set_title("Markers");
     ax.set_margins(0.15, 0.2);
-    ax.xaxis().set_visible(false);
-    ax.yaxis().set_visible(false);
+    ax.axis(AxisName::X).set_visible(false);
+    ax.axis(AxisName::Y).set_visible(false);
     ax.set_frame_on(false);
 
     // NOTE: With z values, the axes are 3D; in SVG output they turn
@@ -94,9 +95,9 @@ fn main() -> sakz::Result<()> {
         .size(20.0)
         .edgecolor("none");
     ax.set_title("A 3D helix, colored by height");
-    ax.set_xlabel("x");
-    ax.set_ylabel("y");
-    ax.set_zlabel("z");
+    ax.axis(AxisName::X).set_label("x");
+    ax.axis(AxisName::Y).set_label("y");
+    ax.axis(AxisName::Z).set_label("z");
     ax.colorbar(0).set_label("height");
 
     let ax = &mut axes[5];

@@ -34,21 +34,21 @@ class TestBar:
 
     def test_starts_the_value_axis_at_the_base(self, ax):
         ax.bar([0, 1], [2, 4])
-        assert ax.get_ylim() == pytest.approx((0.0, 4.2))
-        assert ax.get_xlim() == pytest.approx((-0.49, 1.49))
+        assert ax.get_lim("y") == pytest.approx((0.0, 4.2))
+        assert ax.get_lim("x") == pytest.approx((-0.49, 1.49))
 
     def test_places_categories_in_order(self, fig_ax):
         fig, ax = fig_ax
         ax.bar(["apple", "banana"], [3, 5], width=0.4, offset=-0.2)
         ax.bar(["banana", "cherry"], [1, 2], width=0.4, offset=0.2)
-        assert ax.get_xlim() == pytest.approx((-0.4 - 0.14, 2.4 + 0.14))
+        assert ax.get_lim("x") == pytest.approx((-0.4 - 0.14, 2.4 + 0.14))
         svg = fig.to_svg()
         assert [t for t in texts(svg) if t.isalpha()] == ["apple", "banana", "cherry"]
 
     def test_stacks_bars_on_bottoms(self, ax):
         ax.bar(["a", "b"], [1, 2])
         ax.bar(["a", "b"], [3, 4], bottom=np.array([1.0, 2.0]))
-        assert ax.get_ylim()[1] == pytest.approx(6.3)
+        assert ax.get_lim("y")[1] == pytest.approx(6.3)
 
     def test_colors_each_bar(self, fig_ax):
         fig, ax = fig_ax
@@ -59,8 +59,8 @@ class TestBar:
 
     def test_barh_grows_along_x(self, ax):
         ax.barh(["a", "b", "c"], [1, 2, 3], height=0.5, left=1)
-        assert ax.get_xlim() == pytest.approx((1.0, 4.15))
-        assert ax.get_ylim() == pytest.approx((-0.375, 2.375))
+        assert ax.get_lim("x") == pytest.approx((1.0, 4.15))
+        assert ax.get_lim("y") == pytest.approx((-0.375, 2.375))
 
     def test_shows_in_the_legend(self, fig_ax):
         fig, ax = fig_ax
@@ -97,7 +97,7 @@ class TestBar3D:
         assert isinstance(bars, sakz.Bar3D)
         assert len(bars) == 6
         assert bars.get_label() == "grid"
-        assert ax.get_zlim() == pytest.approx((0.0, 6.3))
+        assert ax.get_lim("z") == pytest.approx((0.0, 6.3))
 
     def test_accepts_a_2d_array(self, fig_ax):
         fig, ax = fig_ax

@@ -30,7 +30,7 @@ class TestLine:
 
     def test_y_only_uses_indices_for_x(self, ax):
         ax.line([5.0, 6.0, 7.0, 8.0, 9.0])
-        assert ax.get_xlim() == pytest.approx((-0.2, 4.2))
+        assert ax.get_lim("x") == pytest.approx((-0.2, 4.2))
 
     def test_accepts_numpy_arrays(self, ax):
         x = np.linspace(0, 1, 11)
@@ -109,7 +109,7 @@ class TestLine:
         fig, ax = fig_ax
         line = ax.line([0, 1, 2], [0, 1, 0], [0, 0, 1])
         assert len(line) == 3
-        assert ax.get_zlim() == pytest.approx((-0.05, 1.05))
+        assert ax.get_lim("z") == pytest.approx((-0.05, 1.05))
         with pytest.raises(ValueError, match="x and z must have the same length"):
             ax.line([0, 1], [0, 1], [0])
 

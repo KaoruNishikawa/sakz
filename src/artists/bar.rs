@@ -23,7 +23,7 @@ pub enum BarOrientation {
 /// ```
 /// let mut fig = sakz::Figure::new();
 /// let ax = &mut fig.subplots(1, 1)[0];
-/// let x = ax.xaxis().category_positions(["a", "b", "c"]);
+/// let x = ax.axis(sakz::AxisName::X).category_positions(["a", "b", "c"]);
 /// ax.bar(x, vec![3.0, 5.0, 2.0])
 ///     .width(0.5)
 ///     .edgecolor("black")

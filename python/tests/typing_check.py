@@ -36,7 +36,7 @@ def check_axes() -> None:
     sc = ax.scatter([1, 2], [3, 4], c=[0.1, 0.2], marker="o")
     assert_type(sc, sakz.Scatter)
     assert_type(fig.colorbar(sc, label="value"), sakz.Colorbar)
-    assert_type(ax.get_xlim(), tuple[float, float])
+    assert_type(ax.get_lim("x"), tuple[float, float])
     assert_type(ax.figure, sakz.Figure)
     assert_type(fig.axes, list[sakz.Axes])
     assert_type(fig.dpi, float)
@@ -53,7 +53,7 @@ def check_axes() -> None:
 
 def check_rejected() -> None:
     fig, ax = sakz.subplots()
-    ax.set_xscale("symlog")  # type: ignore[arg-type]
+    ax.set_scale(x="symlog")  # type: ignore[arg-type]
     ax.legend(loc="top")  # type: ignore[arg-type]
     fig.savefig(42)  # type: ignore[arg-type]
     ax.line([1, 2], [3, 4], "r-")  # type: ignore[arg-type]

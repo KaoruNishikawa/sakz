@@ -25,7 +25,7 @@ def main() -> None:
     for i, (year, sales) in enumerate([(2024, [12, 7, 5, 9]), (2025, [14, 9, 4, 11])]):
         grouped.bar(FRUITS, sales, width=0.4, offset=0.4 * i - 0.2, label=str(year))
     grouped.set_title("Side by side")
-    grouped.set_ylabel("sales")
+    grouped.set_label(y="sales")
     grouped.legend(loc="upper right")
 
     # Each series starts on the top of the ones below
@@ -41,7 +41,7 @@ def main() -> None:
     ranked.barh(languages, [9.1, 8.4, 6.2, 5.0], height=0.6,
                 color=["tab:orange", "tab:blue", "tab:gray", "tab:purple"])
     ranked.set_title("Horizontal, a color for each bar")
-    ranked.set_xlabel("score")
+    ranked.set_label(x="score")
 
     # 3D bars over a grid, colored by height
     x = list(range(6))
@@ -50,9 +50,7 @@ def main() -> None:
     bars = grid.bar3d(x, y, z, width=0.7, depth=0.7, cmap="viridis")
     fig.colorbar(bars, label="height")
     grid.set_title("3D bars over a grid")
-    grid.set_xlabel("x")
-    grid.set_ylabel("y")
-    grid.set_zlabel("z")
+    grid.set_label(x="x", y="y", z="z")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.savefig(OUTPUT / "bar_py.svg")

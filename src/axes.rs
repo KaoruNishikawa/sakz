@@ -9,7 +9,7 @@ use crate::artists::{
     px, Artist, Bar, Bar3D, BarOrientation, Line, RenderContext, Scatter, Target,
 };
 use crate::axes3d;
-use crate::axis::{Axis, Orientation};
+use crate::axis::{Axis, AxisName, Orientation};
 use crate::colorbar::{self, Colorbar};
 use crate::error::{Error, Result};
 use crate::legend::Legend;
@@ -50,18 +50,16 @@ impl FromStr for Aspect {
 
 /// A plotting area inside a [`Figure`](crate::Figure).
 ///
-/// Create plots with methods such as [`Axes::line`] and [`Axes::scatter`], and configure the
-/// coordinate system with the `set_*` methods, or in more detail through
-/// [`Axes::xaxis`] and [`Axes::yaxis`].
+/// Create plots with methods such as [`Axes::line`] and [`Axes::scatter`],
+/// and configure each axis through [`Axes::axis`].
 ///
 /// Axes holding 3D data, such as from [`Axes::line3d`] or [`Axes::scatter3d`],
 /// are drawn in 3D, seen from [`Axes::view_init`], and turning in SVG output
 /// unless [`Axes::set_rotation`] turns that off.
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
-    xaxis: Axis,
-    yaxis: Axis,
-    zaxis: Axis,
+    /// The x, y and z axes, in that order.
+    axes: [Axis; 3],
     view: View,
     title: Option<Label>,
     legend: Option<Legend>,
@@ -76,9 +74,7 @@ impl Default for Axes {
     fn default() -> Self {
         Self {
             artists: Vec::new(),
-            xaxis: Axis::default(),
-            yaxis: Axis::default(),
-            zaxis: Axis::default(),
+            axes: Default::default(),
             view: View::default(),
             title: None,
             legend: None,
@@ -227,17 +223,18 @@ impl Axes {
         color
     }
 
-    pub fn xaxis(&mut self) -> &mut Axis {
-        &mut self.xaxis
-    }
-
-    pub fn yaxis(&mut self) -> &mut Axis {
-        &mut self.yaxis
-    }
-
-    /// The z axis, used when the axes are 3D.
-    pub fn zaxis(&mut self) -> &mut Axis {
-        &mut self.zaxis
+    /// The x, y or z axis, to set its limits, scale, ticks and label. The z
+    /// axis is used when the axes are 3D.
+    ///
+    /// ```
+    /// use sakz::{AxisName, Scale};
+    ///
+    /// let mut ax = sakz::Axes::new();
+    /// ax.axis(AxisName::X).set_lim(0.0, 10.0).set_scale(Scale::Log);
+    /// ax.axis(AxisName::Y).set_label("speed $v$");
+    /// ```
+    pub fn axis(&mut self, name: AxisName) -> &mut Axis {
+        &mut self.axes[name.index()]
     }
 
     /// Whether the axes are drawn in 3D, because an artist has 3D data.
@@ -265,103 +262,12 @@ impl Axes {
         self.view.rotation
     }
 
-    /// Set the z-axis view limits. See [`Axes::set_xlim`].
-    pub fn set_zlim(
-        &mut self,
-        min: impl Into<Option<f64>>,
-        max: impl Into<Option<f64>>,
-    ) -> &mut Self {
-        self.zaxis.set_lim(min, max);
-        self
-    }
-
-    pub fn set_zscale(&mut self, scale: Scale) -> &mut Self {
-        self.zaxis.set_scale(scale);
-        self
-    }
-
-    /// The z-axis label, returned to change its style.
-    pub fn set_zlabel(&mut self, text: impl Into<RichText>) -> &mut Label {
-        self.zaxis.set_label(text)
-    }
-
-    /// Set the x-axis view limits. Give `None` for a bound to keep it
-    /// autoscaled, and `min > max` to invert the axis.
-    pub fn set_xlim(
-        &mut self,
-        min: impl Into<Option<f64>>,
-        max: impl Into<Option<f64>>,
-    ) -> &mut Self {
-        self.xaxis.set_lim(min, max);
-        self
-    }
-
-    /// Set the y-axis view limits. See [`Axes::set_xlim`].
-    pub fn set_ylim(
-        &mut self,
-        min: impl Into<Option<f64>>,
-        max: impl Into<Option<f64>>,
-    ) -> &mut Self {
-        self.yaxis.set_lim(min, max);
-        self
-    }
-
-    pub fn set_xscale(&mut self, scale: Scale) -> &mut Self {
-        self.xaxis.set_scale(scale);
-        self
-    }
-
-    pub fn set_yscale(&mut self, scale: Scale) -> &mut Self {
-        self.yaxis.set_scale(scale);
-        self
-    }
-
     /// Padding added around the data when autoscaling, as a fraction of the
     /// data range. Default `0.05` for both axes.
     pub fn set_margins(&mut self, x: f64, y: f64) -> &mut Self {
-        self.xaxis.set_margin(x);
-        self.yaxis.set_margin(y);
+        self.axis(AxisName::X).set_margin(x);
+        self.axis(AxisName::Y).set_margin(y);
         self
-    }
-
-    /// Put x ticks at these positions instead of choosing them.
-    pub fn set_xticks(&mut self, values: impl Into<Vec<f64>>) -> &mut Self {
-        self.xaxis.set_ticks(values);
-        self
-    }
-
-    /// Put y ticks at these positions instead of choosing them.
-    pub fn set_yticks(&mut self, values: impl Into<Vec<f64>>) -> &mut Self {
-        self.yaxis.set_ticks(values);
-        self
-    }
-
-    /// Label the ticks set by [`Axes::set_xticks`] with these, in order.
-    pub fn set_xticklabels<S: Into<String>>(
-        &mut self,
-        labels: impl IntoIterator<Item = S>,
-    ) -> &mut Self {
-        self.xaxis.set_ticklabels(labels);
-        self
-    }
-
-    /// Label the ticks set by [`Axes::set_yticks`] with these, in order.
-    pub fn set_yticklabels<S: Into<String>>(
-        &mut self,
-        labels: impl IntoIterator<Item = S>,
-    ) -> &mut Self {
-        self.yaxis.set_ticklabels(labels);
-        self
-    }
-
-    /// The x-axis label, returned to change its style.
-    pub fn set_xlabel(&mut self, text: impl Into<RichText>) -> &mut Label {
-        self.xaxis.set_label(text)
-    }
-
-    /// The y-axis label, returned to change its style.
-    pub fn set_ylabel(&mut self, text: impl Into<RichText>) -> &mut Label {
-        self.yaxis.set_label(text)
     }
 
     /// The title above the axes, returned to change its style.
@@ -369,11 +275,11 @@ impl Axes {
         self.title.insert(Label::new(text, 12.0))
     }
 
-    /// Show or hide grid lines on both axes. Use [`Axis::grid`] for one axis
-    /// and [`Axis::set_grid_style`] to style them.
+    /// Show or hide grid lines on the x and y axes. Use [`Axis::grid`] for
+    /// one axis and [`Axis::set_grid_style`] to style them.
     pub fn grid(&mut self, visible: bool) -> &mut Self {
-        self.xaxis.grid(visible);
-        self.yaxis.grid(visible);
+        self.axis(AxisName::X).grid(visible);
+        self.axis(AxisName::Y).grid(visible);
         self
     }
 
@@ -423,53 +329,46 @@ impl Axes {
         self
     }
 
-    /// The x-axis view limits, autoscaled from the data where not set.
-    pub fn get_xlim(&self) -> Interval {
-        let data = self.data_limits().map(|l| l.x);
-        view_limits(&self.xaxis, data, &self.sticky_edges(0))
+    /// The view limits of an axis, autoscaled from the data where not set.
+    pub fn get_lim(&self, name: AxisName) -> Interval {
+        let data = self.data_limits().and_then(|l| match name {
+            AxisName::X => Some(l.x),
+            AxisName::Y => Some(l.y),
+            AxisName::Z => l.z,
+        });
+        let sticky: Vec<f64> = self
+            .artists
+            .iter()
+            .flat_map(|a| a.sticky_edges()[name.index()].clone())
+            .collect();
+        view_limits(&self.axes[name.index()], data, &sticky)
     }
 
-    /// The y-axis view limits, autoscaled from the data where not set.
-    pub fn get_ylim(&self) -> Interval {
-        let data = self.data_limits().map(|l| l.y);
-        view_limits(&self.yaxis, data, &self.sticky_edges(1))
-    }
-
-    /// The z-axis view limits, autoscaled from the data where not set.
-    pub fn get_zlim(&self) -> Interval {
-        let data = self.data_limits().and_then(|l| l.z);
-        view_limits(&self.zaxis, data, &self.sticky_edges(2))
+    fn scales(&self) -> [Scale; 3] {
+        self.axes.each_ref().map(|a| a.scale)
     }
 
     fn data_limits(&self) -> Option<DataLimits> {
-        let scales = [self.xaxis.scale, self.yaxis.scale, self.zaxis.scale];
+        let scales = self.scales();
         self.artists
             .iter()
             .filter_map(|a| a.data_limits(scales))
             .reduce(|a, b| a.union(&b))
     }
 
-    /// The sticky edges of every artist on axis `i`: 0 for x, 1 for y, 2 for z.
-    fn sticky_edges(&self, i: usize) -> Vec<f64> {
-        self.artists
-            .iter()
-            .flat_map(|a| a.sticky_edges()[i].clone())
-            .collect()
-    }
-
     fn projection(&self, rect: Rect) -> Projection3D {
         Projection3D {
             rect,
-            lims: [self.get_xlim(), self.get_ylim(), self.get_zlim()],
-            scales: [self.xaxis.scale, self.yaxis.scale, self.zaxis.scale],
+            lims: AxisName::ALL.map(|name| self.get_lim(name)),
+            scales: self.scales(),
             view: self.view,
         }
     }
 
     /// The transform into `rect`, shrunk to keep the aspect ratio if one is set.
     pub(crate) fn transform(&self, rect: Rect) -> Transform {
-        let (xlim, ylim) = (self.get_xlim(), self.get_ylim());
-        let (xscale, yscale) = (self.xaxis.scale, self.yaxis.scale);
+        let (xlim, ylim) = (self.get_lim(AxisName::X), self.get_lim(AxisName::Y));
+        let [xscale, yscale, _] = self.scales();
         let ratio = match self.aspect {
             Aspect::Auto => None,
             Aspect::Equal => Some(1.0),
@@ -563,6 +462,7 @@ impl Axes {
     /// The background, grid, artists clipped to the axes area, frame and axes.
     fn render_2d(&self, artists: &[&dyn Artist], ctx: &RenderContext, id: &str) -> Group {
         let (transform, dpi) = (ctx.transform, ctx.dpi);
+        let [xaxis, yaxis, _] = &self.axes;
         let rect = transform.rect;
         let clip_id = format!("{id}-clip");
 
@@ -579,8 +479,8 @@ impl Axes {
                     .set("fill", self.facecolor.to_hex_rgb())
                     .set("fill-opacity", self.facecolor.a),
             )
-            .add(self.xaxis.render_grid(Orientation::X, transform, dpi))
-            .add(self.yaxis.render_grid(Orientation::Y, transform, dpi));
+            .add(xaxis.render_grid(Orientation::X, transform, dpi))
+            .add(yaxis.render_grid(Orientation::Y, transform, dpi));
 
         let mut content = Group::new().set("clip-path", format!("url(#{clip_id})"));
         for artist in artists {
@@ -597,8 +497,8 @@ impl Axes {
             );
         }
         group
-            .add(self.xaxis.render(Orientation::X, transform, dpi))
-            .add(self.yaxis.render(Orientation::Y, transform, dpi))
+            .add(xaxis.render(Orientation::X, transform, dpi))
+            .add(yaxis.render(Orientation::Y, transform, dpi))
     }
 
     /// The box with its axes, then the artists over it.
@@ -610,8 +510,11 @@ impl Axes {
     ) -> Group {
         let mut group = Group::new();
         if self.frame_on {
-            let axes = [&self.xaxis, &self.yaxis, &self.zaxis];
-            group = group.add(axes3d::render_frame(projection, axes, ctx.dpi));
+            group = group.add(axes3d::render_frame(
+                projection,
+                self.axes.each_ref(),
+                ctx.dpi,
+            ));
         }
         for artist in artists {
             group = group.add(artist.render(ctx));
@@ -695,27 +598,28 @@ mod tests {
     fn autoscales_with_margins() {
         let mut ax = Axes::new();
         ax.scatter(vec![0.0, 10.0], vec![-1.0, 1.0]);
-        assert_eq!(ax.get_xlim(), (-0.5, 10.5));
-        assert_eq!(ax.get_ylim(), (-1.1, 1.1));
+        assert_eq!(ax.get_lim(AxisName::X), (-0.5, 10.5));
+        assert_eq!(ax.get_lim(AxisName::Y), (-1.1, 1.1));
     }
 
     #[test]
     fn does_not_pad_past_the_base_of_bars() {
         let mut ax = Axes::new();
         ax.bar(vec![0.0, 1.0], vec![2.0, 4.0]);
-        assert_eq!(ax.get_ylim(), (0.0, 4.2));
+        assert_eq!(ax.get_lim(AxisName::Y), (0.0, 4.2));
         let mut ax = Axes::new();
         ax.bar(vec![0.0, 1.0], vec![-2.0, 4.0]);
-        assert_eq!(ax.get_ylim(), (-2.3, 4.3));
+        assert_eq!(ax.get_lim(AxisName::Y), (-2.3, 4.3));
     }
 
     #[test]
     fn keeps_user_limits() {
         let mut ax = Axes::new();
         ax.scatter(vec![0.0, 10.0], vec![0.0, 10.0]);
-        ax.set_xlim(2.0, None).set_ylim(5.0, -5.0);
-        assert_eq!(ax.get_xlim(), (2.0, 10.5));
-        assert_eq!(ax.get_ylim(), (5.0, -5.0));
+        ax.axis(AxisName::X).set_lim(2.0, None);
+        ax.axis(AxisName::Y).set_lim(5.0, -5.0);
+        assert_eq!(ax.get_lim(AxisName::X), (2.0, 10.5));
+        assert_eq!(ax.get_lim(AxisName::Y), (5.0, -5.0));
     }
 
     #[test]
@@ -737,9 +641,9 @@ mod tests {
     #[test]
     fn keeps_equal_aspect() {
         let mut ax = Axes::new();
-        ax.set_xlim(0.0, 2.0)
-            .set_ylim(0.0, 1.0)
-            .set_aspect(Aspect::Equal);
+        ax.axis(AxisName::X).set_lim(0.0, 2.0);
+        ax.axis(AxisName::Y).set_lim(0.0, 1.0);
+        ax.set_aspect(Aspect::Equal);
         let t = ax.transform(Rect::new(0.0, 0.0, 100.0, 100.0));
         assert_eq!(t.rect, Rect::new(0.0, 25.0, 100.0, 50.0));
     }

@@ -37,7 +37,7 @@ pub use artists::{
     Artist, Bar, Bar3D, BarColor, BarOrientation, EdgeColor, FaceColor, Line, Scatter,
 };
 pub use axes::{Aspect, Axes};
-pub use axis::{Axis, TickDirection, TickParams};
+pub use axis::{Axis, AxisName, TickDirection, TickParams};
 pub use colorbar::Colorbar;
 pub use error::{Error, Result};
 pub use figure::{Figure, SubplotParams};

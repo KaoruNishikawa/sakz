@@ -45,7 +45,7 @@ class TestScatter:
         y = np.linspace(0, 1, 6)
         sc = ax.scatter(x, y, y, s=np.full(6, 5.0), c=y)
         assert len(sc) == 6
-        assert ax.get_xlim() == pytest.approx((-0.25, 5.25))
+        assert ax.get_lim("x") == pytest.approx((-0.25, 5.25))
 
     def test_rejects_2d_arrays(self, ax):
         with pytest.raises(ValueError, match="1-dimensional"):

@@ -7,6 +7,7 @@ use svg::Document;
 
 use crate::artists::{Artist, Drawing, Target};
 use crate::axes::Axes;
+use crate::axis::AxisName;
 use crate::error::{Error, Result};
 use crate::saver::{self, ImageFormat};
 use crate::style::Color;
@@ -103,9 +104,9 @@ impl Figure {
                 ..SubplotParams::default()
             });
         let ax = &mut fig.subplots(1, 1)[0];
-        ax.set_xlim(x0, x1).set_ylim(y0, y1).set_frame_on(false);
-        ax.xaxis().set_visible(false);
-        ax.yaxis().set_visible(false);
+        ax.set_frame_on(false);
+        ax.axis(AxisName::X).set_lim(x0, x1).set_visible(false);
+        ax.axis(AxisName::Y).set_lim(y0, y1).set_visible(false);
         ax.add_artist(drawing);
         fig
     }

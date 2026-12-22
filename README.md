@@ -42,7 +42,7 @@ fig, ax = sakz.subplots(figsize=(6, 4))
 sc = ax.scatter(x, y, c=y, s=40, cmap="viridis", edgecolors="k", label="samples")
 ax.line([0, 10], [0, 10], fmt="k--", label="y = x")  # a matplotlib format string
 fig.colorbar(sc, label="y")
-ax.set_xlabel("x")
+ax.set_label(x="x")
 ax.legend(loc="upper left")
 fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 ```
@@ -57,7 +57,7 @@ ax.bar(["apple", "banana"], [4, 2], width=0.4, offset=0.2, label="2025")
 ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], cmap="viridis")
 ```
 
-Text between dollar signs is math, as in matplotlib: `ax.set_ylabel(r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
+Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
 
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
 

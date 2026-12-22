@@ -26,6 +26,9 @@ ColorLike: TypeAlias = Union[
 ]
 FontWeight: TypeAlias = Literal["normal", "bold"]
 ScaleName: TypeAlias = Literal["linear", "log"]
+AxisName: TypeAlias = Literal["x", "y", "z"]
+#: View limits of an axis, `(min, max)`, where `None` keeps a bound autoscaled.
+Lim: TypeAlias = tuple[Union[float, None], Union[float, None]]
 LegendLoc: TypeAlias = Literal[
     "best",
     "upper right",
@@ -322,51 +325,36 @@ class Axes:
         colors each by its height, through `norm` between `vmin` and `vmax`.
         `shade` darkens the sides. `animate` is as for `scatter`.
         """
-    @overload
-    def set_xlim(self, left: float | None = None, right: float | None = None) -> None: ...
-    @overload
-    def set_xlim(self, left: tuple[float | None, float | None]) -> None: ...
-    @overload
-    def set_ylim(self, bottom: float | None = None, top: float | None = None) -> None: ...
-    @overload
-    def set_ylim(self, bottom: tuple[float | None, float | None]) -> None: ...
-    @overload
-    def set_zlim(self, bottom: float | None = None, top: float | None = None) -> None: ...
-    @overload
-    def set_zlim(self, bottom: tuple[float | None, float | None]) -> None: ...
-    def get_xlim(self) -> tuple[float, float]: ...
-    def get_ylim(self) -> tuple[float, float]: ...
-    def get_zlim(self) -> tuple[float, float]: ...
-    def set_xscale(self, value: ScaleName) -> None: ...
-    def set_yscale(self, value: ScaleName) -> None: ...
-    def set_zscale(self, value: ScaleName) -> None: ...
-    def set_xlabel(
+    def set_lim(
         self,
-        xlabel: str,
         *,
+        x: Lim | None = None,
+        y: Lim | None = None,
+        z: Lim | None = None,
+    ) -> None:
+        """View limits, as `(min, max)` for each axis given. `None` for a bound
+        keeps it autoscaled, and `min > max` inverts the axis."""
+    def get_lim(self, axis: AxisName, /) -> tuple[float, float]:
+        """The view limits of an axis, autoscaled from the data where not set."""
+    def set_scale(
+        self,
+        *,
+        x: ScaleName | None = None,
+        y: ScaleName | None = None,
+        z: ScaleName | None = None,
+    ) -> None: ...
+    def set_label(
+        self,
+        *,
+        x: str | None = None,
+        y: str | None = None,
+        z: str | None = None,
         labelpad: float | None = None,
         fontsize: float | None = None,
         color: ColorLike | None = None,
         fontweight: FontWeight | None = None,
-    ) -> None: ...
-    def set_ylabel(
-        self,
-        ylabel: str,
-        *,
-        labelpad: float | None = None,
-        fontsize: float | None = None,
-        color: ColorLike | None = None,
-        fontweight: FontWeight | None = None,
-    ) -> None: ...
-    def set_zlabel(
-        self,
-        zlabel: str,
-        *,
-        labelpad: float | None = None,
-        fontsize: float | None = None,
-        color: ColorLike | None = None,
-        fontweight: FontWeight | None = None,
-    ) -> None: ...
+    ) -> None:
+        """The label of each axis given, all in the style given."""
     def set_title(
         self,
         label: str,
@@ -375,10 +363,22 @@ class Axes:
         color: ColorLike | None = None,
         fontweight: FontWeight | None = None,
     ) -> None: ...
-    def set_xticks(self, ticks: Sequence[float], labels: Sequence[str] | None = None) -> None: ...
-    def set_yticks(self, ticks: Sequence[float], labels: Sequence[str] | None = None) -> None: ...
-    def set_xticklabels(self, labels: Sequence[str]) -> None: ...
-    def set_yticklabels(self, labels: Sequence[str]) -> None: ...
+    def set_ticks(
+        self,
+        *,
+        x: Floats | None = None,
+        y: Floats | None = None,
+        z: Floats | None = None,
+    ) -> None:
+        """Ticks at these positions on each axis given, instead of chosen ones."""
+    def set_ticklabels(
+        self,
+        *,
+        x: Sequence[str] | None = None,
+        y: Sequence[str] | None = None,
+        z: Sequence[str] | None = None,
+    ) -> None:
+        """Labels for the ticks set by `set_ticks` on each axis given, in order."""
     def grid(self, visible: bool = True, *, axis: Literal["both", "x", "y"] = "both") -> None: ...
     def legend(
         self,

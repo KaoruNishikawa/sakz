@@ -15,7 +15,7 @@ fn main() -> sakz::Result<()> {
     // NOTE: Categories get positions 0, 1, 2, ... on the axis, which labels
     // them; offsets put the series side by side
     let ax = &mut axes[0];
-    let x = ax.xaxis().category_positions(FRUITS);
+    let x = ax.axis(AxisName::X).category_positions(FRUITS);
     for (i, (year, sales)) in [
         ("2024", [12.0, 7.0, 5.0, 9.0]),
         ("2025", [14.0, 9.0, 4.0, 11.0]),
@@ -29,12 +29,12 @@ fn main() -> sakz::Result<()> {
             .label(year);
     }
     ax.set_title("Side by side");
-    ax.set_ylabel("sales");
+    ax.axis(AxisName::Y).set_label("sales");
     ax.legend().loc(LegendLoc::UpperRight);
 
     // NOTE: Each series starts on the top of the ones below
     let ax = &mut axes[1];
-    let x = ax.xaxis().category_positions(FRUITS);
+    let x = ax.axis(AxisName::X).category_positions(FRUITS);
     let mut bottoms = vec![0.0; FRUITS.len()];
     for (region, sales) in [
         ("north", [5.0, 3.0, 2.0, 4.0]),
@@ -54,7 +54,7 @@ fn main() -> sakz::Result<()> {
 
     let ax = &mut axes[2];
     let y = ax
-        .yaxis()
+        .axis(AxisName::Y)
         .category_positions(["Rust", "Python", "C++", "Julia"]);
     ax.barh(y, vec![9.1, 8.4, 6.2, 5.0]).width(0.6).colors([
         "tab:orange",
@@ -63,7 +63,7 @@ fn main() -> sakz::Result<()> {
         "tab:purple",
     ]);
     ax.set_title("Horizontal, a color for each bar");
-    ax.set_xlabel("score");
+    ax.axis(AxisName::X).set_label("score");
 
     // NOTE: z has a row for each y, with a height for each x
     let ax = &mut axes[3];
@@ -80,9 +80,9 @@ fn main() -> sakz::Result<()> {
     ax.bar3d(x, y, z).width(0.7).depth(0.7).cmap("viridis");
     ax.colorbar(0).set_label("height");
     ax.set_title("3D bars over a grid");
-    ax.set_xlabel("x");
-    ax.set_ylabel("y");
-    ax.set_zlabel("z");
+    ax.axis(AxisName::X).set_label("x");
+    ax.axis(AxisName::Y).set_label("y");
+    ax.axis(AxisName::Z).set_label("z");
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/bar.svg")?;

@@ -16,7 +16,7 @@ use pyo3::types::{PyBytes, PyDict, PyMemoryView, PyString, PyTuple};
 use crate::artists::drawing::{Anchor, Arrows, DrawPath, Node, NodeShape, Segment, Stroke};
 use crate::artists::Drawing;
 use crate::axes::{Aspect, Axes};
-use crate::axis::Axis;
+use crate::axis::{Axis, AxisName};
 use crate::error::Error;
 use crate::figure::{Figure, SubplotParams};
 use crate::legend::LegendLoc;
@@ -145,24 +145,8 @@ enum NumberArg {
     Many(Floats),
 }
 
-/// `xlim` arguments: matplotlib accepts `set_xlim(left, right)` and
-/// `set_xlim((left, right))`.
-#[derive(FromPyObject)]
-enum LimArg {
-    Pair((Option<f64>, Option<f64>)),
-    Value(f64),
-}
-
-fn limits(left: Option<LimArg>, right: Option<f64>) -> PyResult<(Option<f64>, Option<f64>)> {
-    match (left, right) {
-        (Some(LimArg::Pair(_)), Some(_)) => Err(PyValueError::new_err(
-            "give the limits either as a (left, right) pair or as two arguments, not both",
-        )),
-        (Some(LimArg::Pair(pair)), None) => Ok(pair),
-        (Some(LimArg::Value(left)), right) => Ok((Some(left), right)),
-        (None, right) => Ok((None, right)),
-    }
-}
+/// View limits of an axis, `(min, max)`, where `None` keeps a bound autoscaled.
+type Lim = (Option<f64>, Option<f64>);
 
 #[derive(FromPyObject)]
 enum AspectArg {
@@ -183,21 +167,37 @@ fn style_label(
     if let Some(color) = color {
         label.color(color.to_color()?);
     }
-    match fontweight {
-        None => {}
-        Some("normal") => {
-            label.bold(false);
-        }
-        Some("bold") => {
-            label.bold(true);
-        }
-        Some(other) => {
-            return Err(PyValueError::new_err(format!(
-                "'{other}' is not a supported fontweight; use 'normal' or 'bold'"
-            )))
-        }
+    if let Some(weight) = fontweight {
+        label.bold(parse_fontweight(weight)?);
     }
     Ok(())
+}
+
+/// Whether a matplotlib `fontweight` is bold.
+fn parse_fontweight(fontweight: &str) -> PyResult<bool> {
+    match fontweight {
+        "normal" => Ok(false),
+        "bold" => Ok(true),
+        other => Err(PyValueError::new_err(format!(
+            "'{other}' is not a supported fontweight; use 'normal' or 'bold'"
+        ))),
+    }
+}
+
+/// The values given for the x, y and z axes, with their names. A method
+/// that sets something on each axis given needs at least one.
+fn per_axis<T>(method: &str, values: [Option<T>; 3]) -> PyResult<Vec<(AxisName, T)>> {
+    let given: Vec<(AxisName, T)> = AxisName::ALL
+        .into_iter()
+        .zip(values)
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect();
+    if given.is_empty() {
+        return Err(PyTypeError::new_err(format!(
+            "{method} needs a value for at least one axis, as x=..., y=... or z=..."
+        )));
+    }
+    Ok(given)
 }
 
 /// A per-point argument must have one value, or one value for each point.
@@ -727,11 +727,11 @@ impl PyAxes {
         self.with(py, |axes| {
             let bar = match orientation {
                 BarOrientation::Vertical => {
-                    let x = positions.on(axes.xaxis());
+                    let x = positions.on(axes.axis(AxisName::X));
                     axes.bar(x, values)
                 }
                 BarOrientation::Horizontal => {
-                    let y = positions.on(axes.yaxis());
+                    let y = positions.on(axes.axis(AxisName::Y));
                     axes.barh(y, values)
                 }
             };
@@ -1206,8 +1206,8 @@ impl PyAxes {
 
         self.with(py, |axes| {
             set_animation(axes, animate);
-            let x = x.on(axes.xaxis());
-            let y = y.on(axes.yaxis());
+            let x = x.on(axes.axis(AxisName::X));
+            let y = y.on(axes.axis(AxisName::Y));
             let bars = axes.bar3d(x, y, z);
             bars.width(width).depth(depth).bottom(bottom).shade(shade);
             apply(bars, color, Bar3D::color);
@@ -1226,122 +1226,87 @@ impl PyAxes {
         })
     }
 
-    #[pyo3(signature = (left=None, right=None))]
-    fn set_xlim(&self, py: Python<'_>, left: Option<LimArg>, right: Option<f64>) -> PyResult<()> {
-        let (min, max) = limits(left, right)?;
-        self.with(py, |axes| {
-            axes.set_xlim(min, max);
-            Ok(())
-        })
-    }
-
-    #[pyo3(signature = (bottom=None, top=None))]
-    fn set_ylim(&self, py: Python<'_>, bottom: Option<LimArg>, top: Option<f64>) -> PyResult<()> {
-        let (min, max) = limits(bottom, top)?;
-        self.with(py, |axes| {
-            axes.set_ylim(min, max);
-            Ok(())
-        })
-    }
-
-    #[pyo3(signature = (bottom=None, top=None))]
-    fn set_zlim(&self, py: Python<'_>, bottom: Option<LimArg>, top: Option<f64>) -> PyResult<()> {
-        let (min, max) = limits(bottom, top)?;
-        self.with(py, |axes| {
-            axes.set_zlim(min, max);
-            Ok(())
-        })
-    }
-
-    /// The x view limits, autoscaled from the data where not set.
-    fn get_xlim(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
-        self.with(py, |axes| Ok(axes.get_xlim()))
-    }
-
-    fn get_ylim(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
-        self.with(py, |axes| Ok(axes.get_ylim()))
-    }
-
-    fn get_zlim(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
-        self.with(py, |axes| Ok(axes.get_zlim()))
-    }
-
-    /// `'linear'` or `'log'`.
-    fn set_xscale(&self, py: Python<'_>, value: &str) -> PyResult<()> {
-        let scale = parse::<Scale>(value)?;
-        self.with(py, |axes| {
-            axes.set_xscale(scale);
-            Ok(())
-        })
-    }
-
-    fn set_yscale(&self, py: Python<'_>, value: &str) -> PyResult<()> {
-        let scale = parse::<Scale>(value)?;
-        self.with(py, |axes| {
-            axes.set_yscale(scale);
-            Ok(())
-        })
-    }
-
-    fn set_zscale(&self, py: Python<'_>, value: &str) -> PyResult<()> {
-        let scale = parse::<Scale>(value)?;
-        self.with(py, |axes| {
-            axes.set_zscale(scale);
-            Ok(())
-        })
-    }
-
-    #[pyo3(signature = (xlabel, *, labelpad=None, fontsize=None, color=None, fontweight=None))]
-    fn set_xlabel(
+    /// View limits, as `(min, max)` for each axis given. `None` for a bound
+    /// keeps it autoscaled, and `min > max` inverts the axis.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_lim(
         &self,
         py: Python<'_>,
-        xlabel: TextArg,
+        x: Option<Lim>,
+        y: Option<Lim>,
+        z: Option<Lim>,
+    ) -> PyResult<()> {
+        let lims = per_axis("set_lim", [x, y, z])?;
+        self.with(py, |axes| {
+            for (name, (min, max)) in lims {
+                axes.axis(name).set_lim(min, max);
+            }
+            Ok(())
+        })
+    }
+
+    /// The view limits of `axis`, `'x'`, `'y'` or `'z'`, autoscaled from
+    /// the data where not set.
+    fn get_lim(&self, py: Python<'_>, axis: &str) -> PyResult<(f64, f64)> {
+        let name = parse::<AxisName>(axis)?;
+        self.with(py, |axes| Ok(axes.get_lim(name)))
+    }
+
+    /// The scale of each axis given, `'linear'` or `'log'`.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_scale(
+        &self,
+        py: Python<'_>,
+        x: Option<&str>,
+        y: Option<&str>,
+        z: Option<&str>,
+    ) -> PyResult<()> {
+        let scales = per_axis("set_scale", [x, y, z])?
+            .into_iter()
+            .map(|(name, scale)| Ok((name, parse::<Scale>(scale)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        self.with(py, |axes| {
+            for (name, scale) in scales {
+                axes.axis(name).set_scale(scale);
+            }
+            Ok(())
+        })
+    }
+
+    /// The label of each axis given, all in the style given.
+    #[pyo3(signature = (
+        *, x=None, y=None, z=None, labelpad=None, fontsize=None, color=None, fontweight=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn set_label(
+        &self,
+        py: Python<'_>,
+        x: Option<TextArg>,
+        y: Option<TextArg>,
+        z: Option<TextArg>,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
     ) -> PyResult<()> {
+        let labels = per_axis("set_label", [x, y, z])?;
+        let color = color.map(|c| c.to_color()).transpose()?;
         self.with(py, |axes| {
-            if let Some(pad) = labelpad {
-                axes.xaxis().set_labelpad(pad);
+            for (name, text) in labels {
+                let axis = axes.axis(name);
+                if let Some(pad) = labelpad {
+                    axis.set_labelpad(pad);
+                }
+                let label = axis.set_label(text.0);
+                apply(label, fontsize, Label::fontsize);
+                apply(label, color, Label::color);
+                apply(
+                    label,
+                    fontweight.map(parse_fontweight).transpose()?,
+                    Label::bold,
+                );
             }
-            style_label(axes.set_xlabel(xlabel.0), fontsize, color, fontweight)
-        })
-    }
-
-    #[pyo3(signature = (ylabel, *, labelpad=None, fontsize=None, color=None, fontweight=None))]
-    fn set_ylabel(
-        &self,
-        py: Python<'_>,
-        ylabel: TextArg,
-        labelpad: Option<f64>,
-        fontsize: Option<f64>,
-        color: Option<ColorArg>,
-        fontweight: Option<&str>,
-    ) -> PyResult<()> {
-        self.with(py, |axes| {
-            if let Some(pad) = labelpad {
-                axes.yaxis().set_labelpad(pad);
-            }
-            style_label(axes.set_ylabel(ylabel.0), fontsize, color, fontweight)
-        })
-    }
-
-    #[pyo3(signature = (zlabel, *, labelpad=None, fontsize=None, color=None, fontweight=None))]
-    fn set_zlabel(
-        &self,
-        py: Python<'_>,
-        zlabel: TextArg,
-        labelpad: Option<f64>,
-        fontsize: Option<f64>,
-        color: Option<ColorArg>,
-        fontweight: Option<&str>,
-    ) -> PyResult<()> {
-        self.with(py, |axes| {
-            if let Some(pad) = labelpad {
-                axes.zaxis().set_labelpad(pad);
-            }
-            style_label(axes.set_zlabel(zlabel.0), fontsize, color, fontweight)
+            Ok(())
         })
     }
 
@@ -1359,54 +1324,38 @@ impl PyAxes {
         })
     }
 
-    /// Ticks at fixed positions, optionally with labels.
-    #[pyo3(signature = (ticks, labels=None))]
-    fn set_xticks(
+    /// Ticks at these positions on each axis given, instead of chosen ones.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_ticks(
         &self,
         py: Python<'_>,
-        ticks: Vec<f64>,
-        labels: Option<Vec<TextArg>>,
+        x: Option<Floats>,
+        y: Option<Floats>,
+        z: Option<Floats>,
     ) -> PyResult<()> {
-        let labels = labels.map(texts);
-        check_tick_labels(&ticks, labels.as_deref())?;
+        let ticks = per_axis("set_ticks", [x, y, z])?;
         self.with(py, |axes| {
-            axes.set_xticks(ticks);
-            if let Some(labels) = labels {
-                axes.set_xticklabels(labels);
+            for (name, Floats(values)) in ticks {
+                axes.axis(name).set_ticks(values);
             }
             Ok(())
         })
     }
 
-    #[pyo3(signature = (ticks, labels=None))]
-    fn set_yticks(
+    /// Labels for the ticks set by `set_ticks` on each axis given, in order.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_ticklabels(
         &self,
         py: Python<'_>,
-        ticks: Vec<f64>,
-        labels: Option<Vec<TextArg>>,
+        x: Option<Vec<TextArg>>,
+        y: Option<Vec<TextArg>>,
+        z: Option<Vec<TextArg>>,
     ) -> PyResult<()> {
-        let labels = labels.map(texts);
-        check_tick_labels(&ticks, labels.as_deref())?;
+        let labels = per_axis("set_ticklabels", [x, y, z])?;
         self.with(py, |axes| {
-            axes.set_yticks(ticks);
-            if let Some(labels) = labels {
-                axes.set_yticklabels(labels);
+            for (name, labels) in labels {
+                axes.axis(name).set_ticklabels(texts(labels));
             }
-            Ok(())
-        })
-    }
-
-    /// Labels for the ticks set by `set_xticks`.
-    fn set_xticklabels(&self, py: Python<'_>, labels: Vec<TextArg>) -> PyResult<()> {
-        self.with(py, |axes| {
-            axes.set_xticklabels(texts(labels));
-            Ok(())
-        })
-    }
-
-    fn set_yticklabels(&self, py: Python<'_>, labels: Vec<TextArg>) -> PyResult<()> {
-        self.with(py, |axes| {
-            axes.set_yticklabels(texts(labels));
             Ok(())
         })
     }
@@ -1426,10 +1375,10 @@ impl PyAxes {
         };
         self.with(py, |axes| {
             if x {
-                axes.xaxis().grid(visible);
+                axes.axis(AxisName::X).grid(visible);
             }
             if y {
-                axes.yaxis().grid(visible);
+                axes.axis(AxisName::Y).grid(visible);
             }
             Ok(())
         })
@@ -1511,10 +1460,10 @@ impl PyAxes {
         }
         self.with(py, |axes| {
             if let Some(x) = x {
-                axes.xaxis().set_margin(x);
+                axes.axis(AxisName::X).set_margin(x);
             }
             if let Some(y) = y {
-                axes.yaxis().set_margin(y);
+                axes.axis(AxisName::Y).set_margin(y);
             }
             Ok(())
         })
@@ -1593,21 +1542,10 @@ impl PyAxes {
 }
 
 fn show_axis(axes: &mut Axes, visible: bool) {
-    axes.xaxis().set_visible(visible);
-    axes.yaxis().set_visible(visible);
-    axes.zaxis().set_visible(visible);
+    axes.axis(AxisName::X).set_visible(visible);
+    axes.axis(AxisName::Y).set_visible(visible);
+    axes.axis(AxisName::Z).set_visible(visible);
     axes.set_frame_on(visible);
-}
-
-fn check_tick_labels(ticks: &[f64], labels: Option<&[String]>) -> PyResult<()> {
-    match labels {
-        Some(labels) if labels.len() != ticks.len() => Err(PyValueError::new_err(format!(
-            "there are {} ticks, but {} labels",
-            ticks.len(),
-            labels.len()
-        ))),
-        _ => Ok(()),
-    }
 }
 
 /// Call `setter` on `target` if `value` was given.
