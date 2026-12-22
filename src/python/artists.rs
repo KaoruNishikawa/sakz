@@ -1,0 +1,331 @@
+//! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`
+//! and `Colorbar`.
+
+use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
+
+use crate::style::Colormap;
+use crate::{Artist, Bar, Bar3D, Line, Scatter};
+
+use super::args::{
+    check_alpha, check_not_negative, parse_linestyle, parse_marker, style_label, ColorArg, TextArg,
+};
+use super::figure::PyFigure;
+
+/// Where an artist is: the `artist`-th of the `axes`-th axes of a figure.
+pub(super) struct ArtistRef {
+    pub(super) figure: Py<PyFigure>,
+    pub(super) generation: u64,
+    pub(super) axes: usize,
+    pub(super) artist: usize,
+}
+
+impl ArtistRef {
+    /// Run `f` on the artist, which is an `A`.
+    fn with<A: Artist, R>(&self, py: Python<'_>, f: impl FnOnce(&mut A) -> R) -> PyResult<R> {
+        let mut fig = self.figure.bind(py).try_borrow_mut()?;
+        let axes = fig.axes_mut(self.generation, self.axes)?;
+        let artist = axes
+            .artist_mut::<A>(self.artist)
+            .expect("the handle points to an artist of its type");
+        Ok(f(artist))
+    }
+}
+
+/// A line, returned by `Axes.line`.
+#[pyclass(name = "Line", module = "sakz")]
+pub struct PyLine {
+    pub(super) at: ArtistRef,
+}
+
+impl PyLine {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Line) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyLine {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |l| Artist::label(l).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |l| {
+            l.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |l| {
+            l.color(color);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |line| {
+            line.linewidth(width);
+        })
+    }
+
+    fn set_linestyle(&self, py: Python<'_>, style: &str) -> PyResult<()> {
+        let dash = parse_linestyle(style)?;
+        self.with(py, |line| {
+            line.linestyle(dash);
+        })
+    }
+
+    fn set_marker(&self, py: Python<'_>, marker: &str) -> PyResult<()> {
+        let marker = parse_marker(marker)?;
+        self.with(py, |l| match marker {
+            Some(marker) => {
+                l.marker(marker);
+            }
+            None => {
+                l.remove_marker();
+            }
+        })
+    }
+
+    fn set_markersize(&self, py: Python<'_>, size: f64) -> PyResult<()> {
+        check_not_negative("markersize", Some(size))?;
+        self.with(py, |line| {
+            line.markersize(size);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |l| {
+            l.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |l| {
+            l.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |l| l.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |l| format!("<Line of {} points>", l.len()))
+    }
+}
+
+/// A scatter plot, returned by `Axes.scatter`.
+#[pyclass(name = "Scatter", module = "sakz")]
+pub struct PyScatter {
+    pub(super) at: ArtistRef,
+}
+
+impl PyScatter {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Scatter) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyScatter {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |s| Artist::label(s).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |s| {
+            s.label(label.0);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |s| {
+            s.alpha(alpha);
+        })
+    }
+
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |s| {
+            s.colormap(colormap);
+        })
+    }
+
+    /// The values mapped to the ends of the colormap; `None` for an end keeps
+    /// it at the lowest or highest value.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |s| {
+            s.color_range(min, max);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |s| {
+            s.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |s| s.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |s| format!("<Scatter of {} points>", s.len()))
+    }
+}
+
+/// Bars, returned by `Axes.bar` and `Axes.barh`.
+#[pyclass(name = "Bar", module = "sakz")]
+pub struct PyBar {
+    pub(super) at: ArtistRef,
+}
+
+impl PyBar {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Bar) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyBar {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |b| Artist::label(b).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |b| {
+            b.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.color(color);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |b| {
+            b.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |b| {
+            b.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |b| b.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |b| format!("<Bar of {} bars>", b.len()))
+    }
+}
+
+/// 3D bars, returned by `Axes.bar3d`.
+#[pyclass(name = "Bar3D", module = "sakz")]
+pub struct PyBar3D {
+    pub(super) at: ArtistRef,
+}
+
+impl PyBar3D {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Bar3D) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyBar3D {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |b| Artist::label(b).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |b| {
+            b.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.color(color);
+        })
+    }
+
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |b| {
+            b.colormap(colormap);
+        })
+    }
+
+    /// The heights mapped to the ends of the colormap; `None` for an end keeps
+    /// it at the lowest or highest height.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |b| {
+            b.color_range(min, max);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |b| {
+            b.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |b| {
+            b.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |b| b.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |b| format!("<Bar3D of {} bars>", b.len()))
+    }
+}
+
+/// A colorbar, returned by `Figure.colorbar`.
+#[pyclass(name = "Colorbar", module = "sakz")]
+pub struct PyColorbar {
+    pub(super) figure: Py<PyFigure>,
+    pub(super) generation: u64,
+    pub(super) axes: usize,
+}
+
+#[pymethods]
+impl PyColorbar {
+    #[pyo3(signature = (label, *, fontsize=None, color=None, fontweight=None))]
+    fn set_label(
+        &self,
+        py: Python<'_>,
+        label: TextArg,
+        fontsize: Option<f64>,
+        color: Option<ColorArg>,
+        fontweight: Option<&str>,
+    ) -> PyResult<()> {
+        let mut fig = self.figure.bind(py).try_borrow_mut()?;
+        let colorbar = fig
+            .axes_mut(self.generation, self.axes)?
+            .colorbar_mut()
+            .ok_or_else(|| PyRuntimeError::new_err("the colorbar was removed"))?;
+        style_label(colorbar.set_label(label.0), fontsize, color, fontweight)
+    }
+}
