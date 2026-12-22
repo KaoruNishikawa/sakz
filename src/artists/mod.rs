@@ -5,18 +5,22 @@
 //! type, implement [`Artist`] and add a method that creates it on
 //! [`Axes`](crate::Axes).
 
+mod bar;
+mod bar3d;
 pub mod drawing;
 mod line;
 mod scatter;
 
 use std::any::Any;
 
-use svg::node::element::Group;
+use svg::node::element::{Group, Path};
 
 use crate::projection::Projection3D;
-use crate::style::ColorMapping;
-use crate::transform::{DataLimits, Scale, Transform};
+use crate::style::{Color, ColorMapping};
+use crate::transform::{DataLimits, Interval, Scale, Transform};
 
+pub use bar::{Bar, BarOrientation};
+pub use bar3d::{Bar3D, BarColor};
 pub use drawing::Drawing;
 pub use line::Line;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
@@ -91,6 +95,32 @@ pub trait Artist: Any + Send + Sync {
     /// How the artist maps values to colors, if it does, for a colorbar.
     fn color_mapping(&self) -> Option<ColorMapping> {
         None
+    }
+
+    /// Values of x, y and z that autoscaling does not pad past, such as the
+    /// base of bars: an axis whose data starts or ends at one of them starts
+    /// or ends exactly there.
+    fn sticky_edges(&self) -> [Vec<f64>; 3] {
+        Default::default()
+    }
+}
+
+/// The lowest and highest of `values` that can be shown on `scale`, or
+/// `None` if there are none.
+pub(crate) fn span(values: &mut dyn Iterator<Item = f64>, scale: Scale) -> Option<Interval> {
+    values.filter(|v| scale.is_valid(*v)).fold(None, |span, v| {
+        Some(span.map_or((v, v), |(lo, hi): Interval| (lo.min(v), hi.max(v))))
+    })
+}
+
+/// Paint `attribute`, `"fill"` or `"stroke"`, of a path with `color`,
+/// with its opacity if it is not opaque.
+pub(crate) fn paint(path: Path, attribute: &str, color: Color) -> Path {
+    let path = path.set(attribute, color.to_hex_rgb());
+    if color.a < 1.0 {
+        path.set(format!("{attribute}-opacity"), color.a)
+    } else {
+        path
     }
 }
 

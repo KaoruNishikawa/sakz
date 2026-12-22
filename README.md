@@ -49,6 +49,14 @@ fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 
 Pass `x, y, z` to `plot` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
+Bars take numbers or names of categories as positions. `bottom=` stacks them, and `offset=` puts series side by side. `bar3d` shows a value for each point of a grid, with `z` given as rows, one for each y:
+
+```python
+ax.bar(["apple", "banana"], [3, 5], width=0.4, offset=-0.2, label="2024")
+ax.bar(["apple", "banana"], [4, 2], width=0.4, offset=0.2, label="2025")
+ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], cmap="viridis")
+```
+
 Text between dollar signs is math, as in matplotlib: `ax.set_ylabel(r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
 
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.

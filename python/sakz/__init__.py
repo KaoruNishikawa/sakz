@@ -11,13 +11,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, overload
 
-from ._sakz import Axes, Colorbar, Figure, Line, Scatter, preview_format
+from ._sakz import Axes, Bar, Bar3D, Colorbar, Figure, Line, Scatter, preview_format
 
 if TYPE_CHECKING:
     from ._sakz import ColorLike
 
 __all__ = [
     "Axes",
+    "Bar",
+    "Bar3D",
     "Colorbar",
     "Figure",
     "Line",

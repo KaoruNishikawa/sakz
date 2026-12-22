@@ -33,7 +33,9 @@ mod raster;
 mod saver;
 mod ticks;
 
-pub use artists::{Artist, EdgeColor, FaceColor, Line, Scatter};
+pub use artists::{
+    Artist, Bar, Bar3D, BarColor, BarOrientation, EdgeColor, FaceColor, Line, Scatter,
+};
 pub use axes::{Aspect, Axes};
 pub use axis::{Axis, TickDirection, TickParams};
 pub use colorbar::Colorbar;

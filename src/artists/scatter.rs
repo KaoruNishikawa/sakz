@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use svg::node::element::{Group, Path};
 
-use super::{px, Artist, RenderContext, Target};
+use super::{paint, px, Artist, RenderContext, Target};
 use crate::projection::Point3;
 use crate::raster::{self, Layer, Stamp};
 use crate::style::{Color, ColorMapping, Colormap, Marker, Norm, TAB10};
@@ -378,11 +378,11 @@ impl Scatter {
             (None, Some(face))
         };
         path = match fill {
-            Some(fill) => with_paint(path, "fill", fill),
+            Some(fill) => paint(path, "fill", fill),
             None => path.set("fill", "none"),
         };
         if let Some(stroke) = stroke.filter(|_| self.linewidth > 0.0) {
-            path = with_paint(path, "stroke", stroke);
+            path = paint(path, "stroke", stroke);
         }
         Some(path)
     }
@@ -460,15 +460,6 @@ impl Scatter {
         Group::new()
             .set("stroke-width", px(ctx.points_to_px(self.linewidth)))
             .set("stroke-linejoin", "round")
-    }
-}
-
-fn with_paint(path: Path, attribute: &str, color: Color) -> Path {
-    let path = path.set(attribute, color.to_hex_rgb());
-    if color.a < 1.0 {
-        path.set(format!("{attribute}-opacity"), color.a)
-    } else {
-        path
     }
 }
 

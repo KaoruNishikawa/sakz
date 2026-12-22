@@ -126,14 +126,35 @@ impl Projection3D {
         (x * cos_a + y * sin_a) * cos_e + z * sin_e
     }
 
+    /// The number of frames of a turn, or `None` without rotation.
+    pub(crate) fn frame_count(&self) -> Option<usize> {
+        self.view.rotation.map(|r| r.frames.max(1))
+    }
+
+    /// The azimuth at frame `k` of the rotation, which may be between
+    /// frames; the view's azimuth without rotation.
+    pub(crate) fn azimuth_at(&self, k: f64) -> f64 {
+        match self.view.rotation {
+            Some(rotation) => {
+                let step = 360.0 * rotation.period.signum() / rotation.frames.max(1) as f64;
+                self.view.azim + step * k
+            }
+            None => self.view.azim,
+        }
+    }
+
+    /// Pixel position of a point of the unit box at frame `k`.
+    pub(crate) fn project_unit_at_frame(&self, u: Point3, k: usize) -> (f64, f64) {
+        self.project_at(u, self.azimuth_at(k as f64))
+    }
+
     /// Pixel positions of a point of the unit box over one turn, from the
     /// first frame back to it, or `None` without rotation.
     fn frames(&self, u: Point3) -> Option<Vec<(f64, f64)>> {
-        let rotation = self.view.rotation?;
-        let step = 360.0 * rotation.period.signum() / rotation.frames.max(1) as f64;
+        let frames = self.frame_count()?;
         Some(
-            (0..=rotation.frames)
-                .map(|k| self.project_at(u, self.view.azim + step * k as f64))
+            (0..=frames)
+                .map(|k| self.project_unit_at_frame(u, k))
                 .collect(),
         )
     }
@@ -141,6 +162,15 @@ impl Projection3D {
     fn duration(&self) -> String {
         let period = self.view.rotation.map_or(0.0, |r| r.period.abs());
         format!("{period}s")
+    }
+
+    /// An animation of `attribute` through `values`, one turn long, repeated.
+    fn animate(&self, attribute: &str, values: String) -> Animate {
+        Animate::new()
+            .set("attributeName", attribute)
+            .set("values", values)
+            .set("dur", self.duration())
+            .set("repeatCount", "indefinite")
     }
 
     /// Animation moving an element that is drawn at the first frame's position
@@ -162,25 +192,67 @@ impl Projection3D {
     /// points at the first frame's positions, with [`polyline_d`], along with
     /// the rotation.
     pub fn animate_polyline(&self, runs: &[Vec<Point3>]) -> Option<Animate> {
-        let rotation = self.view.rotation?;
-        let frames: Vec<Vec<Vec<(f64, f64)>>> = runs
+        let units: Vec<Vec<Point3>> = runs
             .iter()
-            .map(|run| {
-                run.iter()
-                    .map(|p| self.frames(self.unit_point(*p)?))
-                    .collect::<Option<_>>()
-            })
+            .map(|run| run.iter().map(|p| self.unit_point(*p)).collect())
             .collect::<Option<_>>()?;
-        let values = join(
-            (0..=rotation.frames)
-                .map(|k| polyline_d(frames.iter().map(|run| run.iter().map(move |f| f[k])))),
+        let keyframes: Vec<usize> = (0..=self.frame_count()?).collect();
+        self.animate_unit_polyline(&units, &keyframes)
+    }
+
+    /// Animation of the `d` attribute of a path drawn through runs of points
+    /// of the unit box, with [`polyline_d`], along with the rotation. The
+    /// positions are computed at `keyframes` only: frame numbers in
+    /// increasing order, from 0 to [`Projection3D::frame_count`]. The path
+    /// moves straight between them, so frames may be left out where it is
+    /// hidden.
+    pub(crate) fn animate_unit_polyline(
+        &self,
+        runs: &[Vec<Point3>],
+        keyframes: &[usize],
+    ) -> Option<Animate> {
+        let frames = self.frame_count()?;
+        let values = join(keyframes.iter().map(|&k| {
+            polyline_d(
+                runs.iter()
+                    .map(|run| run.iter().map(move |u| self.project_unit_at_frame(*u, k))),
+            )
+        }));
+        let animation = self.animate("d", values);
+        if keyframes.len() == frames + 1 {
+            return Some(animation);
+        }
+        let times = join(
+            keyframes
+                .iter()
+                .map(|&k| (k as f64 / frames as f64).to_string()),
+        );
+        Some(animation.set("keyTimes", times))
+    }
+
+    /// Animation of the `visibility` attribute, given whether the element is
+    /// seen between each frame and the next, along with the rotation.
+    pub(crate) fn animate_visibility(&self, visible: &[bool]) -> Option<Animate> {
+        let frames = self.frame_count()?;
+        // NOTE: Discrete values hold from their key time to the next, so
+        // only the frames where the visibility changes are needed
+        let changes: Vec<(usize, bool)> = visible
+            .iter()
+            .enumerate()
+            .filter(|(k, v)| *k == 0 || visible[k - 1] != **v)
+            .map(|(k, v)| (k, *v))
+            .collect();
+        let names = |v: bool| if v { "visible" } else { "hidden" };
+        let values = join(changes.iter().map(|(_, v)| names(*v).to_owned()));
+        let times = join(
+            changes
+                .iter()
+                .map(|(k, _)| (*k as f64 / frames as f64).to_string()),
         );
         Some(
-            Animate::new()
-                .set("attributeName", "d")
-                .set("values", values)
-                .set("dur", self.duration())
-                .set("repeatCount", "indefinite"),
+            self.animate("visibility", values)
+                .set("calcMode", "discrete")
+                .set("keyTimes", times),
         )
     }
 
@@ -194,19 +266,12 @@ impl Projection3D {
         offset: (f64, f64),
     ) -> Option<[Animate; 2]> {
         let frames = self.frames(u)?;
-        let animate = |name: &str, values: String| {
-            Animate::new()
-                .set("attributeName", name)
-                .set("values", values)
-                .set("dur", self.duration())
-                .set("repeatCount", "indefinite")
-        };
         Some([
-            animate(
+            self.animate(
                 x_name,
                 join(frames.iter().map(|(x, _)| px(x + offset.0).to_string())),
             ),
-            animate(
+            self.animate(
                 y_name,
                 join(frames.iter().map(|(_, y)| px(y + offset.1).to_string())),
             ),

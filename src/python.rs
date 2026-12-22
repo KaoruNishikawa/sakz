@@ -1,8 +1,8 @@
 //! Python bindings, built with the `python` feature into `sakz._sakz`.
 //!
 //! The classes mirror matplotlib's: a [`PyFigure`] owns the Rust [`Figure`],
-//! and [`PyAxes`], [`PyLine`], [`PyScatter`] and [`PyColorbar`] are handles that point
-//! into it. [`PyDrawing`] holds the paths and nodes behind `sakz.tikz.Canvas`. Arguments are checked here, so that invalid input raises a Python
+//! and [`PyAxes`], [`PyLine`], [`PyScatter`], [`PyBar`], [`PyBar3D`] and
+//! [`PyColorbar`] are handles that point into it. [`PyDrawing`] holds the paths and nodes behind `sakz.tikz.Canvas`. Arguments are checked here, so that invalid input raises a Python
 //! exception instead of reaching a panicking Rust setter.
 
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use pyo3::types::{PyBytes, PyDict, PyMemoryView, PyString, PyTuple};
 use crate::artists::drawing::{Anchor, Arrows, DrawPath, Node, NodeShape, Segment, Stroke};
 use crate::artists::Drawing;
 use crate::axes::{Aspect, Axes};
+use crate::axis::Axis;
 use crate::error::Error;
 use crate::figure::{Figure, SubplotParams};
 use crate::legend::LegendLoc;
@@ -24,7 +25,7 @@ use crate::saver::ImageFormat;
 use crate::style::{Color, Colormap, Dash, LineFormat, Marker, Norm};
 use crate::text::{Label, RichText};
 use crate::transform::Scale;
-use crate::{Artist, EdgeColor, Line, Scatter};
+use crate::{Artist, Bar, Bar3D, BarOrientation, EdgeColor, Line, Scatter};
 
 impl From<Error> for PyErr {
     fn from(err: Error) -> Self {
@@ -137,9 +138,9 @@ impl<'py> FromPyObject<'_, 'py> for Floats {
     }
 }
 
-/// Matplotlib's `s`: one marker area, or one for each point.
+/// One number, or one for each item, as matplotlib's `s` or `bottom`.
 #[derive(FromPyObject)]
-enum SizeArg {
+enum NumberArg {
     One(f64),
     Many(Floats),
 }
@@ -263,6 +264,76 @@ fn edge_arg(edgecolors: &Bound<'_, PyAny>, n: usize) -> PyResult<EdgeColor> {
     Err(PyValueError::new_err(
         "'edgecolors' must be 'face', 'none', a color, or a sequence of colors",
     ))
+}
+
+/// One color, or a color for each item.
+#[derive(FromPyObject)]
+enum ColorsArg {
+    One(ColorArg),
+    Many(Vec<ColorArg>),
+}
+
+/// Positions of bars: numbers, or names of categories, placed on the axis
+/// with `Axis::category_positions`.
+#[derive(FromPyObject)]
+enum PositionsArg {
+    Values(Floats),
+    Names(Vec<String>),
+}
+
+impl PositionsArg {
+    fn len(&self) -> usize {
+        match self {
+            PositionsArg::Values(Floats(values)) => values.len(),
+            PositionsArg::Names(names) => names.len(),
+        }
+    }
+
+    /// The positions on `axis`, adding the names not yet on it.
+    fn on(self, axis: &mut Axis) -> Vec<f64> {
+        match self {
+            PositionsArg::Values(Floats(values)) => values,
+            PositionsArg::Names(names) => axis.category_positions(names),
+        }
+    }
+}
+
+/// The keyword arguments `bar` and `barh` share, checked.
+struct BarArgs {
+    thickness: f64,
+    base: Option<NumberArg>,
+    offset: f64,
+    color: Option<ColorsArg>,
+    edgecolor: Option<ColorArg>,
+    linewidth: Option<f64>,
+    alpha: Option<f64>,
+    label: Option<TextArg>,
+    zorder: Option<f64>,
+}
+
+/// An artist whose colors a colorbar can show.
+#[derive(FromPyObject)]
+enum Mappable<'py> {
+    Scatter(PyRef<'py, PyScatter>),
+    Bar3D(PyRef<'py, PyBar3D>),
+}
+
+impl Mappable<'_> {
+    fn at(&self) -> &ArtistRef {
+        match self {
+            Mappable::Scatter(scatter) => &scatter.at,
+            Mappable::Bar3D(bars) => &bars.at,
+        }
+    }
+}
+
+fn check_not_negative(name: &str, value: Option<f64>) -> PyResult<()> {
+    if value.is_some_and(|v| v < 0.0) {
+        return Err(PyValueError::new_err(format!(
+            "{name} must not be negative"
+        )));
+    }
+    Ok(())
 }
 
 /// A figure: the whole image, holding one or more axes in a grid.
@@ -437,14 +508,12 @@ impl PyFigure {
     #[pyo3(signature = (mappable, *, label=None))]
     fn colorbar(
         slf: &Bound<'_, Self>,
-        mappable: PyRef<'_, PyScatter>,
+        mappable: Mappable<'_>,
         label: Option<TextArg>,
     ) -> PyResult<PyColorbar> {
-        let at = &mappable.at;
+        let at = mappable.at();
         if !at.figure.is(slf) {
-            return Err(PyValueError::new_err(
-                "the scatter plot is in another figure",
-            ));
+            return Err(PyValueError::new_err("the artist is in another figure"));
         }
         let handle = PyColorbar {
             figure: slf.clone().unbind(),
@@ -458,9 +527,13 @@ impl PyFigure {
             .nth(at.artist)
             .is_some_and(|a| a.color_mapping().is_some());
         if !has_values {
-            return Err(PyValueError::new_err(
-                "the scatter plot has no values to map to colors; give it 'c' as numbers",
-            ));
+            let hint = match mappable {
+                Mappable::Scatter(_) => {
+                    "the scatter plot has no values to map to colors; give it 'c' as numbers"
+                }
+                Mappable::Bar3D(_) => "the bars are not colored by height; give them a 'cmap'",
+            };
+            return Err(PyValueError::new_err(hint));
         }
         let colorbar = axes.colorbar(at.artist);
         if let Some(label) = label {
@@ -614,6 +687,77 @@ impl PyAxes {
     }
 }
 
+impl PyAxes {
+    /// Add the bars of `bar` and `barh`.
+    fn add_bars(
+        &self,
+        py: Python<'_>,
+        orientation: BarOrientation,
+        positions: PositionsArg,
+        values: Vec<f64>,
+        args: BarArgs,
+    ) -> PyResult<PyBar> {
+        let n = positions.len();
+        if values.len() != n {
+            return Err(PyValueError::new_err(format!(
+                "positions and values must have the same length, got {n} and {}",
+                values.len()
+            )));
+        }
+        let (thickness_name, base_name) = match orientation {
+            BarOrientation::Vertical => ("width", "bottom"),
+            BarOrientation::Horizontal => ("height", "left"),
+        };
+        check_not_negative(thickness_name, Some(args.thickness))?;
+        if let Some(NumberArg::Many(Floats(bases))) = &args.base {
+            check_len(base_name, bases.len(), n)?;
+        }
+        let color = match args.color {
+            Some(ColorsArg::One(color)) => Some(vec![color.to_color()?]),
+            Some(ColorsArg::Many(colors_arg)) => {
+                check_len("color", colors_arg.len(), n)?;
+                Some(colors(&colors_arg)?)
+            }
+            None => None,
+        };
+        let edgecolor = args.edgecolor.map(|c| c.to_color()).transpose()?;
+        check_not_negative("linewidth", args.linewidth)?;
+        check_alpha(args.alpha)?;
+
+        self.with(py, |axes| {
+            let bar = match orientation {
+                BarOrientation::Vertical => {
+                    let x = positions.on(axes.xaxis());
+                    axes.bar(x, values)
+                }
+                BarOrientation::Horizontal => {
+                    let y = positions.on(axes.yaxis());
+                    axes.barh(y, values)
+                }
+            };
+            bar.width(args.thickness).offset(args.offset);
+            match args.base {
+                Some(NumberArg::One(base)) => {
+                    bar.bottom(base);
+                }
+                Some(NumberArg::Many(Floats(bases))) => {
+                    bar.bottoms(bases);
+                }
+                None => {}
+            }
+            apply(bar, color, |b, c| b.colors(c));
+            apply(bar, edgecolor, Bar::edgecolor);
+            apply(bar, args.linewidth, Bar::linewidth);
+            apply(bar, args.alpha, Bar::alpha);
+            apply(bar, args.label.map(|l| l.0), Bar::label);
+            apply(bar, args.zorder, Bar::zorder);
+            Ok(PyBar {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+}
+
 fn check_alpha(alpha: Option<f64>) -> PyResult<()> {
     match alpha {
         Some(alpha) if !(0.0..=1.0).contains(&alpha) => Err(PyValueError::new_err(format!(
@@ -741,7 +885,7 @@ impl PyAxes {
         x: Floats,
         y: Floats,
         z: Option<Floats>,
-        s: Option<SizeArg>,
+        s: Option<NumberArg>,
         c: Option<&Bound<'_, PyAny>>,
         marker: Option<&str>,
         cmap: Option<&str>,
@@ -779,7 +923,7 @@ impl PyAxes {
             },
             (None, None) => None,
         };
-        if let Some(SizeArg::Many(Floats(sizes))) = &s {
+        if let Some(NumberArg::Many(Floats(sizes))) = &s {
             check_len("s", sizes.len(), n)?;
         }
         check_alpha(alpha)?;
@@ -798,10 +942,10 @@ impl PyAxes {
                 None => axes.scatter(data.x, data.y),
             };
             match s {
-                Some(SizeArg::One(size)) => {
+                Some(NumberArg::One(size)) => {
                     scatter.size(size);
                 }
-                Some(SizeArg::Many(Floats(sizes))) => {
+                Some(NumberArg::Many(Floats(sizes))) => {
                     scatter.sizes(sizes);
                 }
                 None => {}
@@ -917,6 +1061,169 @@ impl PyAxes {
             Ok(vec![PyLine {
                 at: self.last_artist(py, axes),
             }])
+        })
+    }
+
+    /// Vertical bars of `height` at the positions `x`: numbers, or names of
+    /// categories, placed in the order they are first given and labeled on
+    /// the axis.
+    ///
+    /// `width` is the size of the bars along x and `bottom` where they
+    /// start, one value or one for each bar, as for stacking bars. `offset`
+    /// shifts them along x, as for bars side by side at the same positions.
+    /// `color` is one color or one for each bar.
+    #[pyo3(signature = (
+        x, height, /, *, width=0.8, bottom=None, offset=0.0, color=None, edgecolor=None,
+        linewidth=None, alpha=None, label=None, zorder=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn bar(
+        &self,
+        py: Python<'_>,
+        x: PositionsArg,
+        height: Floats,
+        width: f64,
+        bottom: Option<NumberArg>,
+        offset: f64,
+        color: Option<ColorsArg>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+    ) -> PyResult<PyBar> {
+        let args = BarArgs {
+            thickness: width,
+            base: bottom,
+            offset,
+            color,
+            edgecolor,
+            linewidth,
+            alpha,
+            label,
+            zorder,
+        };
+        self.add_bars(py, BarOrientation::Vertical, x, height.0, args)
+    }
+
+    /// Horizontal bars of `width` at the positions `y`. `height` is their
+    /// size along y and `left` where they start; the rest is as for `bar`.
+    #[pyo3(signature = (
+        y, width, /, *, height=0.8, left=None, offset=0.0, color=None, edgecolor=None,
+        linewidth=None, alpha=None, label=None, zorder=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn barh(
+        &self,
+        py: Python<'_>,
+        y: PositionsArg,
+        width: Floats,
+        height: f64,
+        left: Option<NumberArg>,
+        offset: f64,
+        color: Option<ColorsArg>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+    ) -> PyResult<PyBar> {
+        let args = BarArgs {
+            thickness: height,
+            base: left,
+            offset,
+            color,
+            edgecolor,
+            linewidth,
+            alpha,
+            label,
+            zorder,
+        };
+        self.add_bars(py, BarOrientation::Horizontal, y, width.0, args)
+    }
+
+    /// 3D bars over the grid of `x` and `y`: `z[j][i]` high at `(x[i], y[j])`,
+    /// so `z` has a row for each y. `x` and `y` are numbers, or names of
+    /// categories as for `bar`.
+    ///
+    /// `width` and `depth` are the sizes of the bars along x and y, and
+    /// `bottom` where they start on z. `color` colors every bar, and `cmap`
+    /// colors each by its height, through `norm` between `vmin` and `vmax`.
+    /// `shade` darkens the sides. `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        x, y, z, /, *, width=0.8, depth=0.8, bottom=0.0, color=None, cmap=None, norm=None,
+        vmin=None, vmax=None, shade=true, edgecolor=None, linewidth=None, alpha=None,
+        label=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn bar3d(
+        &self,
+        py: Python<'_>,
+        x: PositionsArg,
+        y: PositionsArg,
+        z: Vec<Floats>,
+        width: f64,
+        depth: f64,
+        bottom: f64,
+        color: Option<ColorArg>,
+        cmap: Option<&str>,
+        norm: Option<&str>,
+        vmin: Option<f64>,
+        vmax: Option<f64>,
+        shade: bool,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyBar3D> {
+        let z: Vec<Vec<f64>> = z.into_iter().map(|row| row.0).collect();
+        if z.len() != y.len() {
+            return Err(PyValueError::new_err(format!(
+                "z must have a row for each y: {} rows, got {}",
+                y.len(),
+                z.len()
+            )));
+        }
+        if let Some((j, row)) = z.iter().enumerate().find(|(_, row)| row.len() != x.len()) {
+            return Err(PyValueError::new_err(format!(
+                "each row of z must have a height for each x: {}, got {} in row {j}",
+                x.len(),
+                row.len()
+            )));
+        }
+        if color.is_some() && cmap.is_some() {
+            return Err(PyValueError::new_err("give 'color' or 'cmap', not both"));
+        }
+        check_not_negative("width", Some(width))?;
+        check_not_negative("depth", Some(depth))?;
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let cmap = cmap.map(Colormap::named).transpose()?;
+        let norm = norm.map(parse::<Norm>).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let x = x.on(axes.xaxis());
+            let y = y.on(axes.yaxis());
+            let bars = axes.bar3d(x, y, z);
+            bars.width(width).depth(depth).bottom(bottom).shade(shade);
+            apply(bars, color, Bar3D::color);
+            apply(bars, cmap, Bar3D::cmap);
+            apply(bars, norm, Bar3D::norm);
+            apply(bars, vmin, Bar3D::vmin);
+            apply(bars, vmax, Bar3D::vmax);
+            apply(bars, edgecolor, Bar3D::edgecolor);
+            apply(bars, linewidth, Bar3D::linewidth);
+            apply(bars, alpha, Bar3D::alpha);
+            apply(bars, label.map(|l| l.0), Bar3D::label);
+            apply(bars, zorder, Bar3D::zorder);
+            Ok(PyBar3D {
+                at: self.last_artist(py, axes),
+            })
         })
     }
 
@@ -1483,6 +1790,128 @@ impl PyScatter {
     }
 }
 
+/// Bars, returned by `Axes.bar` and `Axes.barh`.
+#[pyclass(name = "Bar", module = "sakz")]
+pub struct PyBar {
+    at: ArtistRef,
+}
+
+impl PyBar {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Bar) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyBar {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |b| Artist::label(b).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |b| {
+            b.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.color(color);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |b| {
+            b.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |b| {
+            b.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |b| b.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |b| format!("<Bar of {} bars>", b.len()))
+    }
+}
+
+/// 3D bars, returned by `Axes.bar3d`.
+#[pyclass(name = "Bar3D", module = "sakz")]
+pub struct PyBar3D {
+    at: ArtistRef,
+}
+
+impl PyBar3D {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Bar3D) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyBar3D {
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |b| Artist::label(b).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |b| {
+            b.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.color(color);
+        })
+    }
+
+    fn set_cmap(&self, py: Python<'_>, cmap: &str) -> PyResult<()> {
+        let cmap = Colormap::named(cmap)?;
+        self.with(py, |b| {
+            b.cmap(cmap);
+        })
+    }
+
+    /// The heights mapped to the ends of the colormap.
+    #[pyo3(signature = (vmin=None, vmax=None))]
+    fn set_clim(&self, py: Python<'_>, vmin: Option<f64>, vmax: Option<f64>) -> PyResult<()> {
+        self.with(py, |b| {
+            apply(b, vmin, Bar3D::vmin);
+            apply(b, vmax, Bar3D::vmax);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |b| {
+            b.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |b| {
+            b.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |b| b.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |b| format!("<Bar3D of {} bars>", b.len()))
+    }
+}
+
 /// A colorbar, returned by `Figure.colorbar`.
 #[pyclass(name = "Colorbar", module = "sakz")]
 pub struct PyColorbar {
@@ -1742,5 +2171,7 @@ fn preview_format(format: &str, max_svg_bytes: usize) -> PyResult<()> {
 #[pymodule]
 mod _sakz {
     #[pymodule_export]
-    use super::{preview_format, PyAxes, PyColorbar, PyDrawing, PyFigure, PyLine, PyScatter};
+    use super::{
+        preview_format, PyAxes, PyBar, PyBar3D, PyColorbar, PyDrawing, PyFigure, PyLine, PyScatter,
+    };
 }

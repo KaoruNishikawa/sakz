@@ -16,6 +16,10 @@ class _Array(Protocol):
 
 #: Numbers for each point: a sequence, or a 1-dimensional array.
 Floats: TypeAlias = Union[Sequence[float], _Array]
+#: Positions of bars: numbers, or names of categories.
+Positions: TypeAlias = Union[Floats, Sequence[str]]
+#: Rows of numbers: a sequence of rows, or a 2-dimensional array.
+Grid: TypeAlias = Union[Sequence[Floats], _Array]
 #: A color name or hex string, such as "tab:blue" or "#39f", or RGB(A) in 0..1.
 ColorLike: TypeAlias = Union[
     str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
@@ -116,7 +120,9 @@ class Figure:
         wspace: float | None = None,
         hspace: float | None = None,
     ) -> None: ...
-    def colorbar(self, mappable: Scatter, *, label: str | None = None) -> Colorbar: ...
+    def colorbar(self, mappable: Scatter | Bar3D, *, label: str | None = None) -> Colorbar:
+        """A colorbar for the colors of a scatter plot colored by values, or of
+        3D bars colored by height, to the right of its axes."""
     def savefig(
         self,
         fname: str | os.PathLike[str] | _SupportsWrite,
@@ -241,6 +247,82 @@ class Axes:
         It applies to the whole axes, as everything in them turns together;
         `set_rotation` sets its speed. By default, 3D axes turn.
         """
+    def bar(
+        self,
+        x: Positions,
+        height: Floats,
+        /,
+        *,
+        width: float = 0.8,
+        bottom: float | Floats | None = None,
+        offset: float = 0.0,
+        color: ColorLike | Sequence[ColorLike] | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Bar:
+        """Vertical bars of `height` at the positions `x`: numbers, or names of
+        categories, placed at 0, 1, 2, ... in the order they are first given
+        and labeled on the axis.
+
+        `width` is the size of the bars along x and `bottom` where they
+        start, one value or one for each bar, as for stacking bars. `offset`
+        shifts them along x, as for bars side by side at the same positions.
+        `color` is one color or one for each bar.
+        """
+    def barh(
+        self,
+        y: Positions,
+        width: Floats,
+        /,
+        *,
+        height: float = 0.8,
+        left: float | Floats | None = None,
+        offset: float = 0.0,
+        color: ColorLike | Sequence[ColorLike] | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Bar:
+        """Horizontal bars of `width` at the positions `y`. `height` is their
+        size along y and `left` where they start; the rest is as for `bar`."""
+    def bar3d(
+        self,
+        x: Positions,
+        y: Positions,
+        z: Grid,
+        /,
+        *,
+        width: float = 0.8,
+        depth: float = 0.8,
+        bottom: float = 0.0,
+        color: ColorLike | None = None,
+        cmap: str | None = None,
+        norm: ScaleName | None = None,
+        vmin: float | None = None,
+        vmax: float | None = None,
+        shade: bool = True,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Bar3D:
+        """3D bars over the grid of `x` and `y`: `z[j][i]` high at
+        `(x[i], y[j])`, so `z` has a row for each y, as a 2D array of shape
+        `(len(y), len(x))`. `x` and `y` are numbers, or names of categories as
+        for `bar`.
+
+        `width` and `depth` are the sizes of the bars along x and y, and
+        `bottom` where they start on z. `color` colors every bar, and `cmap`
+        colors each by its height, through `norm` between `vmin` and `vmax`.
+        `shade` darkens the sides. `animate` is as for `scatter`.
+        """
     @overload
     def set_xlim(self, left: float | None = None, right: float | None = None) -> None: ...
     @overload
@@ -340,6 +422,28 @@ class Scatter:
     def set_alpha(self, alpha: float) -> None: ...
     def set_cmap(self, cmap: str) -> None: ...
     def set_clim(self, vmin: float | None = None, vmax: float | None = None) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Bar:
+    """Bars, returned by `Axes.bar` and `Axes.barh`."""
+
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Bar3D:
+    """3D bars, returned by `Axes.bar3d`."""
+
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_cmap(self, cmap: str) -> None: ...
+    def set_clim(self, vmin: float | None = None, vmax: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...
 

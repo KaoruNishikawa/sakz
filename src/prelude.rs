@@ -1,6 +1,6 @@
 //! The commonly used items: `use sakz::prelude::*;`.
 
-pub use crate::artists::{Artist, Line, Scatter};
+pub use crate::artists::{Artist, Bar, Bar3D, BarOrientation, Line, Scatter};
 pub use crate::axes::{Aspect, Axes};
 pub use crate::axis::TickDirection;
 pub use crate::figure::Figure;

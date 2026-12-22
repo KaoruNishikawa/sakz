@@ -5,7 +5,9 @@ use std::str::FromStr;
 
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
 
-use crate::artists::{px, Artist, Line, RenderContext, Scatter, Target};
+use crate::artists::{
+    px, Artist, Bar, Bar3D, BarOrientation, Line, RenderContext, Scatter, Target,
+};
 use crate::axes3d;
 use crate::axis::{Axis, Orientation};
 use crate::colorbar::{self, Colorbar};
@@ -152,6 +154,51 @@ impl Axes {
         let mut line = Line::new_3d(x, y, z);
         line.color(color);
         self.add_artist(line)
+    }
+
+    /// Add vertical bars of `heights` at the positions `x`. Their color is
+    /// the next color of the default cycle unless set. For bars of named
+    /// categories, take the positions from [`Axis::category_positions`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x` and `heights` have different lengths.
+    pub fn bar(&mut self, x: impl Into<Vec<f64>>, heights: impl Into<Vec<f64>>) -> &mut Bar {
+        let color = self.next_color();
+        let mut bar = Bar::new(x, heights, BarOrientation::Vertical);
+        bar.color(color);
+        self.add_artist(bar)
+    }
+
+    /// Add horizontal bars of `widths` at the positions `y`. See [`Axes::bar`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `y` and `widths` have different lengths.
+    pub fn barh(&mut self, y: impl Into<Vec<f64>>, widths: impl Into<Vec<f64>>) -> &mut Bar {
+        let color = self.next_color();
+        let mut bar = Bar::new(y, widths, BarOrientation::Horizontal);
+        bar.color(color);
+        self.add_artist(bar)
+    }
+
+    /// Add 3D bars over the grid of `x` and `y`, `z[j][i]` high at
+    /// `(x[i], y[j])`. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `z` has a row for each y, and each row a height for
+    /// each x.
+    pub fn bar3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Bar3D {
+        let color = self.next_color();
+        let mut bars = Bar3D::new(x, y, z);
+        bars.color(color);
+        self.add_artist(bars)
     }
 
     /// Add any artist, and return it to be configured further.
@@ -379,19 +426,19 @@ impl Axes {
     /// The x-axis view limits, autoscaled from the data where not set.
     pub fn get_xlim(&self) -> Interval {
         let data = self.data_limits().map(|l| l.x);
-        view_limits(&self.xaxis, data)
+        view_limits(&self.xaxis, data, &self.sticky_edges(0))
     }
 
     /// The y-axis view limits, autoscaled from the data where not set.
     pub fn get_ylim(&self) -> Interval {
         let data = self.data_limits().map(|l| l.y);
-        view_limits(&self.yaxis, data)
+        view_limits(&self.yaxis, data, &self.sticky_edges(1))
     }
 
     /// The z-axis view limits, autoscaled from the data where not set.
     pub fn get_zlim(&self) -> Interval {
         let data = self.data_limits().and_then(|l| l.z);
-        view_limits(&self.zaxis, data)
+        view_limits(&self.zaxis, data, &self.sticky_edges(2))
     }
 
     fn data_limits(&self) -> Option<DataLimits> {
@@ -400,6 +447,14 @@ impl Axes {
             .iter()
             .filter_map(|a| a.data_limits(scales))
             .reduce(|a, b| a.union(&b))
+    }
+
+    /// The sticky edges of every artist on axis `i`: 0 for x, 1 for y, 2 for z.
+    fn sticky_edges(&self, i: usize) -> Vec<f64> {
+        self.artists
+            .iter()
+            .flat_map(|a| a.sticky_edges()[i].clone())
+            .collect()
     }
 
     fn projection(&self, rect: Rect) -> Projection3D {
@@ -592,8 +647,9 @@ fn fit_aspect(rect: Rect, ratio: f64) -> Rect {
 }
 
 /// Combine the limits set on `axis` with the data limits, padded by the
-/// axis margin, for the bounds left unset.
-fn view_limits(axis: &Axis, data: Option<Interval>) -> Interval {
+/// axis margin, for the bounds left unset. The padding stops at the
+/// `sticky` values the data reaches, as at the base of bars.
+fn view_limits(axis: &Axis, data: Option<Interval>, sticky: &[f64]) -> Interval {
     let (user, scale) = (axis.lim, axis.scale);
     if let (Some(min), Some(max)) = user {
         return (min, max);
@@ -608,7 +664,20 @@ fn view_limits(axis: &Axis, data: Option<Interval>) -> Interval {
                 hi += delta;
             }
             let pad = (hi - lo) * axis.margin;
-            (scale.inverse(lo - pad), scale.inverse(hi + pad))
+            let sticky: Vec<f64> = sticky
+                .iter()
+                .filter(|v| scale.is_valid(**v))
+                .map(|v| scale.forward(*v))
+                .collect();
+            let padded_lo = sticky
+                .iter()
+                .filter(|v| (lo - pad..=lo).contains(*v))
+                .fold(lo - pad, |bound, v| bound.max(*v));
+            let padded_hi = sticky
+                .iter()
+                .filter(|v| (hi..=hi + pad).contains(*v))
+                .fold(hi + pad, |bound, v| bound.min(*v));
+            (scale.inverse(padded_lo), scale.inverse(padded_hi))
         }
         None => match scale {
             Scale::Linear => (0.0, 1.0),
@@ -628,6 +697,16 @@ mod tests {
         ax.scatter(vec![0.0, 10.0], vec![-1.0, 1.0]);
         assert_eq!(ax.get_xlim(), (-0.5, 10.5));
         assert_eq!(ax.get_ylim(), (-1.1, 1.1));
+    }
+
+    #[test]
+    fn does_not_pad_past_the_base_of_bars() {
+        let mut ax = Axes::new();
+        ax.bar(vec![0.0, 1.0], vec![2.0, 4.0]);
+        assert_eq!(ax.get_ylim(), (0.0, 4.2));
+        let mut ax = Axes::new();
+        ax.bar(vec![0.0, 1.0], vec![-2.0, 4.0]);
+        assert_eq!(ax.get_ylim(), (-2.3, 4.3));
     }
 
     #[test]

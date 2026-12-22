@@ -44,6 +44,11 @@ def check_axes() -> None:
     assert_type(line, sakz.Line)
     assert_type(ax.plot([1, 2, 3]), list[sakz.Line])
     assert_type(ax.plot([1, 2], [3, 4], [5, 6], linestyle="None"), list[sakz.Line])
+    assert_type(ax.bar(["a", "b"], [3, 4], bottom=[1, 2], color=["red", "blue"]), sakz.Bar)
+    assert_type(ax.barh([1, 2], [3, 4], height=0.5, left=1), sakz.Bar)
+    bars = ax.bar3d([0, 1], ["x"], [[1, 2]], cmap="viridis")
+    assert_type(bars, sakz.Bar3D)
+    assert_type(fig.colorbar(bars), sakz.Colorbar)
 
 
 def check_rejected() -> None:
@@ -53,6 +58,7 @@ def check_rejected() -> None:
     fig.savefig(42)  # type: ignore[arg-type]
     ax.plot([1, 2], [3, 4], "r-")  # type: ignore[arg-type]
     ax.scatter([1, 2], [3, 4], 10)  # type: ignore[arg-type]
+    ax.bar([1, 2], [3, 4], 0.5)  # type: ignore[call-arg]
     ax.plot(x=[1, 2], y=[3, 4])  # type: ignore[call-overload]
 
 

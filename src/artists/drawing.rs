@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use svg::node::element::{Group, Path};
 
-use super::{px, Artist, RenderContext};
+use super::{paint, px, Artist, RenderContext};
 use crate::error::{Error, Result};
 use crate::style::{Color, Dash};
 use crate::text::{self, HAlign, Placement, RichText, VAlign};
@@ -251,15 +251,6 @@ fn path_d(segments: &[Segment]) -> String {
         result.expect("writing to a String");
     }
     d
-}
-
-fn paint(element: Path, attribute: &str, color: Color) -> Path {
-    let element = element.set(attribute, color.to_hex_rgb());
-    if color.a < 1.0 {
-        element.set(format!("{attribute}-opacity"), color.a)
-    } else {
-        element
-    }
 }
 
 fn unit((x, y): Point) -> Option<Point> {

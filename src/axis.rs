@@ -68,6 +68,7 @@ pub struct Axis {
     labelpad: f64,
     ticks: Option<Vec<f64>>,
     ticklabels: Option<Vec<String>>,
+    categories: Vec<String>,
     minor_ticks: Option<bool>,
     tick_params: TickParams,
     grid: Option<LineStyle>,
@@ -84,6 +85,7 @@ impl Default for Axis {
             labelpad: 4.0,
             ticks: None,
             ticklabels: None,
+            categories: Vec::new(),
             minor_ticks: None,
             tick_params: TickParams::default(),
             grid: None,
@@ -143,6 +145,37 @@ impl Axis {
         self
     }
 
+    /// The positions of named categories on this axis: `0`, `1`, `2`, ... in
+    /// the order the names were first given. Names not yet on the axis are
+    /// added after the others. Unless ticks are set with [`Axis::set_ticks`],
+    /// the axis then shows a tick for each category, labeled with its name.
+    ///
+    /// ```
+    /// let mut ax = sakz::Axes::new();
+    /// let x = ax.xaxis().category_positions(["apple", "banana"]);
+    /// assert_eq!(x, [0.0, 1.0]);
+    /// ax.bar(x, vec![3.0, 5.0]);
+    /// ```
+    pub fn category_positions<S: AsRef<str>>(
+        &mut self,
+        names: impl IntoIterator<Item = S>,
+    ) -> Vec<f64> {
+        names
+            .into_iter()
+            .map(|name| {
+                let name = name.as_ref();
+                let index = match self.categories.iter().position(|c| c == name) {
+                    Some(index) => index,
+                    None => {
+                        self.categories.push(name.to_owned());
+                        self.categories.len() - 1
+                    }
+                };
+                index as f64
+            })
+            .collect()
+    }
+
     /// Show or hide minor ticks. By default they are shown on log axes only.
     pub fn set_minor_ticks(&mut self, visible: bool) -> &mut Self {
         self.minor_ticks = Some(visible);
@@ -192,6 +225,10 @@ impl Axis {
     ) -> Ticks {
         let mut ticks = match &self.ticks {
             Some(values) => ticks::fixed(values, self.ticklabels.as_deref(), lim),
+            None if !self.categories.is_empty() => {
+                let positions: Vec<f64> = (0..self.categories.len()).map(|i| i as f64).collect();
+                ticks::fixed(&positions, Some(&self.categories), lim)
+            }
             None => {
                 // NOTE: Same density as matplotlib: labels need about three
                 // font sizes of room along x, and two along y
