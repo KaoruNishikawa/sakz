@@ -44,7 +44,7 @@ pub fn fixed(values: &[f64], labels: Option<&[String]>, lim: Interval) -> Ticks 
         .filter(|(_, v)| **v >= lo && **v <= hi)
         .map(|(i, &v)| {
             let label = match labels {
-                Some(labels) => RichText::plain(labels.get(i).cloned().unwrap_or_default()),
+                Some(labels) => RichText::new(labels.get(i).cloned().unwrap_or_default()),
                 None => auto_labels.0[i].clone(),
             };
             (v, label)

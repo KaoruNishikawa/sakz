@@ -483,11 +483,28 @@ impl FromStr for Anchor {
 /// that nodes in a row line up.
 const TEXT_HEIGHT: f64 = 0.75;
 
+/// The width and height of the text of a node in points: of math as
+/// typeset, and of other text measured with the system fonts and
+/// [`TEXT_HEIGHT`] high.
+fn text_size(text: &RichText, fontsize: f64) -> (f64, f64) {
+    if text.is_empty() {
+        return (0.0, 0.0);
+    }
+    match text.typeset(fontsize, Color::BLACK, false) {
+        Some(image) => (image.width, image.height),
+        None => (
+            text::measure_width(&text.to_plain_string(), fontsize),
+            TEXT_HEIGHT * fontsize,
+        ),
+    }
+}
+
 /// Text placed at a point, optionally in a drawn or filled shape, as a TikZ
-/// node. Its [`Node::anchor`] is put at the point.
+/// node. Its [`Node::anchor`] is put at the point. The text may have math
+/// between dollar signs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
-    text: String,
+    text: RichText,
     at: Point,
     anchor: Anchor,
     fontsize: f64,
@@ -497,17 +514,17 @@ pub struct Node {
     minimum_size: f64,
     draw: Option<Stroke>,
     fill: Option<Color>,
-    /// Width of the text in points, measured with the system fonts.
-    text_width: f64,
+    /// Width and height of the text in points.
+    text_size: (f64, f64),
 }
 
 impl Node {
     /// A node with `text` centered at `at`, in a 10-point font, as TikZ.
-    pub fn new(text: impl Into<String>, at: Point) -> Self {
+    pub fn new(text: impl Into<RichText>, at: Point) -> Self {
         let text = text.into();
         let fontsize = 10.0;
         Self {
-            text_width: text::measure_width(&text, fontsize),
+            text_size: text_size(&text, fontsize),
             text,
             at,
             anchor: Anchor::Center,
@@ -530,7 +547,7 @@ impl Node {
     /// Font size in points. Default `10`.
     pub fn fontsize(&mut self, size: f64) -> &mut Self {
         self.fontsize = size;
-        self.text_width = text::measure_width(&self.text, size);
+        self.text_size = text_size(&self.text, size);
         self
     }
 
@@ -570,19 +587,15 @@ impl Node {
         self
     }
 
-    pub fn text(&self) -> &str {
+    pub fn text(&self) -> &RichText {
         &self.text
     }
 
     /// Half the width and height of the node in points; for a circle, both
     /// are its radius.
     pub fn half_size(&self) -> (f64, f64) {
-        let text_height = if self.text.is_empty() {
-            0.0
-        } else {
-            TEXT_HEIGHT * self.fontsize
-        };
-        let w = self.text_width / 2.0 + self.inner_sep;
+        let (text_width, text_height) = self.text_size;
+        let w = text_width / 2.0 + self.inner_sep;
         let h = text_height / 2.0 + self.inner_sep;
         let min = self.minimum_size / 2.0;
         match self.shape {
@@ -703,13 +716,7 @@ impl Node {
         if !self.text.is_empty() {
             let at = Placement::new(x, y, HAlign::Center, VAlign::Center);
             let size = ctx.points_to_px(self.fontsize);
-            group = group.add(text::draw(
-                &RichText::plain(self.text.as_str()),
-                size,
-                self.color,
-                false,
-                at,
-            ));
+            group = group.add(text::draw(&self.text, size, self.color, false, at));
         }
         Some(group)
     }
@@ -917,6 +924,17 @@ mod tests {
         let long = Node::new("a much longer label", (0.0, 0.0));
         assert!(long.half_size().0 > 4.0 * short.half_size().0);
         assert_eq!(short.half_size().1, long.half_size().1);
+    }
+
+    #[test]
+    fn sizes_math_nodes_by_the_typeset_math() {
+        let fraction = Node::new(r"$\frac{a}{b}$", (0.0, 0.0));
+        let letters = Node::new("ab", (0.0, 0.0));
+        assert!(fraction.text().is_math());
+        assert!(fraction.half_size().1 > letters.half_size().1);
+        let mut drawing = Drawing::cm();
+        drawing.add_node(fraction);
+        assert!(render(&drawing).contains("<svg"));
     }
 
     #[test]
