@@ -835,13 +835,16 @@ impl PyAxes {
     /// number for each point, colored through `colormap` on `color_scale`
     /// within `color_range`.
     ///
+    /// `rasterize` draws the markers as an image in SVG and PDF output too:
+    /// much smaller and faster for many points, but pixels when zoomed in.
+    ///
     /// `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
     /// It applies to the whole axes, as everything in them turns together;
     /// `set_rotation` sets its speed.
     #[pyo3(signature = (
         x, y, z=None, /, *, size=None, color=None, values=None, marker=None, colormap=None,
         color_scale=None, color_range=None, alpha=None, linewidths=None, edgecolors=None,
-        label=None, zorder=None, animate=None,
+        label=None, zorder=None, rasterize=false, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn scatter(
@@ -862,6 +865,7 @@ impl PyAxes {
         edgecolors: Option<&Bound<'_, PyAny>>,
         label: Option<TextArg>,
         zorder: Option<f64>,
+        rasterize: bool,
         animate: Option<bool>,
     ) -> PyResult<PyScatter> {
         let data = Data {
@@ -924,6 +928,7 @@ impl PyAxes {
             apply(scatter, edge, Scatter::edgecolor);
             apply(scatter, label.map(|l| l.0), Scatter::label);
             apply(scatter, zorder, Scatter::zorder);
+            scatter.rasterize(rasterize);
             Ok(PyScatter {
                 at: self.last_artist(py, axes),
             })

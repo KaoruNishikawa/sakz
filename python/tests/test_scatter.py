@@ -47,6 +47,13 @@ class TestScatter:
         assert len(sc) == 6
         assert ax.get_limits("x") == pytest.approx((-0.25, 5.25))
 
+    def test_rasterize_draws_an_image_in_vector_output(self, ax, tmp_path):
+        ax.scatter([1, 2, 3], [3, 1, 2], rasterize=True)
+        svg = ax.figure.to_svg()
+        assert svg.count("<image") == 1 and "<use" not in svg
+        ax.figure.save(tmp_path / "rasterized.pdf")
+        assert (tmp_path / "rasterized.pdf").read_bytes().startswith(b"%PDF")
+
     def test_rejects_2d_arrays(self, ax):
         with pytest.raises(ValueError, match="1-dimensional"):
             ax.scatter(np.zeros((2, 2)), [1, 2])

@@ -91,6 +91,7 @@ pub struct Scatter {
     linewidth: f64,
     label: Option<String>,
     zorder: f64,
+    rasterize: bool,
 }
 
 impl Scatter {
@@ -125,6 +126,7 @@ impl Scatter {
             linewidth: 1.5,
             label: None,
             zorder: 1.0,
+            rasterize: false,
         }
     }
 
@@ -233,6 +235,15 @@ impl Scatter {
     /// Drawing order; artists with a lower zorder are drawn first. Default `1`.
     pub fn zorder(&mut self, zorder: f64) -> &mut Self {
         self.zorder = zorder;
+        self
+    }
+
+    /// Draw the markers as an image in SVG and PDF output too, as they are
+    /// in raster output when there are many. The file is then much smaller
+    /// and faster to make and to show, but the markers are pixels, at the
+    /// figure's dpi, and do not turn with 3D axes. Default `false`.
+    pub fn rasterize(&mut self, rasterize: bool) -> &mut Self {
+        self.rasterize = rasterize;
         self
     }
 
@@ -365,7 +376,7 @@ impl Scatter {
         };
         let turn = match ctx.target {
             Target::Vector => ctx.projection.and_then(|p| p.turn()),
-            Target::Raster { .. } => None,
+            Target::Raster => None,
         };
         let mapping = self.mapping();
         let uniform = self.uniform_colors();
@@ -523,18 +534,30 @@ impl Artist for Scatter {
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
-        if let Target::Raster { width, height } = ctx.target {
-            if self.len() >= PIXEL_MIN_POINTS {
-                // NOTE: Artists are clipped to the axes in 2D, and not in 3D
-                let canvas = Rectangle::new(0.0, 0.0, width as f64, height as f64);
-                let area = match ctx.projection {
-                    Some(_) => canvas,
-                    None => ctx.transform.rectangle.intersection(&canvas),
-                };
-                return self.render_pixels(ctx, area);
-            }
+        let pixels = match ctx.target {
+            Target::Vector => self.rasterize,
+            Target::Raster => self.len() >= PIXEL_MIN_POINTS,
+        };
+        if !pixels {
+            return self.render_markup(ctx);
         }
-        self.render_markup(ctx)
+        // NOTE: Artists are clipped to the axes in 2D. In 3D, the box takes
+        // part of the axes, and markers may reach out of it by their size.
+        let area = match ctx.projection {
+            Some(projection) => {
+                let largest = self.sizes.iter().copied().fold(0.0, f64::max);
+                let reach = ctx.points_to_pixels(largest.sqrt() + self.linewidth);
+                let r = projection.rectangle;
+                Rectangle::new(
+                    r.x - reach,
+                    r.y - reach,
+                    r.width + 2.0 * reach,
+                    r.height + 2.0 * reach,
+                )
+            }
+            None => ctx.transform.rectangle,
+        };
+        self.render_pixels(ctx, area)
     }
 
     fn legend_handle(
@@ -596,10 +619,7 @@ mod tests {
 
     #[test]
     fn draws_many_points_into_pixels_for_raster_output() {
-        let raster = Target::Raster {
-            width: 200,
-            height: 200,
-        };
+        let raster = Target::Raster;
         let few = Scatter::new(vec![1.0; 10], vec![1.0; 10]);
         assert!(!render_for(&few, raster).contains("<image"));
 
@@ -611,6 +631,15 @@ mod tests {
         // NOTE: The image covers the axes, where artists are clipped
         assert!(svg.contains(r#"width="100""#) && svg.contains(r#"height="100""#));
         assert!(render_for(&many, Target::Vector).contains("<path"));
+    }
+
+    #[test]
+    fn draws_into_pixels_for_vector_output_when_asked() {
+        let mut scatter = Scatter::new(vec![1.0, 2.0], vec![1.0, 2.0]);
+        scatter.rasterize(true);
+        let svg = render(&scatter);
+        assert_eq!(svg.matches("<image").count(), 1);
+        assert!(!svg.contains("<use"));
     }
 
     #[test]

@@ -668,14 +668,7 @@ mod tests {
         assert_eq!(svg.matches("<path").count(), 4 * 9);
         assert_eq!(svg.matches(r#"visibility="visible""#).count(), 1);
         // NOTE: Raster output shows the first frame only
-        let still = render(
-            &grid(),
-            &projection(Some(rotation)),
-            Target::Raster {
-                width: 1,
-                height: 1,
-            },
-        );
+        let still = render(&grid(), &projection(Some(rotation)), Target::Raster);
         assert_eq!(still.matches("<path").count(), 9);
     }
 

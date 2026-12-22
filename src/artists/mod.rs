@@ -32,9 +32,9 @@ pub use scatter::{EdgeColor, FaceColor, Scatter};
 pub enum Target {
     /// SVG or PDF, which stay vector.
     Vector,
-    /// A raster image of `width` by `height` pixels, one per SVG unit.
-    /// Artists may then draw many marks straight into pixels.
-    Raster { width: u32, height: u32 },
+    /// A raster image, of one pixel per SVG unit. Artists may then draw many
+    /// marks straight into pixels.
+    Raster,
 }
 
 /// What an artist needs to know to draw itself.
