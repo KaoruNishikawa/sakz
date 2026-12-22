@@ -55,9 +55,15 @@ impl Color {
     /// - the n-th color of the default cycle: `"C0"` to `"C9"`
     /// - a gray level: `"0.5"`
     /// - `"none"`, which is fully transparent
+    /// - a TikZ mix: `"red!30"` is 30% red and 70% white, and `"red!30!blue"`
+    ///   30% red and 70% blue; mixes go on from the left, as `"red!30!blue!50"`
     pub fn parse(spec: &str) -> Result<Self> {
         let s = spec.trim().to_ascii_lowercase();
         let invalid = || Error::InvalidArgument(format!("'{spec}' is not a valid color"));
+
+        if s.contains('!') {
+            return Self::parse_mix(&s).ok_or_else(invalid);
+        }
 
         if let Some(hex) = s.strip_prefix('#') {
             return Self::parse_hex(hex).ok_or_else(invalid);
@@ -77,6 +83,24 @@ impl Color {
             return Ok(Self::TRANSPARENT);
         }
         named_color(&s).map(Self::from_hex).ok_or_else(invalid)
+    }
+
+    /// A TikZ color mix, such as `red!30!blue`.
+    fn parse_mix(spec: &str) -> Option<Self> {
+        let mut parts = spec.split('!');
+        let mut color = Self::parse(parts.next()?).ok()?;
+        while let Some(percent) = parts.next() {
+            let percent: f64 = percent.trim().parse().ok()?;
+            if !(0.0..=100.0).contains(&percent) {
+                return None;
+            }
+            let other = match parts.next() {
+                Some(other) => Self::parse(other).ok()?,
+                None => Self::WHITE,
+            };
+            color = other.lerp(color, percent / 100.0);
+        }
+        Some(color)
     }
 
     fn parse_hex(hex: &str) -> Option<Self> {
@@ -266,6 +290,22 @@ fn named_color(name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixes_colors_as_tikz() {
+        let red = Color::parse("red").unwrap();
+        let blue = Color::parse("blue").unwrap();
+        assert_eq!(Color::parse("red!100").unwrap(), red);
+        assert_eq!(Color::parse("red!0").unwrap(), Color::WHITE);
+        assert_eq!(Color::parse("red!25!blue").unwrap(), blue.lerp(red, 0.25));
+        assert_eq!(
+            Color::parse("red!50!blue!50").unwrap(),
+            Color::WHITE.lerp(blue.lerp(red, 0.5), 0.5)
+        );
+        assert!(Color::parse("red!").is_err());
+        assert!(Color::parse("red!150").is_err());
+        assert!(Color::parse("red!x!blue").is_err());
+    }
 
     #[test]
     fn parses_hex_forms() {

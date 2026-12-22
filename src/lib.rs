@@ -20,6 +20,7 @@ pub mod colorbar;
 pub mod error;
 pub mod figure;
 pub mod legend;
+mod math;
 pub mod prelude;
 pub mod projection;
 pub mod style;

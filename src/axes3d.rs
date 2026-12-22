@@ -1,6 +1,7 @@
 //! The frame of 3D axes: the box, ticks and labels, turning with the view.
 
 use svg::node::element::{Group, Line};
+use svg::Node as _;
 
 use crate::artists::px;
 use crate::axis::{Axis, Orientation};
@@ -150,15 +151,15 @@ fn label_at(
     content: &RichText,
     style: TextStyle,
     dpi: f64,
-) -> svg::node::element::Text {
+) -> svg::node::element::Element {
     let size = style.fontsize * dpi / 72.0;
     let (x, y) = projection.project_unit(at);
     let placement = Placement::new(x, y, HAlign::Center, VAlign::Center);
     let mut element = text::draw(content, size, style.color, style.bold, placement);
-    let offset = (0.0, text::baseline_offset(VAlign::Center, size));
+    let offset = text::position_offset(content, size, style.bold, placement);
     if let Some(animations) = projection.animate_position(at, ("x", "y"), offset) {
         for animation in animations {
-            element = element.add(animation);
+            element.append(animation);
         }
     }
     element

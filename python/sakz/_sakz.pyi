@@ -354,3 +354,41 @@ class Colorbar:
         color: ColorLike | None = None,
         fontweight: FontWeight | None = None,
     ) -> None: ...
+
+class Drawing:
+    """Paths and nodes in centimeters, behind `sakz.tikz.Canvas`, which
+    resolves coordinates and options before passing them here."""
+
+    def __init__(self) -> None: ...
+    def path(
+        self,
+        segments: Sequence[tuple[Literal["M", "L", "C", "Z"], Sequence[float]]],
+        *,
+        color: ColorLike | None,
+        linewidth: float,
+        linestyle: str,
+        fill: ColorLike | None,
+        arrows: str,
+    ) -> None: ...
+    def node(
+        self,
+        text: str,
+        at: tuple[float, float],
+        *,
+        anchor: str,
+        fontsize: float,
+        color: ColorLike,
+        shape: str,
+        inner_sep: float | None,
+        minimum_size: float,
+        draw: ColorLike | None,
+        linewidth: float,
+        linestyle: str,
+        fill: ColorLike | None,
+    ) -> int: ...
+    def node_anchor(self, index: int, anchor: str) -> tuple[float, float]: ...
+    def node_border_at(self, index: int, degrees: float) -> tuple[float, float]: ...
+    def node_border_toward(
+        self, index: int, point: tuple[float, float]
+    ) -> tuple[float, float]: ...
+    def figure(self, *, padding: float, dpi: float) -> Figure: ...

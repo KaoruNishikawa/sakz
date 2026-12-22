@@ -67,3 +67,24 @@ def check_numpy() -> None:
     assert_type(ax.scatter(x, x, x, s=x, c=x), sakz.Scatter)
     ax.scatter(x, x, c=np.zeros((10, 3)))
     assert_type(ax.plot(x, np.sin(x)), list[sakz.Line])
+
+
+def check_tikz() -> None:
+    from sakz.tikz import Anchor, Canvas, Node, P, Path, Polar, cycle
+
+    c = Canvas()
+    # fmt: off
+    assert_type(P(0, 0) -- P(1, 0), Path)
+    assert_type(P(0, 0) -- P(1, 0) -- cycle, Path)
+    assert_type(P(0, 0) -- +P(1, 0) -- ++Polar(30, 1), Path)
+    assert_type((0, 0) -- P(1, 0), Path)
+    assert_type(P(0, 0) | -P(1, 1), Path)
+    # fmt: on
+    assert_type(P(0, 0).circle(1), Path)
+    a = c.node("A", at=(0, 0), anchor="north east", draw=True)
+    assert_type(a, Node)
+    assert_type(a.north, Anchor)
+    assert_type(a.angle(30), Anchor)
+    c.draw(a.to(P(1, 1), bend=30), arrows="->", linewidth="thick", color="red!30")
+    c.node("A", anchor="top")  # type: ignore[arg-type]
+    c.draw(P(0, 0) -- P(1, 0), linewidth="bold")  # type: ignore[arg-type]

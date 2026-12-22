@@ -5,6 +5,7 @@
 //! type, implement [`Artist`] and add a method that creates it on
 //! [`Axes`](crate::Axes).
 
+pub mod drawing;
 mod line;
 mod scatter;
 
@@ -16,6 +17,7 @@ use crate::projection::Projection3D;
 use crate::style::ColorMapping;
 use crate::transform::{DataLimits, Scale, Transform};
 
+pub use drawing::Drawing;
 pub use line::Line;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
 

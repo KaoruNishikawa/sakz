@@ -49,7 +49,32 @@ fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 
 Pass `x, y, z` to `plot` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
+Text between dollar signs is math, as in matplotlib: `ax.set_ylabel(r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
+
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
+
+#### Drawings in the style of TikZ
+
+`sakz.tikz` draws pictures as TikZ does: paths and nodes placed by coordinates in centimeters, saved at their own size.
+
+```python
+from sakz.tikz import Canvas, P, Polar, cycle
+
+c = Canvas()
+c.draw(P(0, 0) -- P(2, 0) -- Polar(60, 2) -- cycle, fill="blue!20")  # \filldraw[fill=blue!20] ...
+a = c.node("A", at=(0, -1), draw=True)                              # \node[draw] (a) at (0,-1) {A};
+b = c.node("B", at=(3, -1), draw=True, shape="circle")
+c.draw(a -- b, arrows="->")                                         # \draw[->] (a) -- (b);
+c.draw(a.to(b, bend=30), arrows="-stealth", linestyle="dashed")     # to[bend left=30]
+c.draw(a.north -- +P(0, 1) -- ++P(1, 0))                            # relative coordinates
+with c.scope(shift=(5, 0), rotate=30, color="red"):                # \begin{scope}[...]
+    c.draw(P(0, 0).rectangle_to(P(2, 1)))
+c.savefig("picture.svg")
+```
+
+`--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.hv` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
+
+Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](examples/tikz.rs).
 
 ### Rust
 

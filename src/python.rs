@@ -2,7 +2,7 @@
 //!
 //! The classes mirror matplotlib's: a [`PyFigure`] owns the Rust [`Figure`],
 //! and [`PyAxes`], [`PyLine`], [`PyScatter`] and [`PyColorbar`] are handles that point
-//! into it. Arguments are checked here, so that invalid input raises a Python
+//! into it. [`PyDrawing`] holds the paths and nodes behind `sakz.tikz.Canvas`. Arguments are checked here, so that invalid input raises a Python
 //! exception instead of reaching a panicking Rust setter.
 
 use std::path::PathBuf;
@@ -13,6 +13,8 @@ use pyo3::exceptions::{PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyMemoryView, PyString, PyTuple};
 
+use crate::artists::drawing::{Anchor, Arrows, DrawPath, Node, NodeShape, Segment, Stroke};
+use crate::artists::Drawing;
 use crate::axes::{Aspect, Axes};
 use crate::error::Error;
 use crate::figure::{Figure, SubplotParams};
@@ -20,7 +22,7 @@ use crate::legend::LegendLoc;
 use crate::projection::Rotation;
 use crate::saver::ImageFormat;
 use crate::style::{Color, Colormap, Dash, LineFormat, Marker, Norm};
-use crate::text::Label;
+use crate::text::{Label, RichText};
 use crate::transform::Scale;
 use crate::{Artist, EdgeColor, Line, Scatter};
 
@@ -69,6 +71,24 @@ impl ColorArg {
 
 fn colors(args: &[ColorArg]) -> PyResult<Vec<Color>> {
     args.iter().map(ColorArg::to_color).collect()
+}
+
+/// Text, with math between dollar signs that must typeset: invalid math
+/// raises `ValueError`, as in matplotlib.
+struct TextArg(String);
+
+impl<'py> FromPyObject<'_, 'py> for TextArg {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let text: String = obj.extract()?;
+        RichText::parse(text.as_str())?;
+        Ok(TextArg(text))
+    }
+}
+
+fn texts(args: Vec<TextArg>) -> Vec<String> {
+    args.into_iter().map(|t| t.0).collect()
 }
 
 /// A sequence of numbers.
@@ -375,12 +395,12 @@ impl PyFigure {
     #[pyo3(signature = (t, *, fontsize=None, color=None, fontweight=None))]
     fn suptitle(
         &mut self,
-        t: &str,
+        t: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
     ) -> PyResult<()> {
-        style_label(self.inner.suptitle(t), fontsize, color, fontweight)
+        style_label(self.inner.suptitle(t.0), fontsize, color, fontweight)
     }
 
     /// Position of the subplot grid, as fractions of the figure size.
@@ -418,7 +438,7 @@ impl PyFigure {
     fn colorbar(
         slf: &Bound<'_, Self>,
         mappable: PyRef<'_, PyScatter>,
-        label: Option<&str>,
+        label: Option<TextArg>,
     ) -> PyResult<PyColorbar> {
         let at = &mappable.at;
         if !at.figure.is(slf) {
@@ -444,7 +464,7 @@ impl PyFigure {
         }
         let colorbar = axes.colorbar(at.artist);
         if let Some(label) = label {
-            colorbar.set_label(label);
+            colorbar.set_label(label.0);
         }
         Ok(handle)
     }
@@ -732,7 +752,7 @@ impl PyAxes {
         linewidths: Option<f64>,
         edgecolors: Option<&Bound<'_, PyAny>>,
         color: Option<&Bound<'_, PyAny>>,
-        label: Option<String>,
+        label: Option<TextArg>,
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<PyScatter> {
@@ -806,7 +826,7 @@ impl PyAxes {
             apply(scatter, alpha, Scatter::alpha);
             apply(scatter, linewidths, Scatter::linewidth);
             apply(scatter, edge, Scatter::edgecolor);
-            apply(scatter, label, Scatter::label);
+            apply(scatter, label.map(|l| l.0), Scatter::label);
             apply(scatter, zorder, Scatter::zorder);
             Ok(PyScatter {
                 at: self.last_artist(py, axes),
@@ -842,7 +862,7 @@ impl PyAxes {
         markeredgecolor: Option<ColorArg>,
         markeredgewidth: Option<f64>,
         alpha: Option<f64>,
-        label: Option<String>,
+        label: Option<TextArg>,
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<Vec<PyLine>> {
@@ -892,7 +912,7 @@ impl PyAxes {
             apply(line, markeredgecolor, Line::markeredgecolor);
             apply(line, markeredgewidth, Line::markeredgewidth);
             apply(line, alpha, Line::alpha);
-            apply(line, label, Line::label);
+            apply(line, label.map(|l| l.0), Line::label);
             apply(line, zorder, Line::zorder);
             Ok(vec![PyLine {
                 at: self.last_artist(py, axes),
@@ -969,7 +989,7 @@ impl PyAxes {
     fn set_xlabel(
         &self,
         py: Python<'_>,
-        xlabel: &str,
+        xlabel: TextArg,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
@@ -979,7 +999,7 @@ impl PyAxes {
             if let Some(pad) = labelpad {
                 axes.xaxis().set_labelpad(pad);
             }
-            style_label(axes.set_xlabel(xlabel), fontsize, color, fontweight)
+            style_label(axes.set_xlabel(xlabel.0), fontsize, color, fontweight)
         })
     }
 
@@ -987,7 +1007,7 @@ impl PyAxes {
     fn set_ylabel(
         &self,
         py: Python<'_>,
-        ylabel: &str,
+        ylabel: TextArg,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
@@ -997,7 +1017,7 @@ impl PyAxes {
             if let Some(pad) = labelpad {
                 axes.yaxis().set_labelpad(pad);
             }
-            style_label(axes.set_ylabel(ylabel), fontsize, color, fontweight)
+            style_label(axes.set_ylabel(ylabel.0), fontsize, color, fontweight)
         })
     }
 
@@ -1005,7 +1025,7 @@ impl PyAxes {
     fn set_zlabel(
         &self,
         py: Python<'_>,
-        zlabel: &str,
+        zlabel: TextArg,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
@@ -1015,7 +1035,7 @@ impl PyAxes {
             if let Some(pad) = labelpad {
                 axes.zaxis().set_labelpad(pad);
             }
-            style_label(axes.set_zlabel(zlabel), fontsize, color, fontweight)
+            style_label(axes.set_zlabel(zlabel.0), fontsize, color, fontweight)
         })
     }
 
@@ -1023,13 +1043,13 @@ impl PyAxes {
     fn set_title(
         &self,
         py: Python<'_>,
-        label: &str,
+        label: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
     ) -> PyResult<()> {
         self.with(py, |axes| {
-            style_label(axes.set_title(label), fontsize, color, fontweight)
+            style_label(axes.set_title(label.0), fontsize, color, fontweight)
         })
     }
 
@@ -1039,8 +1059,9 @@ impl PyAxes {
         &self,
         py: Python<'_>,
         ticks: Vec<f64>,
-        labels: Option<Vec<String>>,
+        labels: Option<Vec<TextArg>>,
     ) -> PyResult<()> {
+        let labels = labels.map(texts);
         check_tick_labels(&ticks, labels.as_deref())?;
         self.with(py, |axes| {
             axes.set_xticks(ticks);
@@ -1056,8 +1077,9 @@ impl PyAxes {
         &self,
         py: Python<'_>,
         ticks: Vec<f64>,
-        labels: Option<Vec<String>>,
+        labels: Option<Vec<TextArg>>,
     ) -> PyResult<()> {
+        let labels = labels.map(texts);
         check_tick_labels(&ticks, labels.as_deref())?;
         self.with(py, |axes| {
             axes.set_yticks(ticks);
@@ -1069,16 +1091,16 @@ impl PyAxes {
     }
 
     /// Labels for the ticks set by `set_xticks`.
-    fn set_xticklabels(&self, py: Python<'_>, labels: Vec<String>) -> PyResult<()> {
+    fn set_xticklabels(&self, py: Python<'_>, labels: Vec<TextArg>) -> PyResult<()> {
         self.with(py, |axes| {
-            axes.set_xticklabels(labels);
+            axes.set_xticklabels(texts(labels));
             Ok(())
         })
     }
 
-    fn set_yticklabels(&self, py: Python<'_>, labels: Vec<String>) -> PyResult<()> {
+    fn set_yticklabels(&self, py: Python<'_>, labels: Vec<TextArg>) -> PyResult<()> {
         self.with(py, |axes| {
-            axes.set_yticklabels(labels);
+            axes.set_yticklabels(texts(labels));
             Ok(())
         })
     }
@@ -1114,7 +1136,7 @@ impl PyAxes {
         py: Python<'_>,
         loc: &str,
         frameon: bool,
-        title: Option<String>,
+        title: Option<TextArg>,
         fontsize: Option<f64>,
         ncols: usize,
     ) -> PyResult<()> {
@@ -1126,7 +1148,7 @@ impl PyAxes {
             let legend = axes.legend();
             legend.loc(loc).frameon(frameon).ncols(ncols);
             if let Some(title) = title {
-                legend.title(title);
+                legend.title(title.0);
             }
             if let Some(size) = fontsize {
                 legend.fontsize(size);
@@ -1327,9 +1349,9 @@ impl PyLine {
         self.with(py, |l| Artist::label(l).map(str::to_owned))
     }
 
-    fn set_label(&self, py: Python<'_>, label: String) -> PyResult<()> {
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
         self.with(py, |l| {
-            l.label(label);
+            l.label(label.0);
         })
     }
 
@@ -1417,9 +1439,9 @@ impl PyScatter {
         self.with(py, |s| Artist::label(s).map(str::to_owned))
     }
 
-    fn set_label(&self, py: Python<'_>, label: String) -> PyResult<()> {
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
         self.with(py, |s| {
-            s.label(label);
+            s.label(label.0);
         })
     }
 
@@ -1475,7 +1497,7 @@ impl PyColorbar {
     fn set_label(
         &self,
         py: Python<'_>,
-        label: &str,
+        label: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
@@ -1485,7 +1507,180 @@ impl PyColorbar {
             .axes_mut(self.generation, self.axes)?
             .colorbar_mut()
             .ok_or_else(|| PyRuntimeError::new_err("the colorbar was removed"))?;
-        style_label(colorbar.set_label(label), fontsize, color, fontweight)
+        style_label(colorbar.set_label(label.0), fontsize, color, fontweight)
+    }
+}
+
+/// Paths and nodes in centimeters, built by `sakz.tikz.Canvas`, which
+/// resolves coordinates and styles and passes plain points and options here.
+#[pyclass(name = "Drawing", module = "sakz")]
+pub struct PyDrawing {
+    inner: Drawing,
+}
+
+/// A path segment from Python: a letter of SVG path data and its points, as
+/// `("M", [x, y])`, `("L", [x, y])`, `("C", [x1, y1, x2, y2, x, y])` or `("Z", [])`.
+fn segment(kind: &str, values: &[f64]) -> PyResult<Segment> {
+    match (kind, values) {
+        ("M", &[x, y]) => Ok(Segment::MoveTo((x, y))),
+        ("L", &[x, y]) => Ok(Segment::LineTo((x, y))),
+        ("C", &[ax, ay, bx, by, x, y]) => Ok(Segment::CurveTo((ax, ay), (bx, by), (x, y))),
+        ("Z", &[]) => Ok(Segment::Close),
+        _ => Err(PyValueError::new_err(format!(
+            "invalid path segment {kind} {values:?}"
+        ))),
+    }
+}
+
+/// The stroke in `color`, or `None` for no color or no line style.
+fn stroke(color: Option<ColorArg>, linewidth: f64, linestyle: &str) -> PyResult<Option<Stroke>> {
+    check_linewidth(linewidth)?;
+    let dash = parse_linestyle(linestyle)?;
+    let (Some(color), Some(dash)) = (color, dash) else {
+        return Ok(None);
+    };
+    Ok(Some(Stroke {
+        color: color.to_color()?,
+        width: linewidth,
+        dash,
+    }))
+}
+
+fn check_linewidth(linewidth: f64) -> PyResult<()> {
+    if linewidth >= 0.0 && linewidth.is_finite() {
+        Ok(())
+    } else {
+        Err(PyValueError::new_err(format!(
+            "linewidth must be non-negative, got {linewidth}"
+        )))
+    }
+}
+
+#[pymethods]
+impl PyDrawing {
+    #[new]
+    fn new() -> Self {
+        Self {
+            inner: Drawing::cm(),
+        }
+    }
+
+    /// Add a path, stroked in `color` unless it is `None`, and filled with
+    /// `fill` unless it is `None`.
+    #[pyo3(signature = (segments, *, color, linewidth, linestyle, fill, arrows))]
+    fn path(
+        &mut self,
+        segments: Vec<(String, Vec<f64>)>,
+        color: Option<ColorArg>,
+        linewidth: f64,
+        linestyle: &str,
+        fill: Option<ColorArg>,
+        arrows: &str,
+    ) -> PyResult<()> {
+        let mut path = DrawPath::new();
+        for (kind, values) in &segments {
+            match segment(kind, values)? {
+                Segment::MoveTo(p) => path.move_to(p),
+                Segment::LineTo(p) => path.line_to(p),
+                Segment::CurveTo(a, b, p) => path.curve_to(a, b, p),
+                Segment::Close => path.close(),
+            };
+        }
+        if let Some(stroke) = stroke(color, linewidth, linestyle)? {
+            path.stroke(stroke);
+        }
+        if let Some(fill) = fill {
+            path.fill(fill.to_color()?);
+        }
+        path.arrows(parse::<Arrows>(arrows)?);
+        self.inner.add_path(path);
+        Ok(())
+    }
+
+    /// Add a node, and return its index.
+    #[pyo3(signature = (
+        text, at, *, anchor, fontsize, color, shape, inner_sep, minimum_size,
+        draw, linewidth, linestyle, fill,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn node(
+        &mut self,
+        text: TextArg,
+        at: (f64, f64),
+        anchor: &str,
+        fontsize: f64,
+        color: ColorArg,
+        shape: &str,
+        inner_sep: Option<f64>,
+        minimum_size: f64,
+        draw: Option<ColorArg>,
+        linewidth: f64,
+        linestyle: &str,
+        fill: Option<ColorArg>,
+    ) -> PyResult<usize> {
+        if !(fontsize > 0.0 && fontsize.is_finite()) {
+            return Err(PyValueError::new_err(format!(
+                "fontsize must be positive, got {fontsize}"
+            )));
+        }
+        let mut node = Node::new(text.0, at);
+        node.anchor(parse::<Anchor>(anchor)?)
+            .fontsize(fontsize)
+            .color(color.to_color()?)
+            .shape(parse::<NodeShape>(shape)?)
+            .minimum_size(minimum_size);
+        if let Some(sep) = inner_sep {
+            node.inner_sep(sep);
+        }
+        if let Some(stroke) = stroke(draw, linewidth, linestyle)? {
+            node.draw(stroke);
+        }
+        if let Some(fill) = fill {
+            node.fill(fill.to_color()?);
+        }
+        Ok(self.inner.add_node(node))
+    }
+
+    /// The point of node `index` named `anchor`.
+    fn node_anchor(&self, index: usize, anchor: &str) -> PyResult<(f64, f64)> {
+        let anchor = parse::<Anchor>(anchor)?;
+        Ok(self
+            .node_at(index)?
+            .anchor_point(anchor, self.inner.points_per_unit()))
+    }
+
+    /// The point of the border of node `index` at `degrees` from its center.
+    fn node_border_at(&self, index: usize, degrees: f64) -> PyResult<(f64, f64)> {
+        Ok(self
+            .node_at(index)?
+            .border_at(degrees, self.inner.points_per_unit()))
+    }
+
+    /// The point of the border of node `index` toward `point`.
+    fn node_border_toward(&self, index: usize, point: (f64, f64)) -> PyResult<(f64, f64)> {
+        Ok(self
+            .node_at(index)?
+            .border_toward(point, self.inner.points_per_unit()))
+    }
+
+    /// A figure of the drawing at its own size, with `padding` points around it.
+    #[pyo3(signature = (*, padding, dpi))]
+    fn figure(&self, padding: f64, dpi: f64) -> PyResult<PyFigure> {
+        check_dpi(dpi)?;
+        let mut inner = Figure::from_drawing(self.inner.clone(), padding);
+        inner.set_dpi(dpi);
+        Ok(PyFigure {
+            inner,
+            generation: 0,
+        })
+    }
+}
+
+impl PyDrawing {
+    fn node_at(&self, index: usize) -> PyResult<&Node> {
+        self.inner
+            .node(index)
+            .ok_or_else(|| PyValueError::new_err(format!("no node with index {index}")))
     }
 }
 
@@ -1547,5 +1742,5 @@ fn preview_format(format: &str, max_svg_bytes: usize) -> PyResult<()> {
 #[pymodule]
 mod _sakz {
     #[pymodule_export]
-    use super::{preview_format, PyAxes, PyColorbar, PyFigure, PyLine, PyScatter};
+    use super::{preview_format, PyAxes, PyColorbar, PyDrawing, PyFigure, PyLine, PyScatter};
 }

@@ -162,7 +162,7 @@ impl Legend {
     ) -> Group {
         let entries: Vec<(&dyn Artist, RichText)> = artists
             .iter()
-            .filter_map(|a| a.label().map(|l| (*a, RichText::plain(l))))
+            .filter_map(|a| a.label().map(|l| (*a, RichText::new(l))))
             .collect();
         let mut group = Group::new();
         if entries.is_empty() {
@@ -174,7 +174,7 @@ impl Legend {
         let nrows = entries.len().div_ceil(self.ncols);
         let ncols = entries.len().div_ceil(nrows);
         let row_pitch = em(1.0 + LABEL_SPACING);
-        let title = self.title.as_ref().map(|t| RichText::plain(t.as_str()));
+        let title = self.title.as_ref().map(|t| RichText::new(t.as_str()));
         let title_height = if title.is_some() { row_pitch } else { 0.0 };
 
         // NOTE: Entries fill each column from the top before the next column
