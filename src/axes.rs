@@ -50,11 +50,11 @@ impl FromStr for Aspect {
 
 /// A plotting area inside a [`Figure`](crate::Figure).
 ///
-/// Create plots with methods such as [`Axes::plot`] and [`Axes::scatter`], and configure the
+/// Create plots with methods such as [`Axes::line`] and [`Axes::scatter`], and configure the
 /// coordinate system with the `set_*` methods, or in more detail through
 /// [`Axes::xaxis`] and [`Axes::yaxis`].
 ///
-/// Axes holding 3D data, such as from [`Axes::plot3d`] or [`Axes::scatter3d`],
+/// Axes holding 3D data, such as from [`Axes::line3d`] or [`Axes::scatter3d`],
 /// are drawn in 3D, seen from [`Axes::view_init`], and turning in SVG output
 /// unless [`Axes::set_rotation`] turns that off.
 pub struct Axes {
@@ -132,7 +132,7 @@ impl Axes {
     /// # Panics
     ///
     /// Panics if `x` and `y` have different lengths.
-    pub fn plot(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Line {
+    pub fn line(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Line {
         let color = self.next_color();
         let mut line = Line::new(x, y);
         line.color(color);
@@ -144,7 +144,7 @@ impl Axes {
     /// # Panics
     ///
     /// Panics if `x`, `y` and `z` have different lengths.
-    pub fn plot3d(
+    pub fn line3d(
         &mut self,
         x: impl Into<Vec<f64>>,
         y: impl Into<Vec<f64>>,

@@ -28,7 +28,7 @@ uv add sakz
 
 ### Python
 
-The API follows matplotlib's names, with one rule of its own: positional arguments are the data, and keyword arguments how it is drawn.
+The API follows matplotlib's names, with one rule of its own: positional arguments are the data, and keyword arguments how it is drawn. Line plots are drawn with `line`, which is matplotlib's `plot`.
 
 ```python
 import random
@@ -40,14 +40,14 @@ y = [random.uniform(0, 10) for _ in range(100)]
 
 fig, ax = sakz.subplots(figsize=(6, 4))
 sc = ax.scatter(x, y, c=y, s=40, cmap="viridis", edgecolors="k", label="samples")
-ax.plot([0, 10], [0, 10], fmt="k--", label="y = x")  # a matplotlib format string
+ax.line([0, 10], [0, 10], fmt="k--", label="y = x")  # a matplotlib format string
 fig.colorbar(sc, label="y")
 ax.set_xlabel("x")
 ax.legend(loc="upper left")
 fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 ```
 
-Pass `x, y, z` to `plot` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
+Pass `x, y, z` to `line` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
 Bars take numbers or names of categories as positions. `bottom=` stacks them, and `offset=` puts series side by side. `bar3d` shows a value for each point of a grid, with `z` given as rows, one for each y:
 
@@ -100,7 +100,7 @@ fn main() -> sakz::Result<()> {
         .cmap("plasma")
         .marker("^")
         .label("sin");
-    ax.plot(vec![0.0, 10.0], vec![0.0, 0.0])
+    ax.line(vec![0.0, 10.0], vec![0.0, 0.0])
         .color("gray")
         .linestyle(Dash::Dashed);
     ax.colorbar(0).set_label("value");

@@ -140,7 +140,7 @@ class Axes:
     @property
     def figure(self) -> Figure: ...
     @overload
-    def plot(
+    def line(
         self,
         y: Floats,
         /,
@@ -158,9 +158,9 @@ class Axes:
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
-    ) -> list[Line]: ...
+    ) -> Line: ...
     @overload
-    def plot(
+    def line(
         self,
         x: Floats,
         y: Floats,
@@ -179,9 +179,9 @@ class Axes:
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
-    ) -> list[Line]: ...
+    ) -> Line: ...
     @overload
-    def plot(
+    def line(
         self,
         x: Floats,
         y: Floats,
@@ -201,7 +201,7 @@ class Axes:
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
-    ) -> list[Line]:
+    ) -> Line:
         """A line through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D, where
         `x` defaults to the indices of `y`.
 
@@ -212,8 +212,7 @@ class Axes:
         `"solid"`, `"dashed"`, `"dotted"`, `"dashdot"`; `marker="None"` and
         `linestyle="None"` draw no markers and no line.
 
-        Returns a list holding the one line, as matplotlib does, so that
-        `line, = ax.plot(...)` works. `animate` is as for `scatter`.
+        `animate` is as for `scatter`.
         """
     def scatter(
         self,
@@ -401,7 +400,7 @@ class Axes:
     def set_rotation(self, period: float | None = 12.0, *, frames: int = 72) -> None: ...
 
 class Line:
-    """A line, returned in a list by `Axes.plot`."""
+    """A line, returned by `Axes.line`."""
 
     def get_label(self) -> str | None: ...
     def set_label(self, label: str) -> None: ...

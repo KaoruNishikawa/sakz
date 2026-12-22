@@ -814,13 +814,13 @@ struct Data {
 }
 
 impl Data {
-    /// The data of `plot`: `(y)`, `(x, y)` or `(x, y, z)`. `x` defaults to
+    /// The data of `line`: `(y)`, `(x, y)` or `(x, y, z)`. `x` defaults to
     /// the indices of `y`.
-    fn from_plot_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+    fn from_line_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
         if args.iter().any(|a| a.is_instance_of::<PyString>()) {
             return Err(PyTypeError::new_err(
-                "plot takes only data as positional arguments; give a format string as fmt=...",
+                "line takes only data as positional arguments; give a format string as fmt=...",
             ));
         }
         let floats = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
@@ -833,8 +833,8 @@ impl Data {
             [x, y, z] => (floats(x)?, floats(y)?, Some(floats(z)?)),
             _ => {
                 return Err(PyTypeError::new_err(format!(
-                    "plot takes (y), (x, y) or (x, y, z), got {} arrays; \
-                     call plot once for each line",
+                    "line takes (y), (x, y) or (x, y, z), got {} arrays; \
+                     call line once for each line",
                     args.len()
                 )))
             }
@@ -983,8 +983,7 @@ impl PyAxes {
     ///
     /// Positional arguments are the data, and keyword arguments, named as
     /// matplotlib's, how it is drawn. `fmt` is a matplotlib format string
-    /// such as `"r--o"`, which the other keyword arguments override. Returns
-    /// a list holding the line, as matplotlib does; one call draws one line.
+    /// such as `"r--o"`, which the other keyword arguments override.
     /// `animate` is as for `scatter`.
     #[pyo3(signature = (
         *args, fmt=None, color=None, linestyle=None, linewidth=None, marker=None,
@@ -992,7 +991,7 @@ impl PyAxes {
         markeredgewidth=None, alpha=None, label=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
-    fn plot(
+    fn line(
         &self,
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
@@ -1009,8 +1008,8 @@ impl PyAxes {
         label: Option<TextArg>,
         zorder: Option<f64>,
         animate: Option<bool>,
-    ) -> PyResult<Vec<PyLine>> {
-        let data = Data::from_plot_args(args)?;
+    ) -> PyResult<PyLine> {
+        let data = Data::from_line_args(args)?;
         check_animate(animate, data.z.as_deref(), "lines")?;
         data.check_lengths()?;
         check_alpha(alpha)?;
@@ -1035,8 +1034,8 @@ impl PyAxes {
         self.with(py, |axes| {
             set_animation(axes, animate);
             let line = match data.z {
-                Some(z) => axes.plot3d(data.x, data.y, z),
-                None => axes.plot(data.x, data.y),
+                Some(z) => axes.line3d(data.x, data.y, z),
+                None => axes.line(data.x, data.y),
             };
             apply(line, format, Line::format);
             apply(line, color, Line::color);
@@ -1058,9 +1057,9 @@ impl PyAxes {
             apply(line, alpha, Line::alpha);
             apply(line, label.map(|l| l.0), Line::label);
             apply(line, zorder, Line::zorder);
-            Ok(vec![PyLine {
+            Ok(PyLine {
                 at: self.last_artist(py, axes),
-            }])
+            })
         })
     }
 
@@ -1638,7 +1637,7 @@ impl ArtistRef {
     }
 }
 
-/// A line, returned in a list by `Axes.plot`.
+/// A line, returned by `Axes.line`.
 #[pyclass(name = "Line", module = "sakz")]
 pub struct PyLine {
     at: ArtistRef,

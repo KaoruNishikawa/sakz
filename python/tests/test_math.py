@@ -40,7 +40,7 @@ class TestMath:
         with pytest.raises(ValueError, match="typeset"):
             ax.set_xlabel(r"$\frac{1}$")
         with pytest.raises(ValueError, match="typeset"):
-            ax.plot([1, 2], label=r"$\nosuchcommand$")
+            ax.line([1, 2], label=r"$\nosuchcommand$")
         with pytest.raises(ValueError, match="typeset"):
             ax.set_xticks([1, 2], labels=["$a$", "$}$"])
         with pytest.raises(ValueError, match="typeset"):
@@ -49,7 +49,7 @@ class TestMath:
     def test_legend_tick_and_colorbar_labels(self, fig_ax):
         fig, ax = fig_ax
         sc = ax.scatter([1, 2], [3, 4], c=[0, 1], label=r"$\alpha$")
-        ax.plot([1, 2], [3, 4], label=r"$\beta$")
+        ax.line([1, 2], [3, 4], label=r"$\beta$")
         ax.legend(title=r"$\gamma$")
         ax.set_xticks([1, 2], labels=["$1$", r"$\pi$"])
         fig.colorbar(sc, label=r"$\delta$")
@@ -65,7 +65,7 @@ class TestMath:
 
     def test_math_labels_on_3d_axes_turn_with_the_view(self):
         fig, ax = sakz.subplots()
-        ax.plot([0, 1], [0, 1], [0, 1])
+        ax.line([0, 1], [0, 1], [0, 1])
         ax.set_xlabel("$x$")
         svg = fig.to_svg()
         (math,) = re.findall(r'<svg [^>]*overflow="visible"[^>]*>.*?</svg>', svg, re.S)

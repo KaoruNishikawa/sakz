@@ -9,13 +9,13 @@ fn main() -> sakz::Result<()> {
     // NOTE: Format strings set the color, line style and marker at once
     let ax = &mut axes[0];
     let x: Vec<f64> = (0..64).map(|i| i as f64 * 0.1).collect();
-    ax.plot(x.clone(), x.iter().map(|v| v.sin()).collect::<Vec<_>>())
+    ax.line(x.clone(), x.iter().map(|v| v.sin()).collect::<Vec<_>>())
         .label("sin");
-    ax.plot(x.clone(), x.iter().map(|v| v.cos()).collect::<Vec<_>>())
+    ax.line(x.clone(), x.iter().map(|v| v.cos()).collect::<Vec<_>>())
         .format("--".parse()?)
         .label("cos");
     let every4: Vec<f64> = x.iter().copied().step_by(4).collect();
-    ax.plot(
+    ax.line(
         every4.clone(),
         every4.iter().map(|v| v.sin() * v.cos()).collect::<Vec<_>>(),
     )
@@ -36,7 +36,7 @@ fn main() -> sakz::Result<()> {
     ];
     for (i, ((dash, code), marker)) in styles.into_iter().zip(codes).zip(markers).enumerate() {
         let i = i as f64;
-        ax.plot(vec![0.0, 1.0, 2.0, 3.0], vec![i, i + 0.5, i, i + 0.5])
+        ax.line(vec![0.0, 1.0, 2.0, 3.0], vec![i, i + 0.5, i, i + 0.5])
             .linestyle(dash)
             .linewidth(1.0 + i)
             .marker(marker)
@@ -61,7 +61,7 @@ fn main() -> sakz::Result<()> {
             }
         })
         .collect();
-    ax.plot(x, y).marker(".").label("eˣ, with a gap");
+    ax.line(x, y).marker(".").label("eˣ, with a gap");
     ax.set_yscale(Scale::Log);
     ax.set_title("A gap on a log scale");
     ax.legend().loc(LegendLoc::UpperLeft);
@@ -69,7 +69,7 @@ fn main() -> sakz::Result<()> {
     // NOTE: With z values, the axes are 3D; in SVG output they turn
     let ax = &mut axes[3];
     let t: Vec<f64> = (0..300).map(|i| i as f64 * 0.05).collect();
-    ax.plot3d(
+    ax.line3d(
         t.iter().map(|v| v.cos()).collect::<Vec<_>>(),
         t.iter().map(|v| v.sin()).collect::<Vec<_>>(),
         t.clone(),

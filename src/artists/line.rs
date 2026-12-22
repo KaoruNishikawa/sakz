@@ -15,7 +15,7 @@ const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
 /// A line plot: the points `(x, y)`, or `(x, y, z)` in 3D, joined in order,
 /// with an optional marker at each.
 ///
-/// Create it with [`Axes::plot`](crate::Axes::plot), then chain setters
+/// Create it with [`Axes::line`](crate::Axes::line), then chain setters
 /// named after matplotlib's arguments:
 ///
 /// ```
@@ -23,7 +23,7 @@ const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
 ///
 /// let mut fig = sakz::Figure::new();
 /// fig.subplots(1, 1)[0]
-///     .plot(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
+///     .line(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
 ///     .linestyle(Dash::Dashed)
 ///     .linewidth(2.0)
 ///     .marker("o");
