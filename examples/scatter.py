@@ -1,5 +1,6 @@
 """Scatter plots with the Python API: the same figure as `scatter.rs`.
 
+The 3D plots turn slowly when the SVG output is opened in a browser.
 Run with `uv run python examples/scatter.py`.
 """
 
@@ -21,9 +22,10 @@ def uniform(n: int, high: float) -> list[float]:
 
 def main() -> None:
     random.seed(0)
-    fig, axs = sakz.subplots(2, 2, figsize=(12, 9))
-    (cycle, log), (mapped, markers) = axs
+    fig, axs = sakz.subplots(2, 3, figsize=(15, 9))
+    (cycle, log, mapped), (markers, helix, clusters) = axs
     fig.suptitle("sakz scatter plots", fontsize=16)
+    fig.subplots_adjust(hspace=0.35)  # room between the rows for the x labels
 
     # Colors cycle through the default palette; labels go in the legend
     cycle.scatter(uniform(100, 10), uniform(100, 10), label="first")
@@ -64,6 +66,29 @@ def main() -> None:
     markers.set_title("Markers")
     markers.margins(0.15, 0.2)
     markers.set_axis_off()
+
+    # With z values, the axes are 3D; in SVG output they turn
+    t = [i * 0.08 for i in range(200)]
+    sc = helix.scatter(
+        [math.cos(v) for v in t],
+        [math.sin(v) for v in t],
+        t,
+        c=t,
+        s=20,
+        cmap="viridis",
+        edgecolors="none",
+    )
+    fig.colorbar(sc, label="height")
+    helix.set_title("A 3D helix, colored by height")
+    helix.set_xlabel("x")
+    helix.set_ylabel("y")
+    helix.set_zlabel("z")
+
+    for center, label in [(2, "near"), (6, "far")]:
+        x, y, z = ([v + center for v in uniform(60, 2)] for _ in range(3))
+        clusters.scatter(x, y, z, label=label)
+    clusters.set_title("3D, cycled colors and a legend")
+    clusters.legend(loc="upper left")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.savefig(OUTPUT / "scatter_py.svg")

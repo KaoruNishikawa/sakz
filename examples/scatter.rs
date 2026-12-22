@@ -1,5 +1,10 @@
+//! Scatter plots: cycled colors, log scales, colors and sizes by value,
+//! markers, and 3D scatter plots, which turn slowly when the SVG output is
+//! opened in a browser. Run with `cargo run --example scatter`.
+
 use rand::Rng;
 use sakz::prelude::*;
+use sakz::SubplotParams;
 
 fn main() -> sakz::Result<()> {
     let mut rng = rand::thread_rng();
@@ -7,9 +12,14 @@ fn main() -> sakz::Result<()> {
         |n: usize, max: f64| -> Vec<f64> { (0..n).map(|_| rng.gen_range(0.0..max)).collect() };
 
     let mut fig = Figure::new();
-    fig.set_size_inches(12.0, 9.0);
+    fig.set_size_inches(15.0, 9.0);
     fig.suptitle("sakz scatter plots").fontsize(16.0);
-    let axes = fig.subplots(2, 2);
+    // NOTE: Room between the rows for the x labels
+    fig.subplots_adjust(SubplotParams {
+        hspace: 0.35,
+        ..SubplotParams::default()
+    });
+    let axes = fig.subplots(2, 3);
 
     let ax = &mut axes[0];
     ax.scatter(random(100, 10.0), random(100, 10.0))
@@ -71,6 +81,33 @@ fn main() -> sakz::Result<()> {
     ax.set_margins(0.15, 0.2);
     ax.xaxis().set_visible(false);
     ax.yaxis().set_visible(false);
+    ax.set_frame_on(false);
+
+    // NOTE: With z values, the axes are 3D; in SVG output they turn
+    let ax = &mut axes[4];
+    let t: Vec<f64> = (0..200).map(|i| i as f64 * 0.08).collect();
+    let x: Vec<f64> = t.iter().map(|t| t.cos()).collect();
+    let y: Vec<f64> = t.iter().map(|t| t.sin()).collect();
+    ax.scatter3d(x, y, t.clone())
+        .values(t)
+        .cmap("viridis")
+        .size(20.0)
+        .edgecolor("none");
+    ax.set_title("A 3D helix, colored by height");
+    ax.set_xlabel("x");
+    ax.set_ylabel("y");
+    ax.set_zlabel("z");
+    ax.colorbar(0).set_label("height");
+
+    let ax = &mut axes[5];
+    for (center, label) in [(2.0, "near"), (6.0, "far")] {
+        let mut cluster =
+            || -> Vec<f64> { random(60, 2.0).into_iter().map(|v| v + center).collect() };
+        let (x, y, z) = (cluster(), cluster(), cluster());
+        ax.scatter3d(x, y, z).label(label);
+    }
+    ax.set_title("3D, cycled colors and a legend");
+    ax.legend().loc(LegendLoc::UpperLeft);
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/scatter.svg")?;
