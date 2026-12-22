@@ -236,6 +236,7 @@ class Axes:
         edgecolors: Literal["face", "none"] | ColorLike | Sequence[ColorLike] | None = None,
         label: str | None = None,
         zorder: float | None = None,
+        rasterize: bool = False,
         animate: bool | None = None,
     ) -> Scatter:
         """A scatter plot of `y` against `x`, or a 3D one of `(x, y, z)`.
@@ -246,6 +247,11 @@ class Axes:
         `values` is a number for each point, colored through `colormap` on
         `color_scale` within `color_range`, whose ends default to the lowest
         and highest values.
+
+        `rasterize` draws the markers as an image in SVG and PDF output too,
+        as they are in raster output when there are many: the file is much
+        smaller and faster to make and to show, but the markers are pixels at
+        the figure's dpi, and do not turn with 3D axes.
 
         `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
         It applies to the whole axes, as everything in them turns together;

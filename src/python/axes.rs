@@ -1,0 +1,887 @@
+//! `Axes`, and the plots added to them.
+
+use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyString, PyTuple};
+
+use crate::axes::{Aspect, Axes};
+use crate::axis::AxisName;
+use crate::legend::LegendLocation;
+use crate::projection::Rotation;
+use crate::style::{Colormap, LineFormat, Marker};
+use crate::text::Label;
+use crate::transform::Scale;
+use crate::{Bar, Bar3D, BarOrientation, Line, Scatter};
+
+use super::args::{
+    apply, check_alpha, check_len, check_not_negative, colors_for, edge_arg, parse,
+    parse_fontweight, parse_linestyle, parse_marker, per_axis, style_label, texts, AspectArg,
+    ColorArg, ColorsArg, Floats, Limits, NumberArg, PositionsArg, TextArg,
+};
+use super::artists::{ArtistRef, PyBar, PyBar3D, PyLine, PyScatter};
+use super::figure::PyFigure;
+
+/// The keyword arguments `bar` and `barh` share, checked.
+struct BarArgs {
+    thickness: f64,
+    base: Option<NumberArg>,
+    offset: f64,
+    pub(super) color: Option<ColorsArg>,
+    edgecolor: Option<ColorArg>,
+    pub(super) linewidth: Option<f64>,
+    pub(super) alpha: Option<f64>,
+    pub(super) label: Option<TextArg>,
+    pub(super) zorder: Option<f64>,
+}
+
+/// A plotting area in a figure.
+#[pyclass(name = "Axes", module = "sakz")]
+pub struct PyAxes {
+    pub(super) figure: Py<PyFigure>,
+    pub(super) generation: u64,
+    pub(super) index: usize,
+}
+
+impl PyAxes {
+    /// Run `f` on the axes this handle points to.
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Axes) -> PyResult<R>) -> PyResult<R> {
+        let mut fig = self.figure.bind(py).try_borrow_mut()?;
+        f(fig.axes_mut(self.generation, self.index)?)
+    }
+
+    /// A reference to the artist added last to `axes`, which this handle points to.
+    fn last_artist(&self, py: Python<'_>, axes: &Axes) -> ArtistRef {
+        ArtistRef {
+            figure: self.figure.clone_ref(py),
+            generation: self.generation,
+            axes: self.index,
+            artist: axes.artists().count() - 1,
+        }
+    }
+}
+
+impl PyAxes {
+    /// Add the bars of `bar` and `barh`.
+    fn add_bars(
+        &self,
+        py: Python<'_>,
+        orientation: BarOrientation,
+        positions: PositionsArg,
+        values: Vec<f64>,
+        args: BarArgs,
+    ) -> PyResult<PyBar> {
+        let n = positions.len();
+        if values.len() != n {
+            return Err(PyValueError::new_err(format!(
+                "positions and values must have the same length, got {n} and {}",
+                values.len()
+            )));
+        }
+        let (thickness_name, base_name) = match orientation {
+            BarOrientation::Vertical => ("width", "bottom"),
+            BarOrientation::Horizontal => ("height", "left"),
+        };
+        check_not_negative(thickness_name, Some(args.thickness))?;
+        if let Some(NumberArg::Many(Floats(bases))) = &args.base {
+            check_len(base_name, bases.len(), n)?;
+        }
+        let color = args.color.map(|c| colors_for("color", c, n)).transpose()?;
+        let edgecolor = args.edgecolor.map(|c| c.to_color()).transpose()?;
+        check_not_negative("linewidth", args.linewidth)?;
+        check_alpha(args.alpha)?;
+
+        self.with(py, |axes| {
+            let bar = match orientation {
+                BarOrientation::Vertical => {
+                    let x = positions.on(axes.axis(AxisName::X));
+                    axes.bar(x, values)
+                }
+                BarOrientation::Horizontal => {
+                    let y = positions.on(axes.axis(AxisName::Y));
+                    axes.barh(y, values)
+                }
+            };
+            bar.width(args.thickness).offset(args.offset);
+            match args.base {
+                Some(NumberArg::One(base)) => {
+                    bar.bottom(base);
+                }
+                Some(NumberArg::Many(Floats(bases))) => {
+                    bar.bottoms(bases);
+                }
+                None => {}
+            }
+            apply(bar, color, |b, c| b.colors(c));
+            apply(bar, edgecolor, Bar::edgecolor);
+            apply(bar, args.linewidth, Bar::linewidth);
+            apply(bar, args.alpha, Bar::alpha);
+            apply(bar, args.label.map(|l| l.0), Bar::label);
+            apply(bar, args.zorder, Bar::zorder);
+            Ok(PyBar {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+}
+
+/// `animate` turns the rotation of 3D axes on or off, so it needs 3D data.
+fn check_animate(animate: Option<bool>, z: Option<&[f64]>, what: &str) -> PyResult<()> {
+    if animate.is_some() && z.is_none() {
+        return Err(PyValueError::new_err(format!(
+            "'animate' only applies to 3D {what}; give z as a third array"
+        )));
+    }
+    Ok(())
+}
+
+fn set_animation(axes: &mut Axes, animate: Option<bool>) {
+    match animate {
+        Some(true) if axes.rotation().is_none() => {
+            axes.set_rotation(Some(Rotation::default()));
+        }
+        Some(false) => {
+            axes.set_rotation(None);
+        }
+        _ => {}
+    }
+}
+
+/// The points of a plot, given positionally: `x`, `y` and, in 3D, `z`.
+struct Data {
+    pub(super) x: Vec<f64>,
+    y: Vec<f64>,
+    z: Option<Vec<f64>>,
+}
+
+impl Data {
+    /// The data of `line`: `(y)`, `(x, y)` or `(x, y, z)`. `x` defaults to
+    /// the indices of `y`.
+    fn from_line_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        if args.iter().any(|a| a.is_instance_of::<PyString>()) {
+            return Err(PyTypeError::new_err(
+                "line takes only data as positional arguments; give a format string as format=...",
+            ));
+        }
+        let floats = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
+        let (x, y, z) = match args.as_slice() {
+            [y] => {
+                let y = floats(y)?;
+                ((0..y.len()).map(|i| i as f64).collect(), y, None)
+            }
+            [x, y] => (floats(x)?, floats(y)?, None),
+            [x, y, z] => (floats(x)?, floats(y)?, Some(floats(z)?)),
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "line takes (y), (x, y) or (x, y, z), got {} arrays; \
+                     call line once for each line",
+                    args.len()
+                )))
+            }
+        };
+        Ok(Self { x, y, z })
+    }
+
+    /// Check that `y`, and `z` if given, have as many points as `x`.
+    fn check_lengths(&self) -> PyResult<()> {
+        let n = self.x.len();
+        if self.y.len() != n {
+            return Err(PyValueError::new_err(format!(
+                "x and y must have the same length, got {n} and {}",
+                self.y.len()
+            )));
+        }
+        match &self.z {
+            Some(z) if z.len() != n => Err(PyValueError::new_err(format!(
+                "x and z must have the same length, got {n} and {}",
+                z.len()
+            ))),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[pymethods]
+impl PyAxes {
+    /// A scatter plot of `y` against `x`, or a 3D one of `(x, y, z)`.
+    ///
+    /// Positional arguments are the data, and keyword arguments how it is
+    /// drawn. `color` is one color or a color for each point; `values` is a
+    /// number for each point, colored through `colormap` on `color_scale`
+    /// within `color_range`.
+    ///
+    /// `rasterize` draws the markers as an image in SVG and PDF output too:
+    /// much smaller and faster for many points, but pixels when zoomed in.
+    ///
+    /// `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+    /// It applies to the whole axes, as everything in them turns together;
+    /// `set_rotation` sets its speed.
+    #[pyo3(signature = (
+        x, y, z=None, /, *, size=None, color=None, values=None, marker=None, colormap=None,
+        color_scale=None, color_range=None, alpha=None, linewidths=None, edgecolors=None,
+        label=None, zorder=None, rasterize=false, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn scatter(
+        &self,
+        py: Python<'_>,
+        x: Floats,
+        y: Floats,
+        z: Option<Floats>,
+        size: Option<NumberArg>,
+        color: Option<ColorsArg>,
+        values: Option<Floats>,
+        marker: Option<&str>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        alpha: Option<f64>,
+        linewidths: Option<f64>,
+        edgecolors: Option<&Bound<'_, PyAny>>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        rasterize: bool,
+        animate: Option<bool>,
+    ) -> PyResult<PyScatter> {
+        let data = Data {
+            x: x.0,
+            y: y.0,
+            z: z.map(|z| z.0),
+        };
+        let n = data.x.len();
+        check_animate(animate, data.z.as_deref(), "scatter plots")?;
+        data.check_lengths()?;
+        if color.is_some() && values.is_some() {
+            return Err(PyValueError::new_err("give 'color' or 'values', not both"));
+        }
+        let colors = color.map(|c| colors_for("color", c, n)).transpose()?;
+        if let Some(Floats(values)) = &values {
+            if values.len() != n {
+                return Err(PyValueError::new_err(format!(
+                    "'values' must have a number for each of the {n} points, got {}",
+                    values.len()
+                )));
+            }
+        }
+        if let Some(NumberArg::Many(Floats(sizes))) = &size {
+            check_len("size", sizes.len(), n)?;
+        }
+        check_alpha(alpha)?;
+        if linewidths.is_some_and(|w| w < 0.0) {
+            return Err(PyValueError::new_err("linewidths must not be negative"));
+        }
+        let marker = marker.map(parse::<Marker>).transpose()?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
+        let edge = edgecolors.map(|e| edge_arg(e, n)).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let scatter = match data.z {
+                Some(z) => axes.scatter3d(data.x, data.y, z),
+                None => axes.scatter(data.x, data.y),
+            };
+            match size {
+                Some(NumberArg::One(size)) => {
+                    scatter.size(size);
+                }
+                Some(NumberArg::Many(Floats(sizes))) => {
+                    scatter.sizes(sizes);
+                }
+                None => {}
+            }
+            apply(scatter, colors, |s, c| s.colors(c));
+            apply(scatter, values.map(|v| v.0), Scatter::values);
+            apply(scatter, marker, Scatter::marker);
+            apply(scatter, colormap, Scatter::colormap);
+            apply(scatter, color_scale, Scatter::color_scale);
+            apply(scatter, color_range, |s, (min, max)| {
+                s.color_range(min, max)
+            });
+            apply(scatter, alpha, Scatter::alpha);
+            apply(scatter, linewidths, Scatter::linewidth);
+            apply(scatter, edge, Scatter::edgecolor);
+            apply(scatter, label.map(|l| l.0), Scatter::label);
+            apply(scatter, zorder, Scatter::zorder);
+            scatter.rasterize(rasterize);
+            Ok(PyScatter {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+
+    /// A line through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D, where
+    /// `x` defaults to the indices of `y`.
+    ///
+    /// Positional arguments are the data, and keyword arguments, named as
+    /// matplotlib's, how it is drawn. `format` is a matplotlib format string
+    /// such as `"r--o"`, which the other keyword arguments override.
+    /// `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        *args, format=None, color=None, linestyle=None, linewidth=None, marker=None,
+        markersize=None, markerfacecolor=None, markeredgecolor=None,
+        markeredgewidth=None, alpha=None, label=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn line(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        format: Option<&str>,
+        color: Option<ColorArg>,
+        linestyle: Option<&str>,
+        linewidth: Option<f64>,
+        marker: Option<&str>,
+        markersize: Option<f64>,
+        markerfacecolor: Option<ColorArg>,
+        markeredgecolor: Option<ColorArg>,
+        markeredgewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyLine> {
+        let data = Data::from_line_args(args)?;
+        check_animate(animate, data.z.as_deref(), "lines")?;
+        data.check_lengths()?;
+        check_alpha(alpha)?;
+        for (name, value) in [
+            ("linewidth", linewidth),
+            ("markersize", markersize),
+            ("markeredgewidth", markeredgewidth),
+        ] {
+            if value.is_some_and(|v| v < 0.0) {
+                return Err(PyValueError::new_err(format!(
+                    "{name} must not be negative"
+                )));
+            }
+        }
+        let format = format.map(parse::<LineFormat>).transpose()?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let linestyle = linestyle.map(parse_linestyle).transpose()?;
+        let marker = marker.map(parse_marker).transpose()?;
+        let markerfacecolor = markerfacecolor.map(|c| c.to_color()).transpose()?;
+        let markeredgecolor = markeredgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let line = match data.z {
+                Some(z) => axes.line3d(data.x, data.y, z),
+                None => axes.line(data.x, data.y),
+            };
+            apply(line, format, Line::format);
+            apply(line, color, Line::color);
+            apply(line, linestyle, Line::linestyle);
+            match marker {
+                Some(Some(marker)) => {
+                    line.marker(marker);
+                }
+                Some(None) => {
+                    line.remove_marker();
+                }
+                None => {}
+            }
+            apply(line, linewidth, Line::linewidth);
+            apply(line, markersize, Line::markersize);
+            apply(line, markerfacecolor, Line::markerfacecolor);
+            apply(line, markeredgecolor, Line::markeredgecolor);
+            apply(line, markeredgewidth, Line::markeredgewidth);
+            apply(line, alpha, Line::alpha);
+            apply(line, label.map(|l| l.0), Line::label);
+            apply(line, zorder, Line::zorder);
+            Ok(PyLine {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+
+    /// Vertical bars of `height` at the positions `x`: numbers, or names of
+    /// categories, placed in the order they are first given and labeled on
+    /// the axis.
+    ///
+    /// `width` is the size of the bars along x and `bottom` where they
+    /// start, one value or one for each bar, as for stacking bars. `offset`
+    /// shifts them along x, as for bars side by side at the same positions.
+    /// `color` is one color or one for each bar.
+    #[pyo3(signature = (
+        x, height, /, *, width=0.8, bottom=None, offset=0.0, color=None, edgecolor=None,
+        linewidth=None, alpha=None, label=None, zorder=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn bar(
+        &self,
+        py: Python<'_>,
+        x: PositionsArg,
+        height: Floats,
+        width: f64,
+        bottom: Option<NumberArg>,
+        offset: f64,
+        color: Option<ColorsArg>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+    ) -> PyResult<PyBar> {
+        let args = BarArgs {
+            thickness: width,
+            base: bottom,
+            offset,
+            color,
+            edgecolor,
+            linewidth,
+            alpha,
+            label,
+            zorder,
+        };
+        self.add_bars(py, BarOrientation::Vertical, x, height.0, args)
+    }
+
+    /// Horizontal bars of `width` at the positions `y`. `height` is their
+    /// size along y and `left` where they start; the rest is as for `bar`.
+    #[pyo3(signature = (
+        y, width, /, *, height=0.8, left=None, offset=0.0, color=None, edgecolor=None,
+        linewidth=None, alpha=None, label=None, zorder=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn barh(
+        &self,
+        py: Python<'_>,
+        y: PositionsArg,
+        width: Floats,
+        height: f64,
+        left: Option<NumberArg>,
+        offset: f64,
+        color: Option<ColorsArg>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+    ) -> PyResult<PyBar> {
+        let args = BarArgs {
+            thickness: height,
+            base: left,
+            offset,
+            color,
+            edgecolor,
+            linewidth,
+            alpha,
+            label,
+            zorder,
+        };
+        self.add_bars(py, BarOrientation::Horizontal, y, width.0, args)
+    }
+
+    /// 3D bars over the grid of `x` and `y`: `z[j][i]` high at `(x[i], y[j])`,
+    /// so `z` has a row for each y. `x` and `y` are numbers, or names of
+    /// categories as for `bar`.
+    ///
+    /// `width` and `depth` are the sizes of the bars along x and y, and
+    /// `bottom` where they start on z. `color` colors every bar, and
+    /// `colormap` colors each by its height, on `color_scale` within
+    /// `color_range`.
+    /// `shade` darkens the sides. `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        x, y, z, /, *, width=0.8, depth=0.8, bottom=0.0, color=None, colormap=None,
+        color_scale=None, color_range=None, shade=true, edgecolor=None, linewidth=None, alpha=None,
+        label=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn bar3d(
+        &self,
+        py: Python<'_>,
+        x: PositionsArg,
+        y: PositionsArg,
+        z: Vec<Floats>,
+        width: f64,
+        depth: f64,
+        bottom: f64,
+        color: Option<ColorArg>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        shade: bool,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyBar3D> {
+        let z: Vec<Vec<f64>> = z.into_iter().map(|row| row.0).collect();
+        if z.len() != y.len() {
+            return Err(PyValueError::new_err(format!(
+                "z must have a row for each y: {} rows, got {}",
+                y.len(),
+                z.len()
+            )));
+        }
+        if let Some((j, row)) = z.iter().enumerate().find(|(_, row)| row.len() != x.len()) {
+            return Err(PyValueError::new_err(format!(
+                "each row of z must have a height for each x: {}, got {} in row {j}",
+                x.len(),
+                row.len()
+            )));
+        }
+        if color.is_some() && colormap.is_some() {
+            return Err(PyValueError::new_err(
+                "give 'color' or 'colormap', not both",
+            ));
+        }
+        check_not_negative("width", Some(width))?;
+        check_not_negative("depth", Some(depth))?;
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let x = x.on(axes.axis(AxisName::X));
+            let y = y.on(axes.axis(AxisName::Y));
+            let bars = axes.bar3d(x, y, z);
+            bars.width(width).depth(depth).bottom(bottom).shade(shade);
+            apply(bars, color, Bar3D::color);
+            apply(bars, colormap, Bar3D::colormap);
+            apply(bars, color_scale, Bar3D::color_scale);
+            apply(bars, color_range, |b, (min, max)| b.color_range(min, max));
+            apply(bars, edgecolor, Bar3D::edgecolor);
+            apply(bars, linewidth, Bar3D::linewidth);
+            apply(bars, alpha, Bar3D::alpha);
+            apply(bars, label.map(|l| l.0), Bar3D::label);
+            apply(bars, zorder, Bar3D::zorder);
+            Ok(PyBar3D {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+
+    /// View limits, as `(min, max)` for each axis given. `None` for a bound
+    /// keeps it autoscaled, and `min > max` inverts the axis.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_limits(
+        &self,
+        py: Python<'_>,
+        x: Option<Limits>,
+        y: Option<Limits>,
+        z: Option<Limits>,
+    ) -> PyResult<()> {
+        let limits = per_axis("set_limits", [x, y, z])?;
+        self.with(py, |axes| {
+            for (name, (min, max)) in limits {
+                axes.axis(name).set_limits(min, max);
+            }
+            Ok(())
+        })
+    }
+
+    /// The view limits of `axis`, `'x'`, `'y'` or `'z'`, autoscaled from
+    /// the data where not set.
+    fn get_limits(&self, py: Python<'_>, axis: &str) -> PyResult<(f64, f64)> {
+        let name = parse::<AxisName>(axis)?;
+        self.with(py, |axes| Ok(axes.get_limits(name)))
+    }
+
+    /// The scale of each axis given, `'linear'` or `'log'`.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_scale(
+        &self,
+        py: Python<'_>,
+        x: Option<&str>,
+        y: Option<&str>,
+        z: Option<&str>,
+    ) -> PyResult<()> {
+        let scales = per_axis("set_scale", [x, y, z])?
+            .into_iter()
+            .map(|(name, scale)| Ok((name, parse::<Scale>(scale)?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        self.with(py, |axes| {
+            for (name, scale) in scales {
+                axes.axis(name).set_scale(scale);
+            }
+            Ok(())
+        })
+    }
+
+    /// The label of each axis given, all in the style given.
+    #[pyo3(signature = (
+        *, x=None, y=None, z=None, label_padding=None, fontsize=None, color=None, fontweight=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn set_label(
+        &self,
+        py: Python<'_>,
+        x: Option<TextArg>,
+        y: Option<TextArg>,
+        z: Option<TextArg>,
+        label_padding: Option<f64>,
+        fontsize: Option<f64>,
+        color: Option<ColorArg>,
+        fontweight: Option<&str>,
+    ) -> PyResult<()> {
+        let labels = per_axis("set_label", [x, y, z])?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        self.with(py, |axes| {
+            for (name, text) in labels {
+                let axis = axes.axis(name);
+                if let Some(pad) = label_padding {
+                    axis.set_label_padding(pad);
+                }
+                let label = axis.set_label(text.0);
+                apply(label, fontsize, Label::fontsize);
+                apply(label, color, Label::color);
+                apply(
+                    label,
+                    fontweight.map(parse_fontweight).transpose()?,
+                    Label::bold,
+                );
+            }
+            Ok(())
+        })
+    }
+
+    #[pyo3(signature = (label, *, fontsize=None, color=None, fontweight=None))]
+    fn set_title(
+        &self,
+        py: Python<'_>,
+        label: TextArg,
+        fontsize: Option<f64>,
+        color: Option<ColorArg>,
+        fontweight: Option<&str>,
+    ) -> PyResult<()> {
+        self.with(py, |axes| {
+            style_label(axes.set_title(label.0), fontsize, color, fontweight)
+        })
+    }
+
+    /// Ticks at these positions on each axis given, instead of chosen ones.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_ticks(
+        &self,
+        py: Python<'_>,
+        x: Option<Floats>,
+        y: Option<Floats>,
+        z: Option<Floats>,
+    ) -> PyResult<()> {
+        let ticks = per_axis("set_ticks", [x, y, z])?;
+        self.with(py, |axes| {
+            for (name, Floats(values)) in ticks {
+                axes.axis(name).set_ticks(values);
+            }
+            Ok(())
+        })
+    }
+
+    /// Labels for the ticks set by `set_ticks` on each axis given, in order.
+    #[pyo3(signature = (*, x=None, y=None, z=None))]
+    fn set_tick_labels(
+        &self,
+        py: Python<'_>,
+        x: Option<Vec<TextArg>>,
+        y: Option<Vec<TextArg>>,
+        z: Option<Vec<TextArg>>,
+    ) -> PyResult<()> {
+        let labels = per_axis("set_tick_labels", [x, y, z])?;
+        self.with(py, |axes| {
+            for (name, labels) in labels {
+                axes.axis(name).set_tick_labels(texts(labels));
+            }
+            Ok(())
+        })
+    }
+
+    /// Show or hide grid lines; `axis` is `'both'`, `'x'` or `'y'`.
+    #[pyo3(signature = (visible=true, *, axis="both"))]
+    fn grid(&self, py: Python<'_>, visible: bool, axis: &str) -> PyResult<()> {
+        let (x, y) = match axis {
+            "both" => (true, true),
+            "x" => (true, false),
+            "y" => (false, true),
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "'{axis}' is not a valid axis; use 'both', 'x' or 'y'"
+                )))
+            }
+        };
+        self.with(py, |axes| {
+            if x {
+                axes.axis(AxisName::X).grid(visible);
+            }
+            if y {
+                axes.axis(AxisName::Y).grid(visible);
+            }
+            Ok(())
+        })
+    }
+
+    /// Show a legend of the labeled scatter plots.
+    #[pyo3(signature = (*, location="best", frame=true, title=None, fontsize=None, columns=1))]
+    fn legend(
+        &self,
+        py: Python<'_>,
+        location: &str,
+        frame: bool,
+        title: Option<TextArg>,
+        fontsize: Option<f64>,
+        columns: usize,
+    ) -> PyResult<()> {
+        let location = parse::<LegendLocation>(location)?;
+        if columns == 0 {
+            return Err(PyValueError::new_err("columns must be positive"));
+        }
+        self.with(py, |axes| {
+            let legend = axes.legend();
+            legend.location(location).frame(frame).columns(columns);
+            if let Some(title) = title {
+                legend.title(title.0);
+            }
+            if let Some(size) = fontsize {
+                legend.fontsize(size);
+            }
+            Ok(())
+        })
+    }
+
+    /// `'auto'`, `'equal'`, or how many times longer a unit on y is than on x.
+    fn set_aspect(&self, py: Python<'_>, aspect: AspectArg) -> PyResult<()> {
+        let aspect = match aspect {
+            AspectArg::Name(name) => parse::<Aspect>(&name)?,
+            AspectArg::Ratio(ratio) if ratio.is_finite() && ratio > 0.0 => Aspect::Ratio(ratio),
+            AspectArg::Ratio(ratio) => {
+                return Err(PyValueError::new_err(format!(
+                    "aspect must be positive, got {ratio}"
+                )))
+            }
+        };
+        self.with(py, |axes| {
+            axes.set_aspect(aspect);
+            Ok(())
+        })
+    }
+
+    /// Padding around the data when autoscaling, as a fraction of the data
+    /// range: `margins(m)` for both axes, `margins(x, y)`, or by keyword.
+    #[pyo3(signature = (*margins, x=None, y=None))]
+    fn margins(
+        &self,
+        py: Python<'_>,
+        margins: &Bound<'_, PyTuple>,
+        x: Option<f64>,
+        y: Option<f64>,
+    ) -> PyResult<()> {
+        let (x, y) = match (margins.len(), x, y) {
+            (0, x, y) => (x, y),
+            (1, None, None) => {
+                let m = margins.get_item(0)?.extract::<f64>()?;
+                (Some(m), Some(m))
+            }
+            (2, None, None) => (
+                Some(margins.get_item(0)?.extract::<f64>()?),
+                Some(margins.get_item(1)?.extract::<f64>()?),
+            ),
+            _ => {
+                return Err(PyValueError::new_err(
+                    "give one or two margins, or 'x' and 'y' by keyword, not both",
+                ))
+            }
+        };
+        if x.into_iter().chain(y).any(|m| m <= -0.5) {
+            return Err(PyValueError::new_err("margins must be greater than -0.5"));
+        }
+        self.with(py, |axes| {
+            if let Some(x) = x {
+                axes.axis(AxisName::X).set_margin(x);
+            }
+            if let Some(y) = y {
+                axes.axis(AxisName::Y).set_margin(y);
+            }
+            Ok(())
+        })
+    }
+
+    fn set_facecolor(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |axes| {
+            axes.set_facecolor(color);
+            Ok(())
+        })
+    }
+
+    fn set_frame_on(&self, py: Python<'_>, on: bool) -> PyResult<()> {
+        self.with(py, |axes| {
+            axes.set_frame_on(on);
+            Ok(())
+        })
+    }
+
+    /// Hide the frame, ticks, tick labels and axis labels.
+    fn set_axis_off(&self, py: Python<'_>) -> PyResult<()> {
+        self.with(py, |axes| {
+            show_axis(axes, false);
+            Ok(())
+        })
+    }
+
+    /// Undo `set_axis_off`.
+    fn set_axis_on(&self, py: Python<'_>) -> PyResult<()> {
+        self.with(py, |axes| {
+            show_axis(axes, true);
+            Ok(())
+        })
+    }
+
+    /// The direction 3D axes are seen from, in degrees; matplotlib's defaults
+    /// where not given.
+    #[pyo3(signature = (elevation=None, azimuth=None))]
+    fn set_view(
+        &self,
+        py: Python<'_>,
+        elevation: Option<f64>,
+        azimuth: Option<f64>,
+    ) -> PyResult<()> {
+        self.with(py, |axes| {
+            axes.set_view(elevation.unwrap_or(30.0), azimuth.unwrap_or(-60.0));
+            Ok(())
+        })
+    }
+
+    /// How 3D axes turn in SVG output: a turn every `period` seconds, or
+    /// still with `None`. Negative periods turn clockwise.
+    #[pyo3(signature = (period=12.0, *, frames=72))]
+    fn set_rotation(&self, py: Python<'_>, period: Option<f64>, frames: usize) -> PyResult<()> {
+        let rotation = match period {
+            None => None,
+            Some(period) if period != 0.0 && period.is_finite() && frames > 0 => {
+                Some(Rotation { period, frames })
+            }
+            Some(_) => {
+                return Err(PyValueError::new_err(
+                    "period must be a nonzero number of seconds, and frames positive",
+                ))
+            }
+        };
+        self.with(py, |axes| {
+            axes.set_rotation(rotation);
+            Ok(())
+        })
+    }
+
+    #[getter]
+    fn figure(&self, py: Python<'_>) -> Py<PyFigure> {
+        self.figure.clone_ref(py)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("<Axes {}>", self.index)
+    }
+}
+
+fn show_axis(axes: &mut Axes, visible: bool) {
+    axes.axis(AxisName::X).set_visible(visible);
+    axes.axis(AxisName::Y).set_visible(visible);
+    axes.axis(AxisName::Z).set_visible(visible);
+    axes.set_frame_on(visible);
+}

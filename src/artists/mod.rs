@@ -9,11 +9,13 @@ mod bar;
 mod bar3d;
 pub mod drawing;
 mod line;
+mod points;
 mod scatter;
 
 use std::any::Any;
 
-use svg::node::element::{Group, Path};
+use svg::node::element::Group;
+use svg::Node;
 
 use crate::projection::Projection3D;
 use crate::style::{Color, ColorMapping};
@@ -30,9 +32,9 @@ pub use scatter::{EdgeColor, FaceColor, Scatter};
 pub enum Target {
     /// SVG or PDF, which stay vector.
     Vector,
-    /// A raster image of `width` by `height` pixels, one per SVG unit.
-    /// Artists may then draw many marks straight into pixels.
-    Raster { width: u32, height: u32 },
+    /// A raster image, of one pixel per SVG unit. Artists may then draw many
+    /// marks straight into pixels.
+    Raster,
 }
 
 /// What an artist needs to know to draw itself.
@@ -45,6 +47,8 @@ pub struct RenderContext<'a> {
     /// `transform`, with 2D data placed at `z = 0`.
     pub projection: Option<&'a Projection3D>,
     pub target: Target,
+    /// Unique in the document: ids the artist gives its elements start with it.
+    pub id: &'a str,
 }
 
 impl RenderContext<'_> {
@@ -113,14 +117,24 @@ pub(crate) fn span(values: &mut dyn Iterator<Item = f64>, scale: Scale) -> Optio
     })
 }
 
-/// Paint `attribute`, `"fill"` or `"stroke"`, of a path with `color`,
+/// Paint `attribute`, `"fill"` or `"stroke"`, of an element with `color`,
 /// with its opacity if it is not opaque.
-pub(crate) fn paint(path: Path, attribute: &str, color: Color) -> Path {
-    let path = path.set(attribute, color.to_hex_rgb());
+pub(crate) fn paint<N: Node>(mut node: N, attribute: &str, color: Color) -> N {
+    node.assign(attribute, color.to_hex_rgb());
     if color.a < 1.0 {
-        path.set(format!("{attribute}-opacity"), color.a)
-    } else {
-        path
+        node.assign(format!("{attribute}-opacity"), color.a);
+    }
+    node
+}
+
+/// Write the attributes of [`paint`] to `out`, as markup.
+pub(crate) fn write_paint(out: &mut String, attribute: &str, color: Color) {
+    use std::fmt::Write;
+
+    let [r, g, b] = color.rgb8();
+    write!(out, r##" {attribute}="#{r:02x}{g:02x}{b:02x}""##).expect("writing to a String");
+    if color.a < 1.0 {
+        write!(out, r#" {attribute}-opacity="{}""#, color.a).expect("writing to a String");
     }
 }
 
@@ -130,21 +144,88 @@ where
     R: IntoIterator<Item = P>,
     P: IntoIterator<Item = (f64, f64)>,
 {
-    use std::fmt::Write;
-
     let mut d = String::new();
-    for run in runs {
-        for (i, (x, y)) in run.into_iter().enumerate() {
-            let command = if i == 0 { 'M' } else { 'L' };
-            write!(d, "{command}{} {}", px(x), px(y)).expect("writing to a String");
-        }
-    }
+    write_polyline_d(&mut d, runs);
     d
 }
 
-/// Round a pixel value, to keep SVG output small.
-pub(crate) fn px(v: f64) -> f64 {
-    let rounded = (v * 100.0).round() / 100.0;
-    // NOTE: Adding zero turns -0 into 0, which would print as "-0"
-    rounded + 0.0
+/// Write the path data of [`polyline_d`] to `out`.
+pub(crate) fn write_polyline_d<R, P>(out: &mut String, runs: R)
+where
+    R: IntoIterator<Item = P>,
+    P: IntoIterator<Item = (f64, f64)>,
+{
+    use std::fmt::Write;
+
+    for run in runs {
+        for (i, (x, y)) in run.into_iter().enumerate() {
+            let command = if i == 0 { 'M' } else { 'L' };
+            write!(out, "{command}{} {}", px(x), px(y)).expect("writing to a String");
+        }
+    }
+}
+
+/// Round a pixel value to hundredths, to keep SVG output small.
+pub(crate) fn px(v: f64) -> Pixels {
+    Pixels(v)
+}
+
+/// A pixel value written rounded to hundredths, as `12.5` or `-3.07`.
+///
+/// Rounded values are written from integers: formatting floats in their
+/// shortest form takes most of the time spent writing large SVGs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pixels(f64);
+
+impl std::fmt::Display for Pixels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let hundredths = (self.0 * 100.0).round();
+        // NOTE: Beyond this, values are not whole numbers of hundredths in
+        // an i64; such values are off the image anyway
+        if !hundredths.is_finite() || hundredths.abs() >= 1e15 {
+            return write!(f, "{}", hundredths / 100.0);
+        }
+        let hundredths = hundredths as i64;
+        let sign = if hundredths < 0 { "-" } else { "" };
+        let (whole, fraction) = (hundredths.abs() / 100, hundredths.abs() % 100);
+        match fraction {
+            0 => write!(f, "{sign}{whole}"),
+            _ if fraction % 10 == 0 => write!(f, "{sign}{whole}.{}", fraction / 10),
+            _ => write!(f, "{sign}{whole}.{fraction:02}"),
+        }
+    }
+}
+
+impl From<Pixels> for svg::node::Value {
+    fn from(pixels: Pixels) -> Self {
+        pixels.to_string().into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_pixels_as_rounded_values() {
+        for (value, text) in [
+            (0.0, "0"),
+            (-0.001, "0"),
+            (12.5, "12.5"),
+            (3.0749, "3.07"),
+            (-3.075, "-3.08"),
+            (0.1, "0.1"),
+            (100.0, "100"),
+            (-0.5, "-0.5"),
+            (f64::NAN, "NaN"),
+        ] {
+            assert_eq!(px(value).to_string(), text, "{value}");
+        }
+        // NOTE: The same text as the shortest form of the rounded value
+        for i in -2000..2000 {
+            let v = i as f64 * 0.137;
+            let rounded = (v * 100.0).round() / 100.0 + 0.0;
+            assert_eq!(px(v).to_string(), rounded.to_string(), "{v}");
+        }
+    }
 }

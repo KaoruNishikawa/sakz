@@ -5,7 +5,7 @@ use svg::Node as _;
 
 use crate::artists::px;
 use crate::axis::{Axis, Orientation};
-use crate::projection::{Point3, Projection3D};
+use crate::projection::{Camera, Point3, Projection3D, Turn};
 use crate::text::{self, HorizontalAlignment, Placement, RichText, TextStyle, VerticalAlignment};
 
 const BOX_COLOR: &str = "#808080";
@@ -18,19 +18,24 @@ const AXIS_LABEL_DISTANCE: f64 = 0.3;
 /// Draw the 12 edges of the box, and the ticks and labels of each axis.
 pub(crate) fn render_frame(projection: &Projection3D, axes: [&Axis; 3], dpi: f64) -> Group {
     let to_pixels = |pt: f64| pt * dpi / 72.0;
+    let scene = Scene {
+        projection,
+        camera: projection.camera(),
+        turn: projection.turn(),
+    };
     let mut group = Group::new();
 
     let mut edges = Group::new()
         .set("stroke", BOX_COLOR)
         .set("stroke-width", px(to_pixels(0.8)));
     for (a, b) in box_edges() {
-        edges = edges.add(line(projection, a, b));
+        edges = edges.add(scene.line(a, b));
     }
     group = group.add(edges);
 
     for (i, axis) in axes.iter().enumerate() {
         if axis.is_visible() {
-            group = group.add(render_axis(projection, i, axis, dpi));
+            group = group.add(scene.render_axis(i, axis, dpi));
         }
     }
     group
@@ -65,104 +70,110 @@ fn on_axis_edge(i: usize, t: f64, distance: f64) -> Point3 {
     }
 }
 
-fn render_axis(projection: &Projection3D, i: usize, axis: &Axis, dpi: f64) -> Group {
-    let to_pixels = |pt: f64| pt * dpi / 72.0;
-    let params = axis.style();
-    let mut group = Group::new();
-
-    let lim = projection.limits[i];
-    // NOTE: The position of a value along axis i, in box units. The other
-    // coordinates are set to their lower limits, which are always valid.
-    let unit = |value: f64| {
-        let mut data = [
-            projection.limits[0].0,
-            projection.limits[1].0,
-            projection.limits[2].0,
-        ];
-        data[i] = value;
-        let u = projection.unit_point((data[0], data[1], data[2]))?;
-        Some([u.0, u.1, u.2][i])
-    };
-
-    let length = projection.rectangle.width.min(projection.rectangle.height) * 0.6;
-    let orientation = if i == 2 {
-        Orientation::Y
-    } else {
-        Orientation::X
-    };
-    let ticks = axis.ticks(lim, length, dpi, orientation);
-
-    let mut marks = Group::new()
-        .set("stroke", params.color.to_hex_rgb())
-        .set("stroke-width", px(to_pixels(params.major_width)));
-    let label_style = TextStyle {
-        fontsize: params.label_size * 0.9,
-        color: params.label_color,
-        bold: false,
-    };
-    for (value, label) in &ticks.major {
-        let Some(t) = unit(*value) else {
-            continue;
-        };
-        marks = marks.add(line(
-            projection,
-            on_axis_edge(i, t, 0.0),
-            on_axis_edge(i, t, TICK_LENGTH),
-        ));
-        group = group.add(label_at(
-            projection,
-            on_axis_edge(i, t, TICK_LABEL_DISTANCE),
-            label,
-            label_style,
-            dpi,
-        ));
-    }
-    group = group.add(marks);
-
-    if let Some(label) = axis.label() {
-        let at = on_axis_edge(i, 0.0, AXIS_LABEL_DISTANCE);
-        group = group.add(label_at(projection, at, &label.text, label.style, dpi));
-    }
-    group
+/// The frame's projection, with the cameras it is seen through worked out once.
+struct Scene<'a> {
+    projection: &'a Projection3D,
+    camera: Camera,
+    turn: Option<Turn>,
 }
 
-/// A line between two points of the unit box, turning with the view.
-fn line(projection: &Projection3D, a: Point3, b: Point3) -> Line {
-    let (start, end) = (projection.project_unit(a), projection.project_unit(b));
-    let mut line = Line::new()
-        .set("x1", px(start.0))
-        .set("y1", px(start.1))
-        .set("x2", px(end.0))
-        .set("y2", px(end.1));
-    for (point, names) in [(a, ("x1", "y1")), (b, ("x2", "y2"))] {
-        if let Some(animations) = projection.animate_position(point, names, (0.0, 0.0)) {
-            for animation in animations {
-                line = line.add(animation);
+impl Scene<'_> {
+    fn render_axis(&self, i: usize, axis: &Axis, dpi: f64) -> Group {
+        let projection = self.projection;
+        let to_pixels = |pt: f64| pt * dpi / 72.0;
+        let params = axis.style();
+        let mut group = Group::new();
+
+        let lim = projection.limits[i];
+        // NOTE: The position of a value along axis i, in box units. The other
+        // coordinates are set to their lower limits, which are always valid.
+        let unit = |value: f64| {
+            let mut data = [
+                projection.limits[0].0,
+                projection.limits[1].0,
+                projection.limits[2].0,
+            ];
+            data[i] = value;
+            let u = projection.unit_point((data[0], data[1], data[2]))?;
+            Some([u.0, u.1, u.2][i])
+        };
+
+        let length = projection.rectangle.width.min(projection.rectangle.height) * 0.6;
+        let orientation = if i == 2 {
+            Orientation::Y
+        } else {
+            Orientation::X
+        };
+        let ticks = axis.ticks(lim, length, dpi, orientation);
+
+        let mut marks = Group::new()
+            .set("stroke", params.color.to_hex_rgb())
+            .set("stroke-width", px(to_pixels(params.major_width)));
+        let label_style = TextStyle {
+            fontsize: params.label_size * 0.9,
+            color: params.label_color,
+            bold: false,
+        };
+        for (value, label) in &ticks.major {
+            let Some(t) = unit(*value) else {
+                continue;
+            };
+            marks = marks.add(self.line(on_axis_edge(i, t, 0.0), on_axis_edge(i, t, TICK_LENGTH)));
+            group = group.add(self.label_at(
+                on_axis_edge(i, t, TICK_LABEL_DISTANCE),
+                label,
+                label_style,
+                dpi,
+            ));
+        }
+        group = group.add(marks);
+
+        if let Some(label) = axis.label() {
+            let at = on_axis_edge(i, 0.0, AXIS_LABEL_DISTANCE);
+            group = group.add(self.label_at(at, &label.text, label.style, dpi));
+        }
+        group
+    }
+
+    /// A line between two points of the unit box, turning with the view.
+    fn line(&self, a: Point3, b: Point3) -> Line {
+        let (start, end) = (self.camera.project(a), self.camera.project(b));
+        let mut line = Line::new()
+            .set("x1", px(start.0))
+            .set("y1", px(start.1))
+            .set("x2", px(end.0))
+            .set("y2", px(end.1));
+        if let Some(turn) = &self.turn {
+            for (point, names) in [(a, ("x1", "y1")), (b, ("x2", "y2"))] {
+                for animation in turn.position(point, names, (0.0, 0.0)) {
+                    line = line.add(animation);
+                }
             }
         }
+        line
     }
-    line
-}
 
-/// Text centered at a point of the unit box, turning with the view.
-fn label_at(
-    projection: &Projection3D,
-    at: Point3,
-    content: &RichText,
-    style: TextStyle,
-    dpi: f64,
-) -> svg::node::element::Element {
-    let size = style.fontsize * dpi / 72.0;
-    let (x, y) = projection.project_unit(at);
-    let placement = Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
-    let mut element = text::draw(content, size, style.color, style.bold, placement);
-    let offset = text::position_offset(content, size, style.bold, placement);
-    if let Some(animations) = projection.animate_position(at, ("x", "y"), offset) {
-        for animation in animations {
-            element.append(animation);
+    /// Text centered at a point of the unit box, turning with the view.
+    fn label_at(
+        &self,
+        at: Point3,
+        content: &RichText,
+        style: TextStyle,
+        dpi: f64,
+    ) -> svg::node::element::Element {
+        let size = style.fontsize * dpi / 72.0;
+        let (x, y) = self.camera.project(at);
+        let placement =
+            Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
+        let mut element = text::draw(content, size, style.color, style.bold, placement);
+        let offset = text::position_offset(content, size, style.bold, placement);
+        if let Some(turn) = &self.turn {
+            for animation in turn.position(at, ("x", "y"), offset) {
+                element.append(animation);
+            }
         }
+        element
     }
-    element
 }
 
 #[cfg(test)]

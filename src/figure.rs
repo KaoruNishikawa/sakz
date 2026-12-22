@@ -242,7 +242,7 @@ impl Figure {
     /// The figure as non-premultiplied RGBA pixels, row by row.
     pub fn to_rgba(&self) -> Result<Vec<u8>> {
         let (width, height) = self.size_pixels();
-        let svg = self.render(Target::Raster { width, height });
+        let svg = self.render(Target::Raster);
         let options = usvg::Options {
             fontdb: text::system_fonts(),
             ..Default::default()

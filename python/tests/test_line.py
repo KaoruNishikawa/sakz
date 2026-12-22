@@ -40,9 +40,12 @@ class TestLine:
     def test_format_string(self, fig_ax):
         fig, ax = fig_ax
         ax.line([0, 1], [0, 1], format="r--s")
-        (line, *markers) = paths(fig.to_svg())[-3:]
+        svg = fig.to_svg()
+        (line, _marker) = paths(svg)[-2:]
         assert 'stroke="#ff0000"' in line and "stroke-dasharray" in line
-        assert all('fill="#ff0000"' in m for m in markers)
+        # NOTE: The markers share one outline, and the color of their group
+        (_group,) = re.findall(r'<g [^>]*fill="#ff0000"[^>]*>', svg)
+        assert svg.count("<use ") == 2
 
     def test_marker_only_format_draws_no_line(self, fig_ax):
         fig, ax = fig_ax

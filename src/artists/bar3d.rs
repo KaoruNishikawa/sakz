@@ -1,9 +1,12 @@
 use std::cmp::Ordering;
 
 use svg::node::element::{Group, Path};
+use svg::node::Blob;
 
-use super::{paint, polyline_d, px, span, Artist, RenderContext, Target};
-use crate::projection::{Point3, Projection3D};
+use super::{
+    paint, polyline_d, px, span, write_paint, write_polyline_d, Artist, RenderContext, Target,
+};
+use crate::projection::{Camera, Point3, Projection3D, Turn};
 use crate::style::{Color, ColorMapping, Colormap, TAB10};
 use crate::transform::{DataLimits, Scale};
 
@@ -298,38 +301,63 @@ impl Bar3D {
             .collect()
     }
 
-    fn face_path(&self, ctx: &RenderContext, d: String, color: Color) -> Path {
-        let mut path = paint(Path::new().set("d", d), "fill", color);
-        if let Some(edge) = self.edgecolor.filter(|_| self.linewidth > 0.0) {
-            let edge = self.alpha.map_or(edge, |a| edge.with_alpha(a));
-            path = paint(path, "stroke", edge)
+    /// The color of the edges, if they are drawn.
+    fn edge(&self) -> Option<Color> {
+        let edge = self.edgecolor.filter(|_| self.linewidth > 0.0)?;
+        Some(self.alpha.map_or(edge, |a| edge.with_alpha(a)))
+    }
+
+    /// A group drawing the edges of the faces in it.
+    fn edge_group(&self, ctx: &RenderContext) -> Group {
+        let group = Group::new();
+        match self.edge() {
+            Some(edge) => paint(group, "stroke", edge)
                 .set("stroke-width", px(ctx.points_to_pixels(self.linewidth)))
-                .set("stroke-linejoin", "round");
+                .set("stroke-linejoin", "round"),
+            None => group,
         }
-        path
+    }
+
+    /// Write the face through the `corners` seen by `camera`, filled with
+    /// `color`, as markup; `animation` writes the elements animating it.
+    fn write_face(
+        out: &mut String,
+        camera: &Camera,
+        corners: &[Point3],
+        color: Color,
+        animation: impl FnOnce(&mut String),
+    ) {
+        out.push_str(r#"<path d=""#);
+        write_polyline_d(out, [corners.iter().map(|u| camera.project(*u))]);
+        out.push('"');
+        write_paint(out, "fill", color);
+        out.push('>');
+        animation(out);
+        out.push_str("</path>");
     }
 
     /// The bars as seen in the first frame.
     fn render_still(&self, ctx: &RenderContext, projection: &Projection3D) -> Group {
-        let facing = Facing::at(projection.azimuth_at(0.0), projection.view.elevation);
-        let mut group = Group::new();
+        let facing = Facing::at(projection.view.azimuth, projection.view.elevation);
+        let camera = projection.camera();
+        let mut out = String::new();
         for (corners, color) in self.faces(&self.blocks(projection), facing) {
-            let d = polyline_d([corners.iter().map(|u| projection.project_unit(*u))]);
-            group = group.add(self.face_path(ctx, d, color));
+            Self::write_face(&mut out, &camera, &corners, color, |_| {});
         }
-        group
+        self.edge_group(ctx).add(Blob::new(out))
     }
 
     /// The bars turning with the view. Which faces are seen, and the order
     /// they are drawn in, change only when the view turns past an axis, so
     /// there is a group of faces for each of the four quarters of the turn,
     /// shown only while the view is in it.
-    fn render_turning(&self, ctx: &RenderContext, projection: &Projection3D) -> Option<Group> {
-        let frames = projection.frame_count()?;
+    fn render_turning(&self, ctx: &RenderContext, projection: &Projection3D, turn: &Turn) -> Group {
+        let frames = turn.frames();
+        let camera = projection.camera();
         let elevation = projection.view.elevation;
         // NOTE: What is seen between a frame and the next, from the middle
         let facings: Vec<Facing> = (0..frames)
-            .map(|k| Facing::at(projection.azimuth_at(k as f64 + 0.5), elevation))
+            .map(|k| Facing::at(turn.azimuth_at(k as f64 + 0.5), elevation))
             .collect();
         let mut distinct: Vec<Facing> = Vec::new();
         for facing in &facings {
@@ -339,7 +367,7 @@ impl Bar3D {
         }
 
         let blocks = self.blocks(projection);
-        let mut group = Group::new();
+        let mut group = self.edge_group(ctx);
         for facing in distinct {
             let visible: Vec<bool> = facings.iter().map(|f| *f == facing).collect();
             // NOTE: The faces only need to move right while they are seen
@@ -351,17 +379,20 @@ impl Bar3D {
                         || visible.get(k).copied().unwrap_or(false)
                 })
                 .collect();
-            let mut part = Group::new()
-                .set("visibility", if visible[0] { "visible" } else { "hidden" })
-                .add(projection.animate_visibility(&visible)?);
+            let mut out = String::new();
             for (corners, color) in self.faces(&blocks, facing) {
-                let d = polyline_d([corners.iter().map(|u| projection.project_unit(*u))]);
-                let animation = projection.animate_unit_polyline(&[corners], &keyframes)?;
-                part = part.add(self.face_path(ctx, d, color).add(animation));
+                Self::write_face(&mut out, &camera, &corners, color, |out| {
+                    turn.write_polyline(out, &[&corners], Some(&keyframes));
+                });
             }
-            group = group.add(part);
+            group = group.add(
+                Group::new()
+                    .set("visibility", if visible[0] { "visible" } else { "hidden" })
+                    .add(turn.visibility(&visible))
+                    .add(Blob::new(out)),
+            );
         }
-        Some(group)
+        group
     }
 }
 
@@ -485,11 +516,10 @@ impl Artist for Bar3D {
         let Some(projection) = ctx.projection else {
             return Group::new();
         };
-        let turning = ctx.target == Target::Vector && projection.view.rotation.is_some();
-        let turning = turning
-            .then(|| self.render_turning(ctx, projection))
-            .flatten();
-        turning.unwrap_or_else(|| self.render_still(ctx, projection))
+        match (ctx.target, projection.turn()) {
+            (Target::Vector, Some(turn)) => self.render_turning(ctx, projection, &turn),
+            _ => self.render_still(ctx, projection),
+        }
     }
 
     fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64), length: f64) -> Option<Group> {
@@ -506,16 +536,20 @@ impl Artist for Bar3D {
             (x - hw, y + hh),
             (x - hw, y - hh),
         ]]);
-        Some(Group::new().add(self.face_path(ctx, d, color)))
+        Some(
+            self.edge_group(ctx)
+                .add(paint(Path::new().set("d", d), "fill", color)),
+        )
     }
 
     fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
         let Some(projection) = ctx.projection else {
             return Vec::new();
         };
+        let camera = projection.camera();
         self.blocks(projection)
             .iter()
-            .map(|block| projection.project_unit(block.center()))
+            .map(|block| camera.project(block.center()))
             .collect()
     }
 
@@ -567,6 +601,7 @@ mod tests {
             dpi: 72.0,
             projection: Some(projection),
             target,
+            id: "test",
         };
         bars.render(&ctx).to_string()
     }
@@ -633,14 +668,7 @@ mod tests {
         assert_eq!(svg.matches("<path").count(), 4 * 9);
         assert_eq!(svg.matches(r#"visibility="visible""#).count(), 1);
         // NOTE: Raster output shows the first frame only
-        let still = render(
-            &grid(),
-            &projection(Some(rotation)),
-            Target::Raster {
-                width: 1,
-                height: 1,
-            },
-        );
+        let still = render(&grid(), &projection(Some(rotation)), Target::Raster);
         assert_eq!(still.matches("<path").count(), 9);
     }
 

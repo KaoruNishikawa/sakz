@@ -107,13 +107,13 @@ impl Colorbar {
         let label_x = bar.right() + tick_length + to_pixels(3.5);
         let mut extent: f64 = 0.0;
         for (value, label) in &ticks.major {
-            let y = px(y_of(*value));
+            let y = y_of(*value);
             group = group.add(
                 Line::new()
                     .set("x1", px(bar.right()))
                     .set("x2", px(bar.right() + tick_length))
-                    .set("y1", y)
-                    .set("y2", y)
+                    .set("y1", px(y))
+                    .set("y2", px(y))
                     .set("stroke", "black")
                     .set("stroke-width", px(to_pixels(0.8))),
             );

@@ -49,6 +49,8 @@ fig.save("scatter.png")  # or .svg, .pdf, .jpg, .webp
 
 Pass `x, y, z` to `line` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
+Scatter plots of many points are drawn into pixels for PNG, JPEG and WebP output. Pass `rasterize=True` to draw them so in SVG and PDF too: the file is much smaller and faster to make, while the axes and text stay vector.
+
 Bars take numbers or names of categories as positions. `bottom=` stacks them, and `offset=` puts series side by side. `bar3d` shows a value for each point of a grid, with `z` given as rows, one for each y:
 
 ```python

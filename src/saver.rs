@@ -82,9 +82,11 @@ pub fn encode_jpeg(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
 }
 
 pub fn encode_pdf(svg: &str) -> Result<Vec<u8>> {
-    let mut options = svg2pdf::usvg::Options::default();
-    options.fontdb_mut().load_system_fonts();
-    let tree = svg2pdf::usvg::Tree::from_str(svg, &options).map_err(render_error)?;
+    let options = usvg::Options {
+        fontdb: crate::text::system_fonts(),
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(svg, &options).map_err(render_error)?;
     svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions::default())
         .map_err(render_error)
 }
