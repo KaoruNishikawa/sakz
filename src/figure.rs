@@ -5,13 +5,13 @@ use std::path::Path;
 use svg::node::element::Rectangle;
 use svg::Document;
 
-use crate::artists::Target;
+use crate::artists::{Artist, Drawing, Target};
 use crate::axes::Axes;
 use crate::error::{Error, Result};
 use crate::saver::{self, ImageFormat};
 use crate::style::Color;
 use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
-use crate::transform::Rect;
+use crate::transform::{Rect, Scale};
 
 /// Positions of the subplot grid, as fractions of the figure size, same as
 /// matplotlib's `subplotpars`.
@@ -75,6 +75,39 @@ impl Figure {
     /// A 6.4 x 4.8 inch figure at 100 dpi, with no axes.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A figure of `drawing` at its own size, as a TikZ picture: a unit is
+    /// [`Drawing::points_per_unit`] points, and the figure fits the drawing
+    /// with `padding` points around it, and shows no axes.
+    pub fn from_drawing(drawing: Drawing, padding: f64) -> Self {
+        let unit = drawing.points_per_unit();
+        let pad = padding.max(0.0) / unit;
+        let ((x0, x1), (y0, y1)) = match drawing.data_limits([Scale::Linear; 3]) {
+            Some(limits) => (limits.x, limits.y),
+            None => ((0.0, 0.0), (0.0, 0.0)),
+        };
+        // NOTE: Keep at least a point of room, so that the limits never
+        // collapse when the drawing is empty or a single point
+        let min = 1.0 / unit;
+        let (x0, x1) = (x0 - pad, x1.max(x0 + min) + pad);
+        let (y0, y1) = (y0 - pad, y1.max(y0 + min) + pad);
+
+        let mut fig = Self::new();
+        fig.set_size_inches((x1 - x0) * unit / 72.0, (y1 - y0) * unit / 72.0)
+            .subplots_adjust(SubplotParams {
+                left: 0.0,
+                right: 1.0,
+                bottom: 0.0,
+                top: 1.0,
+                ..SubplotParams::default()
+            });
+        let ax = &mut fig.subplots(1, 1)[0];
+        ax.set_xlim(x0, x1).set_ylim(y0, y1).set_frame_on(false);
+        ax.xaxis().set_visible(false);
+        ax.yaxis().set_visible(false);
+        ax.add_artist(drawing);
+        fig
     }
 
     /// Figure size in inches. The image is `size * dpi` pixels.
@@ -257,6 +290,7 @@ impl Figure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::artists::drawing::{DrawPath, Stroke};
 
     #[test]
     fn lays_out_single_axes_like_matplotlib() {
@@ -296,5 +330,24 @@ mod tests {
         fig.set_size_inches(2.0, 1.0).set_dpi(50.0);
         fig.subplots(1, 1)[0].scatter(vec![0.0, 1.0], vec![0.0, 1.0]);
         assert_eq!(fig.to_rgba().unwrap().len(), 100 * 50 * 4);
+    }
+
+    #[test]
+    fn sizes_drawings_by_their_extent() {
+        let mut drawing = Drawing::cm();
+        let mut path = DrawPath::new();
+        path.move_to((0.0, 0.0))
+            .line_to((2.54, 1.27))
+            .stroke(Stroke {
+                width: 0.0,
+                ..Stroke::default()
+            });
+        drawing.add_path(path);
+        let fig = Figure::from_drawing(drawing, 36.0);
+        let (w, h) = fig.size_inches();
+        assert!((w - 2.0).abs() < 1e-12 && (h - 1.5).abs() < 1e-12);
+        let svg = fig.to_svg();
+        // NOTE: Half an inch of padding at 100 dpi, and y pointing down
+        assert!(svg.contains(r#"d="M50 100L150 50""#), "{svg}");
     }
 }
