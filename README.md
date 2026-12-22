@@ -49,6 +49,8 @@ fig.savefig("scatter.png")  # or .svg, .pdf, .jpg, .webp
 
 Pass `x, y, z` to `plot` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
 
+Text between dollar signs is math, as in matplotlib: `ax.set_ylabel(r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
+
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
 
 #### Drawings in the style of TikZ

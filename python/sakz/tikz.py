@@ -30,7 +30,8 @@ Formatters such as black and ruff write `a -- b` as `a - -b`, which means the
 same; keep the TikZ spelling with `# fmt: off`, or use the methods.
 
 Options are keyword arguments, as `color="red"` and `linewidth="thick"`, not
-TikZ option strings. Colors include TikZ mixes, as `"red!30"` and
+TikZ option strings. Node text may have math between dollar signs, as
+`c.node(r"$\\alpha$")`. Colors include TikZ mixes, as `"red!30"` and
 `"red!30!blue"`. Instead of `\\foreach`, use Python's `for`.
 """
 

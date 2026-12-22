@@ -22,7 +22,7 @@ use crate::legend::LegendLoc;
 use crate::projection::Rotation;
 use crate::saver::ImageFormat;
 use crate::style::{Color, Colormap, Dash, LineFormat, Marker, Norm};
-use crate::text::Label;
+use crate::text::{Label, RichText};
 use crate::transform::Scale;
 use crate::{Artist, EdgeColor, Line, Scatter};
 
@@ -71,6 +71,24 @@ impl ColorArg {
 
 fn colors(args: &[ColorArg]) -> PyResult<Vec<Color>> {
     args.iter().map(ColorArg::to_color).collect()
+}
+
+/// Text, with math between dollar signs that must typeset: invalid math
+/// raises `ValueError`, as in matplotlib.
+struct TextArg(String);
+
+impl<'py> FromPyObject<'_, 'py> for TextArg {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let text: String = obj.extract()?;
+        RichText::parse(text.as_str())?;
+        Ok(TextArg(text))
+    }
+}
+
+fn texts(args: Vec<TextArg>) -> Vec<String> {
+    args.into_iter().map(|t| t.0).collect()
 }
 
 /// A sequence of numbers.
@@ -377,12 +395,12 @@ impl PyFigure {
     #[pyo3(signature = (t, *, fontsize=None, color=None, fontweight=None))]
     fn suptitle(
         &mut self,
-        t: &str,
+        t: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
     ) -> PyResult<()> {
-        style_label(self.inner.suptitle(t), fontsize, color, fontweight)
+        style_label(self.inner.suptitle(t.0), fontsize, color, fontweight)
     }
 
     /// Position of the subplot grid, as fractions of the figure size.
@@ -420,7 +438,7 @@ impl PyFigure {
     fn colorbar(
         slf: &Bound<'_, Self>,
         mappable: PyRef<'_, PyScatter>,
-        label: Option<&str>,
+        label: Option<TextArg>,
     ) -> PyResult<PyColorbar> {
         let at = &mappable.at;
         if !at.figure.is(slf) {
@@ -446,7 +464,7 @@ impl PyFigure {
         }
         let colorbar = axes.colorbar(at.artist);
         if let Some(label) = label {
-            colorbar.set_label(label);
+            colorbar.set_label(label.0);
         }
         Ok(handle)
     }
@@ -734,7 +752,7 @@ impl PyAxes {
         linewidths: Option<f64>,
         edgecolors: Option<&Bound<'_, PyAny>>,
         color: Option<&Bound<'_, PyAny>>,
-        label: Option<String>,
+        label: Option<TextArg>,
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<PyScatter> {
@@ -808,7 +826,7 @@ impl PyAxes {
             apply(scatter, alpha, Scatter::alpha);
             apply(scatter, linewidths, Scatter::linewidth);
             apply(scatter, edge, Scatter::edgecolor);
-            apply(scatter, label, Scatter::label);
+            apply(scatter, label.map(|l| l.0), Scatter::label);
             apply(scatter, zorder, Scatter::zorder);
             Ok(PyScatter {
                 at: self.last_artist(py, axes),
@@ -844,7 +862,7 @@ impl PyAxes {
         markeredgecolor: Option<ColorArg>,
         markeredgewidth: Option<f64>,
         alpha: Option<f64>,
-        label: Option<String>,
+        label: Option<TextArg>,
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<Vec<PyLine>> {
@@ -894,7 +912,7 @@ impl PyAxes {
             apply(line, markeredgecolor, Line::markeredgecolor);
             apply(line, markeredgewidth, Line::markeredgewidth);
             apply(line, alpha, Line::alpha);
-            apply(line, label, Line::label);
+            apply(line, label.map(|l| l.0), Line::label);
             apply(line, zorder, Line::zorder);
             Ok(vec![PyLine {
                 at: self.last_artist(py, axes),
@@ -971,7 +989,7 @@ impl PyAxes {
     fn set_xlabel(
         &self,
         py: Python<'_>,
-        xlabel: &str,
+        xlabel: TextArg,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
@@ -981,7 +999,7 @@ impl PyAxes {
             if let Some(pad) = labelpad {
                 axes.xaxis().set_labelpad(pad);
             }
-            style_label(axes.set_xlabel(xlabel), fontsize, color, fontweight)
+            style_label(axes.set_xlabel(xlabel.0), fontsize, color, fontweight)
         })
     }
 
@@ -989,7 +1007,7 @@ impl PyAxes {
     fn set_ylabel(
         &self,
         py: Python<'_>,
-        ylabel: &str,
+        ylabel: TextArg,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
@@ -999,7 +1017,7 @@ impl PyAxes {
             if let Some(pad) = labelpad {
                 axes.yaxis().set_labelpad(pad);
             }
-            style_label(axes.set_ylabel(ylabel), fontsize, color, fontweight)
+            style_label(axes.set_ylabel(ylabel.0), fontsize, color, fontweight)
         })
     }
 
@@ -1007,7 +1025,7 @@ impl PyAxes {
     fn set_zlabel(
         &self,
         py: Python<'_>,
-        zlabel: &str,
+        zlabel: TextArg,
         labelpad: Option<f64>,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
@@ -1017,7 +1035,7 @@ impl PyAxes {
             if let Some(pad) = labelpad {
                 axes.zaxis().set_labelpad(pad);
             }
-            style_label(axes.set_zlabel(zlabel), fontsize, color, fontweight)
+            style_label(axes.set_zlabel(zlabel.0), fontsize, color, fontweight)
         })
     }
 
@@ -1025,13 +1043,13 @@ impl PyAxes {
     fn set_title(
         &self,
         py: Python<'_>,
-        label: &str,
+        label: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
     ) -> PyResult<()> {
         self.with(py, |axes| {
-            style_label(axes.set_title(label), fontsize, color, fontweight)
+            style_label(axes.set_title(label.0), fontsize, color, fontweight)
         })
     }
 
@@ -1041,8 +1059,9 @@ impl PyAxes {
         &self,
         py: Python<'_>,
         ticks: Vec<f64>,
-        labels: Option<Vec<String>>,
+        labels: Option<Vec<TextArg>>,
     ) -> PyResult<()> {
+        let labels = labels.map(texts);
         check_tick_labels(&ticks, labels.as_deref())?;
         self.with(py, |axes| {
             axes.set_xticks(ticks);
@@ -1058,8 +1077,9 @@ impl PyAxes {
         &self,
         py: Python<'_>,
         ticks: Vec<f64>,
-        labels: Option<Vec<String>>,
+        labels: Option<Vec<TextArg>>,
     ) -> PyResult<()> {
+        let labels = labels.map(texts);
         check_tick_labels(&ticks, labels.as_deref())?;
         self.with(py, |axes| {
             axes.set_yticks(ticks);
@@ -1071,16 +1091,16 @@ impl PyAxes {
     }
 
     /// Labels for the ticks set by `set_xticks`.
-    fn set_xticklabels(&self, py: Python<'_>, labels: Vec<String>) -> PyResult<()> {
+    fn set_xticklabels(&self, py: Python<'_>, labels: Vec<TextArg>) -> PyResult<()> {
         self.with(py, |axes| {
-            axes.set_xticklabels(labels);
+            axes.set_xticklabels(texts(labels));
             Ok(())
         })
     }
 
-    fn set_yticklabels(&self, py: Python<'_>, labels: Vec<String>) -> PyResult<()> {
+    fn set_yticklabels(&self, py: Python<'_>, labels: Vec<TextArg>) -> PyResult<()> {
         self.with(py, |axes| {
-            axes.set_yticklabels(labels);
+            axes.set_yticklabels(texts(labels));
             Ok(())
         })
     }
@@ -1116,7 +1136,7 @@ impl PyAxes {
         py: Python<'_>,
         loc: &str,
         frameon: bool,
-        title: Option<String>,
+        title: Option<TextArg>,
         fontsize: Option<f64>,
         ncols: usize,
     ) -> PyResult<()> {
@@ -1128,7 +1148,7 @@ impl PyAxes {
             let legend = axes.legend();
             legend.loc(loc).frameon(frameon).ncols(ncols);
             if let Some(title) = title {
-                legend.title(title);
+                legend.title(title.0);
             }
             if let Some(size) = fontsize {
                 legend.fontsize(size);
@@ -1329,9 +1349,9 @@ impl PyLine {
         self.with(py, |l| Artist::label(l).map(str::to_owned))
     }
 
-    fn set_label(&self, py: Python<'_>, label: String) -> PyResult<()> {
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
         self.with(py, |l| {
-            l.label(label);
+            l.label(label.0);
         })
     }
 
@@ -1419,9 +1439,9 @@ impl PyScatter {
         self.with(py, |s| Artist::label(s).map(str::to_owned))
     }
 
-    fn set_label(&self, py: Python<'_>, label: String) -> PyResult<()> {
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
         self.with(py, |s| {
-            s.label(label);
+            s.label(label.0);
         })
     }
 
@@ -1477,7 +1497,7 @@ impl PyColorbar {
     fn set_label(
         &self,
         py: Python<'_>,
-        label: &str,
+        label: TextArg,
         fontsize: Option<f64>,
         color: Option<ColorArg>,
         fontweight: Option<&str>,
@@ -1487,7 +1507,7 @@ impl PyColorbar {
             .axes_mut(self.generation, self.axes)?
             .colorbar_mut()
             .ok_or_else(|| PyRuntimeError::new_err("the colorbar was removed"))?;
-        style_label(colorbar.set_label(label), fontsize, color, fontweight)
+        style_label(colorbar.set_label(label.0), fontsize, color, fontweight)
     }
 }
 
@@ -1585,7 +1605,7 @@ impl PyDrawing {
     #[allow(clippy::too_many_arguments)]
     fn node(
         &mut self,
-        text: String,
+        text: TextArg,
         at: (f64, f64),
         anchor: &str,
         fontsize: f64,
@@ -1603,7 +1623,7 @@ impl PyDrawing {
                 "fontsize must be positive, got {fontsize}"
             )));
         }
-        let mut node = Node::new(text, at);
+        let mut node = Node::new(text.0, at);
         node.anchor(parse::<Anchor>(anchor)?)
             .fontsize(fontsize)
             .color(color.to_color()?)
