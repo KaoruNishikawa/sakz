@@ -3,18 +3,20 @@
 use std::any::Any;
 use std::str::FromStr;
 
-use svg::node::element::{ClipPath, Definitions, Group, Rectangle};
+use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
-use crate::artists::{px, Artist, Line, RenderContext, Scatter, Target};
+use crate::artists::{
+    px, Artist, Bar, Bar3D, BarOrientation, Line, RenderContext, Scatter, Target,
+};
 use crate::axes3d;
-use crate::axis::{Axis, Orientation};
+use crate::axis::{Axis, AxisName, Orientation};
 use crate::colorbar::{self, Colorbar};
 use crate::error::{Error, Result};
 use crate::legend::Legend;
 use crate::projection::{Projection3D, Rotation, View};
 use crate::style::{Color, TAB10};
-use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
-use crate::transform::{DataLimits, Interval, Rect, Scale, Transform};
+use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
+use crate::transform::{DataLimits, Interval, Rectangle, Scale, Transform};
 
 /// How the axes box relates data units on x to data units on y.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -48,18 +50,16 @@ impl FromStr for Aspect {
 
 /// A plotting area inside a [`Figure`](crate::Figure).
 ///
-/// Create plots with methods such as [`Axes::plot`] and [`Axes::scatter`], and configure the
-/// coordinate system with the `set_*` methods, or in more detail through
-/// [`Axes::xaxis`] and [`Axes::yaxis`].
+/// Create plots with methods such as [`Axes::line`] and [`Axes::scatter`],
+/// and configure each axis through [`Axes::axis`].
 ///
-/// Axes holding 3D data, such as from [`Axes::plot3d`] or [`Axes::scatter3d`],
-/// are drawn in 3D, seen from [`Axes::view_init`], and turning in SVG output
+/// Axes holding 3D data, such as from [`Axes::line3d`] or [`Axes::scatter3d`],
+/// are drawn in 3D, seen from [`Axes::set_view`], and turning in SVG output
 /// unless [`Axes::set_rotation`] turns that off.
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
-    xaxis: Axis,
-    yaxis: Axis,
-    zaxis: Axis,
+    /// The x, y and z axes, in that order.
+    axes: [Axis; 3],
     view: View,
     title: Option<Label>,
     legend: Option<Legend>,
@@ -74,9 +74,7 @@ impl Default for Axes {
     fn default() -> Self {
         Self {
             artists: Vec::new(),
-            xaxis: Axis::default(),
-            yaxis: Axis::default(),
-            zaxis: Axis::default(),
+            axes: Default::default(),
             view: View::default(),
             title: None,
             legend: None,
@@ -130,7 +128,7 @@ impl Axes {
     /// # Panics
     ///
     /// Panics if `x` and `y` have different lengths.
-    pub fn plot(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Line {
+    pub fn line(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Line {
         let color = self.next_color();
         let mut line = Line::new(x, y);
         line.color(color);
@@ -142,7 +140,7 @@ impl Axes {
     /// # Panics
     ///
     /// Panics if `x`, `y` and `z` have different lengths.
-    pub fn plot3d(
+    pub fn line3d(
         &mut self,
         x: impl Into<Vec<f64>>,
         y: impl Into<Vec<f64>>,
@@ -152,6 +150,51 @@ impl Axes {
         let mut line = Line::new_3d(x, y, z);
         line.color(color);
         self.add_artist(line)
+    }
+
+    /// Add vertical bars of `heights` at the positions `x`. Their color is
+    /// the next color of the default cycle unless set. For bars of named
+    /// categories, take the positions from [`Axis::category_positions`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x` and `heights` have different lengths.
+    pub fn bar(&mut self, x: impl Into<Vec<f64>>, heights: impl Into<Vec<f64>>) -> &mut Bar {
+        let color = self.next_color();
+        let mut bar = Bar::new(x, heights, BarOrientation::Vertical);
+        bar.color(color);
+        self.add_artist(bar)
+    }
+
+    /// Add horizontal bars of `widths` at the positions `y`. See [`Axes::bar`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `y` and `widths` have different lengths.
+    pub fn barh(&mut self, y: impl Into<Vec<f64>>, widths: impl Into<Vec<f64>>) -> &mut Bar {
+        let color = self.next_color();
+        let mut bar = Bar::new(y, widths, BarOrientation::Horizontal);
+        bar.color(color);
+        self.add_artist(bar)
+    }
+
+    /// Add 3D bars over the grid of `x` and `y`, `z[j][i]` high at
+    /// `(x[i], y[j])`. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `z` has a row for each y, and each row a height for
+    /// each x.
+    pub fn bar3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Bar3D {
+        let color = self.next_color();
+        let mut bars = Bar3D::new(x, y, z);
+        bars.color(color);
+        self.add_artist(bars)
     }
 
     /// Add any artist, and return it to be configured further.
@@ -180,17 +223,18 @@ impl Axes {
         color
     }
 
-    pub fn xaxis(&mut self) -> &mut Axis {
-        &mut self.xaxis
-    }
-
-    pub fn yaxis(&mut self) -> &mut Axis {
-        &mut self.yaxis
-    }
-
-    /// The z axis, used when the axes are 3D.
-    pub fn zaxis(&mut self) -> &mut Axis {
-        &mut self.zaxis
+    /// The x, y or z axis, to set its limits, scale, ticks and label. The z
+    /// axis is used when the axes are 3D.
+    ///
+    /// ```
+    /// use sakz::{AxisName, Scale};
+    ///
+    /// let mut ax = sakz::Axes::new();
+    /// ax.axis(AxisName::X).set_limits(0.0, 10.0).set_scale(Scale::Log);
+    /// ax.axis(AxisName::Y).set_label("speed $v$");
+    /// ```
+    pub fn axis(&mut self, name: AxisName) -> &mut Axis {
+        &mut self.axes[name.index()]
     }
 
     /// Whether the axes are drawn in 3D, because an artist has 3D data.
@@ -198,11 +242,11 @@ impl Axes {
         self.data_limits().is_some_and(|l| l.z.is_some())
     }
 
-    /// The direction 3D axes are seen from, in degrees: `elev` above the x-y
-    /// plane, and `azim` around the z axis. Default `30` and `-60`.
-    pub fn view_init(&mut self, elev: f64, azim: f64) -> &mut Self {
-        self.view.elev = elev;
-        self.view.azim = azim;
+    /// The direction 3D axes are seen from, in degrees: `elevation` above the x-y
+    /// plane, and `azimuth` around the z axis. Default `30` and `-60`.
+    pub fn set_view(&mut self, elevation: f64, azimuth: f64) -> &mut Self {
+        self.view.elevation = elevation;
+        self.view.azimuth = azimuth;
         self
     }
 
@@ -218,103 +262,12 @@ impl Axes {
         self.view.rotation
     }
 
-    /// Set the z-axis view limits. See [`Axes::set_xlim`].
-    pub fn set_zlim(
-        &mut self,
-        min: impl Into<Option<f64>>,
-        max: impl Into<Option<f64>>,
-    ) -> &mut Self {
-        self.zaxis.set_lim(min, max);
-        self
-    }
-
-    pub fn set_zscale(&mut self, scale: Scale) -> &mut Self {
-        self.zaxis.set_scale(scale);
-        self
-    }
-
-    /// The z-axis label, returned to change its style.
-    pub fn set_zlabel(&mut self, text: impl Into<RichText>) -> &mut Label {
-        self.zaxis.set_label(text)
-    }
-
-    /// Set the x-axis view limits. Give `None` for a bound to keep it
-    /// autoscaled, and `min > max` to invert the axis.
-    pub fn set_xlim(
-        &mut self,
-        min: impl Into<Option<f64>>,
-        max: impl Into<Option<f64>>,
-    ) -> &mut Self {
-        self.xaxis.set_lim(min, max);
-        self
-    }
-
-    /// Set the y-axis view limits. See [`Axes::set_xlim`].
-    pub fn set_ylim(
-        &mut self,
-        min: impl Into<Option<f64>>,
-        max: impl Into<Option<f64>>,
-    ) -> &mut Self {
-        self.yaxis.set_lim(min, max);
-        self
-    }
-
-    pub fn set_xscale(&mut self, scale: Scale) -> &mut Self {
-        self.xaxis.set_scale(scale);
-        self
-    }
-
-    pub fn set_yscale(&mut self, scale: Scale) -> &mut Self {
-        self.yaxis.set_scale(scale);
-        self
-    }
-
     /// Padding added around the data when autoscaling, as a fraction of the
     /// data range. Default `0.05` for both axes.
     pub fn set_margins(&mut self, x: f64, y: f64) -> &mut Self {
-        self.xaxis.set_margin(x);
-        self.yaxis.set_margin(y);
+        self.axis(AxisName::X).set_margin(x);
+        self.axis(AxisName::Y).set_margin(y);
         self
-    }
-
-    /// Put x ticks at these positions instead of choosing them.
-    pub fn set_xticks(&mut self, values: impl Into<Vec<f64>>) -> &mut Self {
-        self.xaxis.set_ticks(values);
-        self
-    }
-
-    /// Put y ticks at these positions instead of choosing them.
-    pub fn set_yticks(&mut self, values: impl Into<Vec<f64>>) -> &mut Self {
-        self.yaxis.set_ticks(values);
-        self
-    }
-
-    /// Label the ticks set by [`Axes::set_xticks`] with these, in order.
-    pub fn set_xticklabels<S: Into<String>>(
-        &mut self,
-        labels: impl IntoIterator<Item = S>,
-    ) -> &mut Self {
-        self.xaxis.set_ticklabels(labels);
-        self
-    }
-
-    /// Label the ticks set by [`Axes::set_yticks`] with these, in order.
-    pub fn set_yticklabels<S: Into<String>>(
-        &mut self,
-        labels: impl IntoIterator<Item = S>,
-    ) -> &mut Self {
-        self.yaxis.set_ticklabels(labels);
-        self
-    }
-
-    /// The x-axis label, returned to change its style.
-    pub fn set_xlabel(&mut self, text: impl Into<RichText>) -> &mut Label {
-        self.xaxis.set_label(text)
-    }
-
-    /// The y-axis label, returned to change its style.
-    pub fn set_ylabel(&mut self, text: impl Into<RichText>) -> &mut Label {
-        self.yaxis.set_label(text)
     }
 
     /// The title above the axes, returned to change its style.
@@ -322,11 +275,11 @@ impl Axes {
         self.title.insert(Label::new(text, 12.0))
     }
 
-    /// Show or hide grid lines on both axes. Use [`Axis::grid`] for one axis
-    /// and [`Axis::set_grid_style`] to style them.
+    /// Show or hide grid lines on the x and y axes. Use [`Axis::grid`] for
+    /// one axis and [`Axis::set_grid_style`] to style them.
     pub fn grid(&mut self, visible: bool) -> &mut Self {
-        self.xaxis.grid(visible);
-        self.yaxis.grid(visible);
+        self.axis(AxisName::X).grid(visible);
+        self.axis(AxisName::Y).grid(visible);
         self
     }
 
@@ -376,84 +329,85 @@ impl Axes {
         self
     }
 
-    /// The x-axis view limits, autoscaled from the data where not set.
-    pub fn get_xlim(&self) -> Interval {
-        let data = self.data_limits().map(|l| l.x);
-        view_limits(&self.xaxis, data)
+    /// The view limits of an axis, autoscaled from the data where not set.
+    pub fn get_limits(&self, name: AxisName) -> Interval {
+        let data = self.data_limits().and_then(|l| match name {
+            AxisName::X => Some(l.x),
+            AxisName::Y => Some(l.y),
+            AxisName::Z => l.z,
+        });
+        let sticky: Vec<f64> = self
+            .artists
+            .iter()
+            .flat_map(|a| a.sticky_edges()[name.index()].clone())
+            .collect();
+        view_limits(&self.axes[name.index()], data, &sticky)
     }
 
-    /// The y-axis view limits, autoscaled from the data where not set.
-    pub fn get_ylim(&self) -> Interval {
-        let data = self.data_limits().map(|l| l.y);
-        view_limits(&self.yaxis, data)
-    }
-
-    /// The z-axis view limits, autoscaled from the data where not set.
-    pub fn get_zlim(&self) -> Interval {
-        let data = self.data_limits().and_then(|l| l.z);
-        view_limits(&self.zaxis, data)
+    fn scales(&self) -> [Scale; 3] {
+        self.axes.each_ref().map(|a| a.scale)
     }
 
     fn data_limits(&self) -> Option<DataLimits> {
-        let scales = [self.xaxis.scale, self.yaxis.scale, self.zaxis.scale];
+        let scales = self.scales();
         self.artists
             .iter()
             .filter_map(|a| a.data_limits(scales))
             .reduce(|a, b| a.union(&b))
     }
 
-    fn projection(&self, rect: Rect) -> Projection3D {
+    fn projection(&self, rectangle: Rectangle) -> Projection3D {
         Projection3D {
-            rect,
-            lims: [self.get_xlim(), self.get_ylim(), self.get_zlim()],
-            scales: [self.xaxis.scale, self.yaxis.scale, self.zaxis.scale],
+            rectangle,
+            limits: AxisName::ALL.map(|name| self.get_limits(name)),
+            scales: self.scales(),
             view: self.view,
         }
     }
 
-    /// The transform into `rect`, shrunk to keep the aspect ratio if one is set.
-    pub(crate) fn transform(&self, rect: Rect) -> Transform {
-        let (xlim, ylim) = (self.get_xlim(), self.get_ylim());
-        let (xscale, yscale) = (self.xaxis.scale, self.yaxis.scale);
+    /// The transform into `rectangle`, shrunk to keep the aspect ratio if one is set.
+    pub(crate) fn transform(&self, rectangle: Rectangle) -> Transform {
+        let (x_limits, y_limits) = (self.get_limits(AxisName::X), self.get_limits(AxisName::Y));
+        let [x_scale, y_scale, _] = self.scales();
         let ratio = match self.aspect {
             Aspect::Auto => None,
             Aspect::Equal => Some(1.0),
             Aspect::Ratio(r) => Some(r),
         };
-        let rect = match ratio {
+        let rectangle = match ratio {
             Some(ratio) => {
-                let dx = (xscale.forward(xlim.1) - xscale.forward(xlim.0)).abs();
-                let dy = (yscale.forward(ylim.1) - yscale.forward(ylim.0)).abs();
-                fit_aspect(rect, ratio * dy / dx)
+                let dx = (x_scale.forward(x_limits.1) - x_scale.forward(x_limits.0)).abs();
+                let dy = (y_scale.forward(y_limits.1) - y_scale.forward(y_limits.0)).abs();
+                fit_aspect(rectangle, ratio * dy / dx)
             }
-            None => rect,
+            None => rectangle,
         };
         Transform {
-            rect,
-            xlim,
-            ylim,
-            xscale,
-            yscale,
+            rectangle,
+            x_limits,
+            y_limits,
+            x_scale,
+            y_scale,
         }
     }
 
-    /// Draw the axes into `rect`. `id` must be unique in the document.
-    pub(crate) fn render(&self, rect: Rect, dpi: f64, target: Target, id: &str) -> Group {
+    /// Draw the axes into `rectangle`. `id` must be unique in the document.
+    pub(crate) fn render(&self, rectangle: Rectangle, dpi: f64, target: Target, id: &str) -> Group {
         let colorbar = self.colorbar.as_ref().and_then(|c| {
             let mapping = self.artists.get(c.artist())?.color_mapping()?;
             Some((c, mapping))
         });
-        let full_width = rect.width;
-        let rect = match colorbar {
-            Some(_) => Rect {
-                width: rect.width * (1.0 - colorbar::FRACTION - colorbar::PAD),
-                ..rect
+        let full_width = rectangle.width;
+        let rectangle = match colorbar {
+            Some(_) => Rectangle {
+                width: rectangle.width * (1.0 - colorbar::FRACTION - colorbar::PAD),
+                ..rectangle
             },
-            None => rect,
+            None => rectangle,
         };
-        let transform = self.transform(rect);
-        let rect = transform.rect;
-        let projection = self.is_3d().then(|| self.projection(rect));
+        let transform = self.transform(rectangle);
+        let rectangle = transform.rectangle;
+        let projection = self.is_3d().then(|| self.projection(rectangle));
         let ctx = RenderContext {
             transform: &transform,
             dpi,
@@ -473,15 +427,15 @@ impl Axes {
 
         if let Some(title) = &self.title {
             let at = Placement::new(
-                rect.x + rect.width / 2.0,
-                rect.y - ctx.points_to_px(6.0),
-                HAlign::Center,
-                VAlign::Bottom,
+                rectangle.x + rectangle.width / 2.0,
+                rectangle.y - ctx.points_to_pixels(6.0),
+                HorizontalAlignment::Center,
+                VerticalAlignment::Bottom,
             );
             let style = title.style;
             group = group.add(text::draw(
                 &title.text,
-                ctx.points_to_px(style.fontsize),
+                ctx.points_to_pixels(style.fontsize),
                 style.color,
                 style.bold,
                 at,
@@ -489,7 +443,7 @@ impl Axes {
         }
 
         if let Some((colorbar, mapping)) = &colorbar {
-            let bar = Colorbar::place(rect, full_width);
+            let bar = Colorbar::place(rectangle, full_width);
             group = group.add(colorbar.render(mapping, bar, dpi, &format!("{id}-colorbar")));
         }
 
@@ -508,7 +462,8 @@ impl Axes {
     /// The background, grid, artists clipped to the axes area, frame and axes.
     fn render_2d(&self, artists: &[&dyn Artist], ctx: &RenderContext, id: &str) -> Group {
         let (transform, dpi) = (ctx.transform, ctx.dpi);
-        let rect = transform.rect;
+        let [xaxis, yaxis, _] = &self.axes;
+        let rectangle = transform.rectangle;
         let clip_id = format!("{id}-clip");
 
         let mut group = Group::new()
@@ -516,16 +471,16 @@ impl Axes {
                 Definitions::new().add(
                     ClipPath::new()
                         .set("id", clip_id.clone())
-                        .add(rect_element(rect)),
+                        .add(rectangle_element(rectangle)),
                 ),
             )
             .add(
-                rect_element(rect)
+                rectangle_element(rectangle)
                     .set("fill", self.facecolor.to_hex_rgb())
                     .set("fill-opacity", self.facecolor.a),
             )
-            .add(self.xaxis.render_grid(Orientation::X, transform, dpi))
-            .add(self.yaxis.render_grid(Orientation::Y, transform, dpi));
+            .add(xaxis.render_grid(Orientation::X, transform, dpi))
+            .add(yaxis.render_grid(Orientation::Y, transform, dpi));
 
         let mut content = Group::new().set("clip-path", format!("url(#{clip_id})"));
         for artist in artists {
@@ -535,15 +490,15 @@ impl Axes {
 
         if self.frame_on {
             group = group.add(
-                rect_element(rect)
+                rectangle_element(rectangle)
                     .set("fill", "none")
                     .set("stroke", "black")
-                    .set("stroke-width", px(ctx.points_to_px(0.8))),
+                    .set("stroke-width", px(ctx.points_to_pixels(0.8))),
             );
         }
         group
-            .add(self.xaxis.render(Orientation::X, transform, dpi))
-            .add(self.yaxis.render(Orientation::Y, transform, dpi))
+            .add(xaxis.render(Orientation::X, transform, dpi))
+            .add(yaxis.render(Orientation::Y, transform, dpi))
     }
 
     /// The box with its axes, then the artists over it.
@@ -555,8 +510,11 @@ impl Axes {
     ) -> Group {
         let mut group = Group::new();
         if self.frame_on {
-            let axes = [&self.xaxis, &self.yaxis, &self.zaxis];
-            group = group.add(axes3d::render_frame(projection, axes, ctx.dpi));
+            group = group.add(axes3d::render_frame(
+                projection,
+                self.axes.each_ref(),
+                ctx.dpi,
+            ));
         }
         for artist in artists {
             group = group.add(artist.render(ctx));
@@ -565,35 +523,36 @@ impl Axes {
     }
 }
 
-fn rect_element(rect: Rect) -> Rectangle {
-    Rectangle::new()
-        .set("x", px(rect.x))
-        .set("y", px(rect.y))
-        .set("width", px(rect.width))
-        .set("height", px(rect.height))
+fn rectangle_element(rectangle: Rectangle) -> SvgRectangle {
+    SvgRectangle::new()
+        .set("x", px(rectangle.x))
+        .set("y", px(rectangle.y))
+        .set("width", px(rectangle.width))
+        .set("height", px(rectangle.height))
 }
 
-/// The largest rectangle centered in `rect` whose height is `ratio` times its width.
-fn fit_aspect(rect: Rect, ratio: f64) -> Rect {
+/// The largest rectangle centered in `rectangle` whose height is `ratio` times its width.
+fn fit_aspect(rectangle: Rectangle, ratio: f64) -> Rectangle {
     if !ratio.is_finite() || ratio <= 0.0 {
-        return rect;
+        return rectangle;
     }
-    let (width, height) = if rect.height / rect.width > ratio {
-        (rect.width, rect.width * ratio)
+    let (width, height) = if rectangle.height / rectangle.width > ratio {
+        (rectangle.width, rectangle.width * ratio)
     } else {
-        (rect.height / ratio, rect.height)
+        (rectangle.height / ratio, rectangle.height)
     };
-    Rect::new(
-        rect.x + (rect.width - width) / 2.0,
-        rect.y + (rect.height - height) / 2.0,
+    Rectangle::new(
+        rectangle.x + (rectangle.width - width) / 2.0,
+        rectangle.y + (rectangle.height - height) / 2.0,
         width,
         height,
     )
 }
 
 /// Combine the limits set on `axis` with the data limits, padded by the
-/// axis margin, for the bounds left unset.
-fn view_limits(axis: &Axis, data: Option<Interval>) -> Interval {
+/// axis margin, for the bounds left unset. The padding stops at the
+/// `sticky` values the data reaches, as at the base of bars.
+fn view_limits(axis: &Axis, data: Option<Interval>, sticky: &[f64]) -> Interval {
     let (user, scale) = (axis.lim, axis.scale);
     if let (Some(min), Some(max)) = user {
         return (min, max);
@@ -608,7 +567,20 @@ fn view_limits(axis: &Axis, data: Option<Interval>) -> Interval {
                 hi += delta;
             }
             let pad = (hi - lo) * axis.margin;
-            (scale.inverse(lo - pad), scale.inverse(hi + pad))
+            let sticky: Vec<f64> = sticky
+                .iter()
+                .filter(|v| scale.is_valid(**v))
+                .map(|v| scale.forward(*v))
+                .collect();
+            let padded_lo = sticky
+                .iter()
+                .filter(|v| (lo - pad..=lo).contains(*v))
+                .fold(lo - pad, |bound, v| bound.max(*v));
+            let padded_hi = sticky
+                .iter()
+                .filter(|v| (hi..=hi + pad).contains(*v))
+                .fold(hi + pad, |bound, v| bound.min(*v));
+            (scale.inverse(padded_lo), scale.inverse(padded_hi))
         }
         None => match scale {
             Scale::Linear => (0.0, 1.0),
@@ -626,17 +598,28 @@ mod tests {
     fn autoscales_with_margins() {
         let mut ax = Axes::new();
         ax.scatter(vec![0.0, 10.0], vec![-1.0, 1.0]);
-        assert_eq!(ax.get_xlim(), (-0.5, 10.5));
-        assert_eq!(ax.get_ylim(), (-1.1, 1.1));
+        assert_eq!(ax.get_limits(AxisName::X), (-0.5, 10.5));
+        assert_eq!(ax.get_limits(AxisName::Y), (-1.1, 1.1));
+    }
+
+    #[test]
+    fn does_not_pad_past_the_base_of_bars() {
+        let mut ax = Axes::new();
+        ax.bar(vec![0.0, 1.0], vec![2.0, 4.0]);
+        assert_eq!(ax.get_limits(AxisName::Y), (0.0, 4.2));
+        let mut ax = Axes::new();
+        ax.bar(vec![0.0, 1.0], vec![-2.0, 4.0]);
+        assert_eq!(ax.get_limits(AxisName::Y), (-2.3, 4.3));
     }
 
     #[test]
     fn keeps_user_limits() {
         let mut ax = Axes::new();
         ax.scatter(vec![0.0, 10.0], vec![0.0, 10.0]);
-        ax.set_xlim(2.0, None).set_ylim(5.0, -5.0);
-        assert_eq!(ax.get_xlim(), (2.0, 10.5));
-        assert_eq!(ax.get_ylim(), (5.0, -5.0));
+        ax.axis(AxisName::X).set_limits(2.0, None);
+        ax.axis(AxisName::Y).set_limits(5.0, -5.0);
+        assert_eq!(ax.get_limits(AxisName::X), (2.0, 10.5));
+        assert_eq!(ax.get_limits(AxisName::Y), (5.0, -5.0));
     }
 
     #[test]
@@ -658,10 +641,10 @@ mod tests {
     #[test]
     fn keeps_equal_aspect() {
         let mut ax = Axes::new();
-        ax.set_xlim(0.0, 2.0)
-            .set_ylim(0.0, 1.0)
-            .set_aspect(Aspect::Equal);
-        let t = ax.transform(Rect::new(0.0, 0.0, 100.0, 100.0));
-        assert_eq!(t.rect, Rect::new(0.0, 25.0, 100.0, 50.0));
+        ax.axis(AxisName::X).set_limits(0.0, 2.0);
+        ax.axis(AxisName::Y).set_limits(0.0, 1.0);
+        ax.set_aspect(Aspect::Equal);
+        let t = ax.transform(Rectangle::new(0.0, 0.0, 100.0, 100.0));
+        assert_eq!(t.rectangle, Rectangle::new(0.0, 25.0, 100.0, 50.0));
     }
 }

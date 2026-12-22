@@ -15,21 +15,21 @@ OUTPUT = Path(__file__).parent / "output"
 
 
 def main() -> None:
-    fig, axs = sakz.subplots(2, 2, figsize=(12, 9))
+    fig, axs = sakz.subplots(2, 2, size=(12, 9))
     (waves, styles), (gaps, helix) = axs
-    fig.suptitle("sakz line plots", fontsize=16)
+    fig.set_title("sakz line plots", fontsize=16)
 
     # Format strings set the color, line style and marker at once
     x = [i * 0.1 for i in range(64)]
-    waves.plot(x, [math.sin(v) for v in x], label="sin")
-    waves.plot(x, [math.cos(v) for v in x], fmt="--", label="cos")
-    waves.plot(x[::4], [math.sin(v) * math.cos(v) for v in x[::4]], fmt="ko", label="sin·cos")
+    waves.line(x, [math.sin(v) for v in x], label="sin")
+    waves.line(x, [math.cos(v) for v in x], format="--", label="cos")
+    waves.line(x[::4], [math.sin(v) * math.cos(v) for v in x[::4]], format="ko", label="sin·cos")
     waves.set_title("Format strings and a legend")
     waves.grid()
-    waves.legend(loc="lower left")
+    waves.legend(location="lower left")
 
     for i, linestyle in enumerate(["-", "--", ":", "-."]):
-        styles.plot(
+        styles.line(
             [0, 1, 2, 3],
             [i, i + 0.5, i, i + 0.5],
             linestyle=linestyle,
@@ -39,28 +39,26 @@ def main() -> None:
             label=f"'{linestyle}', width {1 + i}",
         )
     styles.set_title("Line styles, widths and markers")
-    styles.set_ylim(-0.25, 4.75)
-    styles.legend(loc="upper left", fontsize=9)
+    styles.set_limits(y=(-0.25, 4.75))
+    styles.legend(location="upper left", fontsize=9)
 
     # The line breaks where values are NaN, or not positive on a log scale
     x = [1 + i * 0.25 for i in range(40)]
     y = [math.nan if 12 <= i < 16 else math.exp(v) for i, v in enumerate(x)]
-    gaps.plot(x, y, marker=".", label="eˣ, with a gap")
-    gaps.set_yscale("log")
+    gaps.line(x, y, marker=".", label="eˣ, with a gap")
+    gaps.set_scale(y="log")
     gaps.set_title("A gap on a log scale")
-    gaps.legend(loc="upper left")
+    gaps.legend(location="upper left")
 
     # With z values, the axes are 3D; in SVG output they turn
     t = [i * 0.05 for i in range(300)]
-    helix.plot([math.cos(v) for v in t], [math.sin(v) for v in t], t, color="tab:purple")
+    helix.line([math.cos(v) for v in t], [math.sin(v) for v in t], t, color="tab:purple")
     helix.set_title("A 3D line")
-    helix.set_xlabel("x")
-    helix.set_ylabel("y")
-    helix.set_zlabel("z")
+    helix.set_label(x="x", y="y", z="z")
 
     OUTPUT.mkdir(exist_ok=True)
-    fig.savefig(OUTPUT / "line_py.svg")
-    fig.savefig(OUTPUT / "line_py.png")
+    fig.save(OUTPUT / "line_py.svg")
+    fig.save(OUTPUT / "line_py.png")
 
 
 if __name__ == "__main__":

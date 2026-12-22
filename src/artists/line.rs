@@ -15,7 +15,7 @@ const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
 /// A line plot: the points `(x, y)`, or `(x, y, z)` in 3D, joined in order,
 /// with an optional marker at each.
 ///
-/// Create it with [`Axes::plot`](crate::Axes::plot), then chain setters
+/// Create it with [`Axes::line`](crate::Axes::line), then chain setters
 /// named after matplotlib's arguments:
 ///
 /// ```
@@ -23,7 +23,7 @@ const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
 ///
 /// let mut fig = sakz::Figure::new();
 /// fig.subplots(1, 1)[0]
-///     .plot(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
+///     .line(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
 ///     .linestyle(Dash::Dashed)
 ///     .linewidth(2.0)
 ///     .marker("o");
@@ -234,7 +234,7 @@ impl Line {
 
     fn line_path(&self, ctx: &RenderContext, d: String) -> Option<Path> {
         let dash = self.linestyle?;
-        let width = ctx.points_to_px(self.linewidth);
+        let width = ctx.points_to_pixels(self.linewidth);
         let color = self.with_alpha(self.color);
         if width <= 0.0 || color.is_transparent() {
             return None;
@@ -462,15 +462,15 @@ mod tests {
     use super::*;
     use crate::artists::Target;
     use crate::projection::{Projection3D, Rotation, View};
-    use crate::transform::{Rect, Transform};
+    use crate::transform::{Rectangle, Transform};
 
     fn transform() -> Transform {
         Transform {
-            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
-            xlim: (0.0, 10.0),
-            ylim: (0.0, 10.0),
-            xscale: Scale::Linear,
-            yscale: Scale::Linear,
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            x_limits: (0.0, 10.0),
+            y_limits: (0.0, 10.0),
+            x_scale: Scale::Linear,
+            y_scale: Scale::Linear,
         }
     }
 
@@ -590,12 +590,12 @@ mod tests {
     fn animates_3d_lines() {
         let transform = transform();
         let projection = Projection3D {
-            rect: transform.rect,
-            lims: [(0.0, 1.0); 3],
+            rectangle: transform.rectangle,
+            limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],
             view: View {
-                elev: 30.0,
-                azim: -60.0,
+                elevation: 30.0,
+                azimuth: -60.0,
                 rotation: Some(Rotation {
                     period: 6.0,
                     frames: 4,

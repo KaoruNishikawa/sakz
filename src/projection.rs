@@ -5,7 +5,7 @@ use std::fmt::Write;
 use svg::node::element::{Animate, AnimateTransform};
 
 use crate::artists::{polyline_d, px};
-use crate::transform::{Interval, Rect, Scale};
+use crate::transform::{Interval, Rectangle, Scale};
 
 /// A point in data coordinates.
 pub type Point3 = (f64, f64, f64);
@@ -34,13 +34,13 @@ impl Default for Rotation {
     }
 }
 
-/// The direction 3D axes are seen from, in degrees, as matplotlib's `view_init`.
+/// The direction 3D axes are seen from, in degrees, as matplotlib's `set_view`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     /// Angle above the x-y plane.
-    pub elev: f64,
+    pub elevation: f64,
     /// Angle around the z axis, from the x axis.
-    pub azim: f64,
+    pub azimuth: f64,
     /// `None` for a still image.
     pub rotation: Option<Rotation>,
 }
@@ -48,8 +48,8 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
-            elev: 30.0,
-            azim: -60.0,
+            elevation: 30.0,
+            azimuth: -60.0,
             rotation: Some(Rotation::default()),
         }
     }
@@ -58,8 +58,8 @@ impl Default for View {
 /// Maps data coordinates in a box to pixels, seen from a [`View`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Projection3D {
-    pub rect: Rect,
-    pub lims: [Interval; 3],
+    pub rectangle: Rectangle,
+    pub limits: [Interval; 3],
     pub scales: [Scale; 3],
     pub view: View,
 }
@@ -74,7 +74,10 @@ impl Projection3D {
             if !scale.is_valid(v) {
                 return None;
             }
-            let (lo, hi) = (scale.forward(self.lims[i].0), scale.forward(self.lims[i].1));
+            let (lo, hi) = (
+                scale.forward(self.limits[i].0),
+                scale.forward(self.limits[i].1),
+            );
             out[i] = (scale.forward(v) - lo) / (hi - lo) - 0.5;
         }
         Some((out[0], out[1], out[2]))
@@ -83,26 +86,26 @@ impl Projection3D {
     /// Pixels per box unit. Constant for every azimuth, so that the box keeps
     /// its size while it turns, and leaves room for the axis labels.
     fn zoom(&self) -> f64 {
-        let (sin_e, cos_e) = self.view.elev.to_radians().sin_cos();
+        let (sin_e, cos_e) = self.view.elevation.to_radians().sin_cos();
         // NOTE: The farthest a corner of the cube reaches from the center,
         // horizontally and vertically, at any azimuth
         let half_width = 0.5 * 2f64.sqrt();
         let half_height = 0.5 * cos_e.abs() + half_width * sin_e.abs();
-        let fit =
-            (self.rect.width / (2.0 * half_width)).min(self.rect.height / (2.0 * half_height));
+        let fit = (self.rectangle.width / (2.0 * half_width))
+            .min(self.rectangle.height / (2.0 * half_height));
         fit * ROOM_FOR_LABELS
     }
 
-    fn project_at(&self, (x, y, z): Point3, azim: f64) -> (f64, f64) {
-        let (sin_a, cos_a) = azim.to_radians().sin_cos();
-        let (sin_e, cos_e) = self.view.elev.to_radians().sin_cos();
+    fn project_at(&self, (x, y, z): Point3, azimuth: f64) -> (f64, f64) {
+        let (sin_a, cos_a) = azimuth.to_radians().sin_cos();
+        let (sin_e, cos_e) = self.view.elevation.to_radians().sin_cos();
         let horizontal = -x * sin_a + y * cos_a;
         let toward_viewer = x * cos_a + y * sin_a;
         let vertical = z * cos_e - toward_viewer * sin_e;
         let zoom = self.zoom();
         (
-            self.rect.x + self.rect.width / 2.0 + horizontal * zoom,
-            self.rect.y + self.rect.height / 2.0 - vertical * zoom,
+            self.rectangle.x + self.rectangle.width / 2.0 + horizontal * zoom,
+            self.rectangle.y + self.rectangle.height / 2.0 - vertical * zoom,
         )
     }
 
@@ -113,7 +116,7 @@ impl Projection3D {
 
     /// Pixel position of a point of the unit box in the first frame.
     pub(crate) fn project_unit(&self, u: Point3) -> (f64, f64) {
-        self.project_at(u, self.view.azim)
+        self.project_at(u, self.view.azimuth)
     }
 
     /// How close a data point is to the viewer in the first frame; higher is closer.
@@ -121,19 +124,40 @@ impl Projection3D {
         let Some((x, y, z)) = self.unit_point(p) else {
             return f64::NEG_INFINITY;
         };
-        let (sin_a, cos_a) = self.view.azim.to_radians().sin_cos();
-        let (sin_e, cos_e) = self.view.elev.to_radians().sin_cos();
+        let (sin_a, cos_a) = self.view.azimuth.to_radians().sin_cos();
+        let (sin_e, cos_e) = self.view.elevation.to_radians().sin_cos();
         (x * cos_a + y * sin_a) * cos_e + z * sin_e
+    }
+
+    /// The number of frames of a turn, or `None` without rotation.
+    pub(crate) fn frame_count(&self) -> Option<usize> {
+        self.view.rotation.map(|r| r.frames.max(1))
+    }
+
+    /// The azimuth at frame `k` of the rotation, which may be between
+    /// frames; the view's azimuth without rotation.
+    pub(crate) fn azimuth_at(&self, k: f64) -> f64 {
+        match self.view.rotation {
+            Some(rotation) => {
+                let step = 360.0 * rotation.period.signum() / rotation.frames.max(1) as f64;
+                self.view.azimuth + step * k
+            }
+            None => self.view.azimuth,
+        }
+    }
+
+    /// Pixel position of a point of the unit box at frame `k`.
+    pub(crate) fn project_unit_at_frame(&self, u: Point3, k: usize) -> (f64, f64) {
+        self.project_at(u, self.azimuth_at(k as f64))
     }
 
     /// Pixel positions of a point of the unit box over one turn, from the
     /// first frame back to it, or `None` without rotation.
     fn frames(&self, u: Point3) -> Option<Vec<(f64, f64)>> {
-        let rotation = self.view.rotation?;
-        let step = 360.0 * rotation.period.signum() / rotation.frames.max(1) as f64;
+        let frames = self.frame_count()?;
         Some(
-            (0..=rotation.frames)
-                .map(|k| self.project_at(u, self.view.azim + step * k as f64))
+            (0..=frames)
+                .map(|k| self.project_unit_at_frame(u, k))
                 .collect(),
         )
     }
@@ -141,6 +165,15 @@ impl Projection3D {
     fn duration(&self) -> String {
         let period = self.view.rotation.map_or(0.0, |r| r.period.abs());
         format!("{period}s")
+    }
+
+    /// An animation of `attribute` through `values`, one turn long, repeated.
+    fn animate(&self, attribute: &str, values: String) -> Animate {
+        Animate::new()
+            .set("attributeName", attribute)
+            .set("values", values)
+            .set("dur", self.duration())
+            .set("repeatCount", "indefinite")
     }
 
     /// Animation moving an element that is drawn at the first frame's position
@@ -162,25 +195,67 @@ impl Projection3D {
     /// points at the first frame's positions, with [`polyline_d`], along with
     /// the rotation.
     pub fn animate_polyline(&self, runs: &[Vec<Point3>]) -> Option<Animate> {
-        let rotation = self.view.rotation?;
-        let frames: Vec<Vec<Vec<(f64, f64)>>> = runs
+        let units: Vec<Vec<Point3>> = runs
             .iter()
-            .map(|run| {
-                run.iter()
-                    .map(|p| self.frames(self.unit_point(*p)?))
-                    .collect::<Option<_>>()
-            })
+            .map(|run| run.iter().map(|p| self.unit_point(*p)).collect())
             .collect::<Option<_>>()?;
-        let values = join(
-            (0..=rotation.frames)
-                .map(|k| polyline_d(frames.iter().map(|run| run.iter().map(move |f| f[k])))),
+        let keyframes: Vec<usize> = (0..=self.frame_count()?).collect();
+        self.animate_unit_polyline(&units, &keyframes)
+    }
+
+    /// Animation of the `d` attribute of a path drawn through runs of points
+    /// of the unit box, with [`polyline_d`], along with the rotation. The
+    /// positions are computed at `keyframes` only: frame numbers in
+    /// increasing order, from 0 to [`Projection3D::frame_count`]. The path
+    /// moves straight between them, so frames may be left out where it is
+    /// hidden.
+    pub(crate) fn animate_unit_polyline(
+        &self,
+        runs: &[Vec<Point3>],
+        keyframes: &[usize],
+    ) -> Option<Animate> {
+        let frames = self.frame_count()?;
+        let values = join(keyframes.iter().map(|&k| {
+            polyline_d(
+                runs.iter()
+                    .map(|run| run.iter().map(move |u| self.project_unit_at_frame(*u, k))),
+            )
+        }));
+        let animation = self.animate("d", values);
+        if keyframes.len() == frames + 1 {
+            return Some(animation);
+        }
+        let times = join(
+            keyframes
+                .iter()
+                .map(|&k| (k as f64 / frames as f64).to_string()),
+        );
+        Some(animation.set("keyTimes", times))
+    }
+
+    /// Animation of the `visibility` attribute, given whether the element is
+    /// seen between each frame and the next, along with the rotation.
+    pub(crate) fn animate_visibility(&self, visible: &[bool]) -> Option<Animate> {
+        let frames = self.frame_count()?;
+        // NOTE: Discrete values hold from their key time to the next, so
+        // only the frames where the visibility changes are needed
+        let changes: Vec<(usize, bool)> = visible
+            .iter()
+            .enumerate()
+            .filter(|(k, v)| *k == 0 || visible[k - 1] != **v)
+            .map(|(k, v)| (k, *v))
+            .collect();
+        let names = |v: bool| if v { "visible" } else { "hidden" };
+        let values = join(changes.iter().map(|(_, v)| names(*v).to_owned()));
+        let times = join(
+            changes
+                .iter()
+                .map(|(k, _)| (*k as f64 / frames as f64).to_string()),
         );
         Some(
-            Animate::new()
-                .set("attributeName", "d")
-                .set("values", values)
-                .set("dur", self.duration())
-                .set("repeatCount", "indefinite"),
+            self.animate("visibility", values)
+                .set("calcMode", "discrete")
+                .set("keyTimes", times),
         )
     }
 
@@ -194,19 +269,12 @@ impl Projection3D {
         offset: (f64, f64),
     ) -> Option<[Animate; 2]> {
         let frames = self.frames(u)?;
-        let animate = |name: &str, values: String| {
-            Animate::new()
-                .set("attributeName", name)
-                .set("values", values)
-                .set("dur", self.duration())
-                .set("repeatCount", "indefinite")
-        };
         Some([
-            animate(
+            self.animate(
                 x_name,
                 join(frames.iter().map(|(x, _)| px(x + offset.0).to_string())),
             ),
-            animate(
+            self.animate(
                 y_name,
                 join(frames.iter().map(|(_, y)| px(y + offset.1).to_string())),
             ),
@@ -231,12 +299,12 @@ mod tests {
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
         Projection3D {
-            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
-            lims: [(0.0, 1.0); 3],
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],
             view: View {
-                elev: 0.0,
-                azim: 0.0,
+                elevation: 0.0,
+                azimuth: 0.0,
                 rotation,
             },
         }
@@ -254,7 +322,7 @@ mod tests {
 
     #[test]
     fn looks_along_x_from_the_side() {
-        // NOTE: At azim 0 and elev 0, y runs to the right and z up
+        // NOTE: At azimuth 0 and elevation 0, y runs to the right and z up
         let p = projection(None);
         let (x, y) = p.project((0.5, 1.0, 1.0)).unwrap();
         assert!(x > 50.0 && y < 50.0);

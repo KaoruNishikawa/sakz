@@ -98,7 +98,7 @@ impl Color {
                 Some(other) => Self::parse(other).ok()?,
                 None => Self::WHITE,
             };
-            color = other.lerp(color, percent / 100.0);
+            color = other.mix(color, percent / 100.0);
         }
         Some(color)
     }
@@ -136,7 +136,7 @@ impl Color {
     }
 
     /// Linear interpolation between `self` (`t = 0`) and `other` (`t = 1`).
-    pub fn lerp(self, other: Color, t: f64) -> Self {
+    pub fn mix(self, other: Color, t: f64) -> Self {
         let mix = |a: f64, b: f64| a + (b - a) * t;
         Self::rgba(
             mix(self.r, other.r),
@@ -297,10 +297,10 @@ mod tests {
         let blue = Color::parse("blue").unwrap();
         assert_eq!(Color::parse("red!100").unwrap(), red);
         assert_eq!(Color::parse("red!0").unwrap(), Color::WHITE);
-        assert_eq!(Color::parse("red!25!blue").unwrap(), blue.lerp(red, 0.25));
+        assert_eq!(Color::parse("red!25!blue").unwrap(), blue.mix(red, 0.25));
         assert_eq!(
             Color::parse("red!50!blue!50").unwrap(),
-            Color::WHITE.lerp(blue.lerp(red, 0.5), 0.5)
+            Color::WHITE.mix(blue.mix(red, 0.5), 0.5)
         );
         assert!(Color::parse("red!").is_err());
         assert!(Color::parse("red!150").is_err());

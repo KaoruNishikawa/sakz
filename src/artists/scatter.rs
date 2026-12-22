@@ -2,11 +2,11 @@ use std::borrow::Cow;
 
 use svg::node::element::{Group, Path};
 
-use super::{px, Artist, RenderContext, Target};
+use super::{paint, px, Artist, RenderContext, Target};
 use crate::projection::Point3;
 use crate::raster::{self, Layer, Stamp};
-use crate::style::{Color, ColorMapping, Colormap, Marker, Norm, TAB10};
-use crate::transform::{DataLimits, Rect, Scale};
+use crate::style::{Color, ColorMapping, Colormap, Marker, TAB10};
+use crate::transform::{DataLimits, Rectangle, Scale};
 
 /// Scatter plots with at least this many points are drawn straight into
 /// pixels for raster output. Fewer are cheaper to draw as SVG than to blend
@@ -67,7 +67,7 @@ impl From<Color> for EdgeColor {
 /// fig.subplots(1, 1)[0]
 ///     .scatter(vec![1.0, 2.0, 3.0], vec![3.0, 4.0, 2.0])
 ///     .values(vec![0.1, 0.5, 0.9])
-///     .cmap("plasma")
+///     .colormap("plasma")
 ///     .marker("^")
 ///     .sizes(vec![20.0, 40.0, 80.0]);
 /// ```
@@ -82,10 +82,9 @@ pub struct Scatter {
     sizes: Vec<f64>,
     marker: Marker,
     face: FaceColor,
-    cmap: Colormap,
-    norm: Norm,
-    vmin: Option<f64>,
-    vmax: Option<f64>,
+    colormap: Colormap,
+    color_scale: Scale,
+    color_range: (Option<f64>, Option<f64>),
     alpha: Option<f64>,
     edge: EdgeColor,
     linewidth: f64,
@@ -113,10 +112,9 @@ impl Scatter {
             sizes: vec![36.0],
             marker: Marker::Circle,
             face: FaceColor::Single(TAB10[0]),
-            cmap: Colormap::default(),
-            norm: Norm::Linear,
-            vmin: None,
-            vmax: None,
+            colormap: Colormap::default(),
+            color_scale: Scale::Linear,
+            color_range: (None, None),
             alpha: None,
             edge: EdgeColor::Face,
             linewidth: 1.5,
@@ -184,7 +182,7 @@ impl Scatter {
     }
 
     /// A value for each point, colored through the colormap. Points whose
-    /// value is NaN, or not positive with a log norm, are not drawn.
+    /// value is NaN, or not positive on a log color scale, are not drawn.
     pub fn values(&mut self, values: impl Into<Vec<f64>>) -> &mut Self {
         self.face = FaceColor::Values(self.checked("values", values.into()));
         self
@@ -192,25 +190,26 @@ impl Scatter {
 
     /// Colormap for [`Scatter::values`], as a [`Colormap`] or a name such as
     /// `"viridis"`.
-    pub fn cmap(&mut self, cmap: impl Into<Colormap>) -> &mut Self {
-        self.cmap = cmap.into();
+    pub fn colormap(&mut self, colormap: impl Into<Colormap>) -> &mut Self {
+        self.colormap = colormap.into();
         self
     }
 
-    pub fn norm(&mut self, norm: Norm) -> &mut Self {
-        self.norm = norm;
+    /// How values are spread over the colormap. Default linear; on a log
+    /// scale, values that are not positive have no color.
+    pub fn color_scale(&mut self, scale: Scale) -> &mut Self {
+        self.color_scale = scale;
         self
     }
 
-    /// The value mapped to the low end of the colormap. Default: the smallest value.
-    pub fn vmin(&mut self, vmin: f64) -> &mut Self {
-        self.vmin = Some(vmin);
-        self
-    }
-
-    /// The value mapped to the high end of the colormap. Default: the largest value.
-    pub fn vmax(&mut self, vmax: f64) -> &mut Self {
-        self.vmax = Some(vmax);
+    /// The values mapped to the two ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest value.
+    pub fn color_range(
+        &mut self,
+        min: impl Into<Option<f64>>,
+        max: impl Into<Option<f64>>,
+    ) -> &mut Self {
+        self.color_range = (min.into(), max.into());
         self
     }
 
@@ -302,21 +301,12 @@ impl Scatter {
         let FaceColor::Values(values) = &self.face else {
             return None;
         };
-        let scale = self.norm.scale();
-        let valid = values.iter().copied().filter(|v| scale.is_valid(*v));
-        let (lo, hi) = valid.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-            (lo.min(v), hi.max(v))
-        });
-        let fallback = match self.norm {
-            Norm::Linear => (0.0, 1.0),
-            Norm::Log => (1.0, 10.0),
-        };
-        let (lo, hi) = if lo <= hi { (lo, hi) } else { fallback };
-        Some(ColorMapping {
-            cmap: self.cmap.clone(),
-            norm: self.norm,
-            range: (self.vmin.unwrap_or(lo), self.vmax.unwrap_or(hi)),
-        })
+        Some(ColorMapping::new(
+            self.colormap.clone(),
+            self.color_scale,
+            values.iter().copied(),
+            self.color_range,
+        ))
     }
 
     /// Face and edge color of the `i`-th point, or `None` if it has no color.
@@ -378,18 +368,18 @@ impl Scatter {
             (None, Some(face))
         };
         path = match fill {
-            Some(fill) => with_paint(path, "fill", fill),
+            Some(fill) => paint(path, "fill", fill),
             None => path.set("fill", "none"),
         };
         if let Some(stroke) = stroke.filter(|_| self.linewidth > 0.0) {
-            path = with_paint(path, "stroke", stroke);
+            path = paint(path, "stroke", stroke);
         }
         Some(path)
     }
 
     fn marker_d(&self, ctx: &RenderContext, size: f64) -> Option<String> {
         // NOTE: `size` is an area, as in matplotlib
-        (size > 0.0).then(|| self.marker.path(ctx.points_to_px(size.sqrt())))
+        (size > 0.0).then(|| self.marker.path(ctx.points_to_pixels(size.sqrt())))
     }
 
     /// Whether markers have an outline: line markers are only an outline.
@@ -398,16 +388,16 @@ impl Scatter {
     }
 
     /// Draw the markers into pixels covering `area`, as an SVG image.
-    fn render_pixels(&self, ctx: &RenderContext, area: Rect) -> Group {
+    fn render_pixels(&self, ctx: &RenderContext, area: Rectangle) -> Group {
         let filled = self.marker.is_filled();
         let linewidth = if self.is_stroked() {
-            ctx.points_to_px(self.linewidth)
+            ctx.points_to_pixels(self.linewidth)
         } else {
             0.0
         };
         // NOTE: `size` is an area, as in matplotlib
         let outline = |size: f64| {
-            let size = ctx.points_to_px(size.sqrt());
+            let size = ctx.points_to_pixels(size.sqrt());
             if size > 0.0 {
                 self.marker.shape(size).skia_path()
             } else {
@@ -458,17 +448,8 @@ impl Scatter {
 
     fn style_group(&self, ctx: &RenderContext) -> Group {
         Group::new()
-            .set("stroke-width", px(ctx.points_to_px(self.linewidth)))
+            .set("stroke-width", px(ctx.points_to_pixels(self.linewidth)))
             .set("stroke-linejoin", "round")
-    }
-}
-
-fn with_paint(path: Path, attribute: &str, color: Color) -> Path {
-    let path = path.set(attribute, color.to_hex_rgb());
-    if color.a < 1.0 {
-        path.set(format!("{attribute}-opacity"), color.a)
-    } else {
-        path
     }
 }
 
@@ -484,10 +465,10 @@ impl Artist for Scatter {
         if let Target::Raster { width, height } = ctx.target {
             if self.len() >= PIXEL_MIN_POINTS {
                 // NOTE: Artists are clipped to the axes in 2D, and not in 3D
-                let canvas = Rect::new(0.0, 0.0, width as f64, height as f64);
+                let canvas = Rectangle::new(0.0, 0.0, width as f64, height as f64);
                 let area = match ctx.projection {
                     Some(_) => canvas,
-                    None => ctx.transform.rect.intersection(&canvas),
+                    None => ctx.transform.rectangle.intersection(&canvas),
                 };
                 return self.render_pixels(ctx, area);
             }
@@ -552,7 +533,7 @@ impl Artist for Scatter {
 mod tests {
     use super::*;
     use crate::projection::{Projection3D, Rotation, View};
-    use crate::transform::{Rect, Transform};
+    use crate::transform::{Rectangle, Transform};
 
     fn render(scatter: &Scatter) -> String {
         render_for(scatter, Target::Vector)
@@ -560,11 +541,11 @@ mod tests {
 
     fn render_for(scatter: &Scatter, target: Target) -> String {
         let transform = Transform {
-            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
-            xlim: (0.0, 10.0),
-            ylim: (0.0, 10.0),
-            xscale: Scale::Linear,
-            yscale: Scale::Linear,
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            x_limits: (0.0, 10.0),
+            y_limits: (0.0, 10.0),
+            x_scale: Scale::Linear,
+            y_scale: Scale::Linear,
         };
         let ctx = RenderContext {
             transform: &transform,
@@ -597,7 +578,7 @@ mod tests {
     #[test]
     fn maps_values_to_colors() {
         let mut scatter = Scatter::new(vec![1.0, 2.0, 3.0], vec![1.0, 2.0, 3.0]);
-        scatter.values(vec![0.0, f64::NAN, 10.0]).cmap("gray");
+        scatter.values(vec![0.0, f64::NAN, 10.0]).colormap("gray");
         let svg = render(&scatter);
         assert!(svg.contains(r##"fill="#000000""##));
         assert!(svg.contains(r##"fill="#ffffff""##));
@@ -608,7 +589,10 @@ mod tests {
     #[test]
     fn uses_vmin_and_vmax() {
         let mut scatter = Scatter::new(vec![1.0], vec![1.0]);
-        scatter.values(vec![5.0]).cmap("gray").vmin(0.0).vmax(10.0);
+        scatter
+            .values(vec![5.0])
+            .colormap("gray")
+            .color_range(0.0, 10.0);
         assert!(render(&scatter).contains(r##"fill="#808080""##));
     }
 
@@ -640,19 +624,19 @@ mod tests {
     #[test]
     fn animates_3d_points_back_to_front() {
         let transform = Transform {
-            rect: Rect::new(0.0, 0.0, 100.0, 100.0),
-            xlim: (0.0, 1.0),
-            ylim: (0.0, 1.0),
-            xscale: Scale::Linear,
-            yscale: Scale::Linear,
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            x_limits: (0.0, 1.0),
+            y_limits: (0.0, 1.0),
+            x_scale: Scale::Linear,
+            y_scale: Scale::Linear,
         };
         let projection = Projection3D {
-            rect: transform.rect,
-            lims: [(0.0, 1.0); 3],
+            rectangle: transform.rectangle,
+            limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],
             view: View {
-                elev: 0.0,
-                azim: 0.0,
+                elevation: 0.0,
+                azimuth: 0.0,
                 rotation: Some(Rotation::default()),
             },
         };

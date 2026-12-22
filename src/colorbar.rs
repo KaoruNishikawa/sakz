@@ -1,12 +1,14 @@
 //! The colorbar: the scale of the colors an artist maps its values to.
 
-use svg::node::element::{Definitions, Group, Line, LinearGradient, Rectangle, Stop};
+use svg::node::element::{
+    Definitions, Group, Line, LinearGradient, Rectangle as SvgRectangle, Stop,
+};
 
 use crate::artists::px;
 use crate::style::ColorMapping;
-use crate::text::{self, HAlign, Label, Placement, RichText, VAlign};
+use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
 use crate::ticks;
-use crate::transform::Rect;
+use crate::transform::Rectangle;
 
 /// Share of the axes width taken by the colorbar and the gap before it, as
 /// in matplotlib.
@@ -43,16 +45,22 @@ impl Colorbar {
     }
 
     /// The bar's rectangle, to the right of the axes area `axes`.
-    pub(crate) fn place(axes: Rect, full_width: f64) -> Rect {
+    pub(crate) fn place(axes: Rectangle, full_width: f64) -> Rectangle {
         let width = axes.height / ASPECT;
-        Rect::new(axes.right() + PAD * full_width, axes.y, width, axes.height)
+        Rectangle::new(axes.right() + PAD * full_width, axes.y, width, axes.height)
     }
 
-    pub(crate) fn render(&self, mapping: &ColorMapping, bar: Rect, dpi: f64, id: &str) -> Group {
-        let to_px = |pt: f64| pt * dpi / 72.0;
+    pub(crate) fn render(
+        &self,
+        mapping: &ColorMapping,
+        bar: Rectangle,
+        dpi: f64,
+        id: &str,
+    ) -> Group {
+        let to_pixels = |pt: f64| pt * dpi / 72.0;
         let gradient_id = format!("{id}-gradient");
 
-        // NOTE: Stops are evenly spaced in the norm's space, as the bar is
+        // NOTE: Stops are evenly spaced in the scale's space, as the bar is
         let mut gradient = LinearGradient::new()
             .set("id", gradient_id.clone())
             .set("x1", 0)
@@ -64,12 +72,12 @@ impl Colorbar {
             gradient = gradient.add(
                 Stop::new()
                     .set("offset", t)
-                    .set("stop-color", mapping.cmap.at(t).to_hex_rgb()),
+                    .set("stop-color", mapping.colormap.at(t).to_hex_rgb()),
             );
         }
 
-        let rect = |r: Rect| {
-            Rectangle::new()
+        let rectangle = |r: Rectangle| {
+            SvgRectangle::new()
                 .set("x", px(r.x))
                 .set("y", px(r.y))
                 .set("width", px(r.width))
@@ -77,15 +85,15 @@ impl Colorbar {
         };
         let mut group = Group::new()
             .add(Definitions::new().add(gradient))
-            .add(rect(bar).set("fill", format!("url(#{gradient_id})")))
+            .add(rectangle(bar).set("fill", format!("url(#{gradient_id})")))
             .add(
-                rect(bar)
+                rectangle(bar)
                     .set("fill", "none")
                     .set("stroke", "black")
-                    .set("stroke-width", px(to_px(0.8))),
+                    .set("stroke-width", px(to_pixels(0.8))),
             );
 
-        let scale = mapping.norm.scale();
+        let scale = mapping.scale;
         let (lo, hi) = (
             scale.forward(mapping.range.0),
             scale.forward(mapping.range.1),
@@ -95,8 +103,8 @@ impl Colorbar {
         let length_pt = bar.height * 72.0 / dpi;
         let nbins = ((length_pt / 20.0).floor() as usize).clamp(1, 9);
         let ticks = ticks::auto(mapping.range, scale, nbins);
-        let (tick_length, labelsize) = (to_px(3.5), to_px(10.0));
-        let label_x = bar.right() + tick_length + to_px(3.5);
+        let (tick_length, label_size) = (to_pixels(3.5), to_pixels(10.0));
+        let label_x = bar.right() + tick_length + to_pixels(3.5);
         let mut extent: f64 = 0.0;
         for (value, label) in &ticks.major {
             let y = px(y_of(*value));
@@ -107,17 +115,33 @@ impl Colorbar {
                     .set("y1", y)
                     .set("y2", y)
                     .set("stroke", "black")
-                    .set("stroke-width", px(to_px(0.8))),
+                    .set("stroke-width", px(to_pixels(0.8))),
             );
-            let at = Placement::new(label_x, y, HAlign::Left, VAlign::Center);
-            group = group.add(text::draw(label, labelsize, crate::Color::BLACK, false, at));
-            extent = extent.max(label.width(labelsize));
+            let at = Placement::new(
+                label_x,
+                y,
+                HorizontalAlignment::Left,
+                VerticalAlignment::Center,
+            );
+            group = group.add(text::draw(
+                label,
+                label_size,
+                crate::Color::BLACK,
+                false,
+                at,
+            ));
+            extent = extent.max(label.width(label_size));
         }
         if let Some(offset) = &ticks.offset {
-            let at = Placement::new(bar.x, bar.y - to_px(4.0), HAlign::Left, VAlign::Bottom);
+            let at = Placement::new(
+                bar.x,
+                bar.y - to_pixels(4.0),
+                HorizontalAlignment::Left,
+                VerticalAlignment::Bottom,
+            );
             group = group.add(text::draw(
                 offset,
-                labelsize,
+                label_size,
                 crate::Color::BLACK,
                 false,
                 at,
@@ -126,16 +150,16 @@ impl Colorbar {
 
         if let Some(label) = &self.label {
             let at = Placement::new(
-                label_x + extent + to_px(4.0),
+                label_x + extent + to_pixels(4.0),
                 bar.y + bar.height / 2.0,
-                HAlign::Center,
-                VAlign::Top,
+                HorizontalAlignment::Center,
+                VerticalAlignment::Top,
             )
             .rotated(90.0);
             let style = label.style;
             group = group.add(text::draw(
                 &label.text,
-                to_px(style.fontsize),
+                to_pixels(style.fontsize),
                 style.color,
                 style.bold,
                 at,

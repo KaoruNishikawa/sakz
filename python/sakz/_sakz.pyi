@@ -16,13 +16,20 @@ class _Array(Protocol):
 
 #: Numbers for each point: a sequence, or a 1-dimensional array.
 Floats: TypeAlias = Union[Sequence[float], _Array]
+#: Positions of bars: numbers, or names of categories.
+Positions: TypeAlias = Union[Floats, Sequence[str]]
+#: Rows of numbers: a sequence of rows, or a 2-dimensional array.
+Grid: TypeAlias = Union[Sequence[Floats], _Array]
 #: A color name or hex string, such as "tab:blue" or "#39f", or RGB(A) in 0..1.
 ColorLike: TypeAlias = Union[
     str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
 ]
 FontWeight: TypeAlias = Literal["normal", "bold"]
 ScaleName: TypeAlias = Literal["linear", "log"]
-LegendLoc: TypeAlias = Literal[
+AxisName: TypeAlias = Literal["x", "y", "z"]
+#: View limits of an axis, `(min, max)`, where `None` keeps a bound autoscaled.
+Limits: TypeAlias = tuple[Union[float, None], Union[float, None]]
+LegendLocation: TypeAlias = Literal[
     "best",
     "upper right",
     "upper left",
@@ -51,17 +58,17 @@ class Figure:
 
     def __init__(
         self,
-        figsize: tuple[float, float] | None = None,
+        size: tuple[float, float] | None = None,
         dpi: float | None = None,
         facecolor: ColorLike | None = None,
     ) -> None: ...
-    # NOTE: What subplots returns depends on whether nrows and ncols are 1,
+    # NOTE: What subplots returns depends on whether rows and columns are 1,
     # which type checkers can only tell for literal values
     @overload
     def subplots(
-        self, nrows: Literal[1] = 1, ncols: Literal[1] = 1, *, squeeze: Literal[True] = True
+        self, rows: Literal[1] = 1, columns: Literal[1] = 1, *, squeeze: Literal[True] = True
     ) -> Axes:
-        """Replace the axes with an `nrows` x `ncols` grid of new axes.
+        """Replace the axes with an `rows` x `columns` grid of new axes.
 
         Returns a single Axes for a 1 x 1 grid, a list for a single row or
         column, and a list of rows otherwise; with `squeeze=False`, always a
@@ -69,39 +76,39 @@ class Figure:
         """
     @overload
     def subplots(
-        self, nrows: Literal[1] = 1, ncols: int = ..., *, squeeze: Literal[True] = True
+        self, rows: Literal[1] = 1, columns: int = ..., *, squeeze: Literal[True] = True
     ) -> list[Axes]: ...
     @overload
     def subplots(
-        self, nrows: int = ..., ncols: Literal[1] = 1, *, squeeze: Literal[True] = True
+        self, rows: int = ..., columns: Literal[1] = 1, *, squeeze: Literal[True] = True
     ) -> list[Axes]: ...
     @overload
     def subplots(
-        self, nrows: int = 1, ncols: int = 1, *, squeeze: Literal[True] = True
+        self, rows: int = 1, columns: int = 1, *, squeeze: Literal[True] = True
     ) -> list[list[Axes]]: ...
     @overload
     def subplots(
-        self, nrows: int = 1, ncols: int = 1, *, squeeze: Literal[False]
+        self, rows: int = 1, columns: int = 1, *, squeeze: Literal[False]
     ) -> list[list[Axes]]: ...
     @overload
     def subplots(
-        self, nrows: int = 1, ncols: int = 1, *, squeeze: bool = True
+        self, rows: int = 1, columns: int = 1, *, squeeze: bool = True
     ) -> Axes | list[Axes] | list[list[Axes]]: ...
     @property
     def axes(self) -> list[Axes]: ...
     @overload
-    def set_size_inches(self, w: float, h: float) -> None: ...
+    def set_size_inches(self, width: float, height: float) -> None: ...
     @overload
-    def set_size_inches(self, w: tuple[float, float]) -> None: ...
+    def set_size_inches(self, width: tuple[float, float]) -> None: ...
     def get_size_inches(self) -> tuple[float, float]: ...
     @property
     def dpi(self) -> float: ...
     @dpi.setter
     def dpi(self, dpi: float) -> None: ...
     def set_facecolor(self, color: ColorLike) -> None: ...
-    def suptitle(
+    def set_title(
         self,
-        t: str,
+        text: str,
         *,
         fontsize: float | None = None,
         color: ColorLike | None = None,
@@ -113,13 +120,15 @@ class Figure:
         bottom: float | None = None,
         right: float | None = None,
         top: float | None = None,
-        wspace: float | None = None,
-        hspace: float | None = None,
+        column_spacing: float | None = None,
+        row_spacing: float | None = None,
     ) -> None: ...
-    def colorbar(self, mappable: Scatter, *, label: str | None = None) -> Colorbar: ...
-    def savefig(
+    def colorbar(self, mappable: Scatter | Bar3D, *, label: str | None = None) -> Colorbar:
+        """A colorbar for the colors of a scatter plot colored by values, or of
+        3D bars colored by height, to the right of its axes."""
+    def save(
         self,
-        fname: str | os.PathLike[str] | _SupportsWrite,
+        file: str | os.PathLike[str] | _SupportsWrite,
         *,
         format: ImageFormatName | None = None,
     ) -> None: ...
@@ -134,12 +143,12 @@ class Axes:
     @property
     def figure(self) -> Figure: ...
     @overload
-    def plot(
+    def line(
         self,
         y: Floats,
         /,
         *,
-        fmt: str | None = None,
+        format: str | None = None,
         color: ColorLike | None = None,
         linestyle: str | None = None,
         linewidth: float | None = None,
@@ -152,15 +161,15 @@ class Axes:
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
-    ) -> list[Line]: ...
+    ) -> Line: ...
     @overload
-    def plot(
+    def line(
         self,
         x: Floats,
         y: Floats,
         /,
         *,
-        fmt: str | None = None,
+        format: str | None = None,
         color: ColorLike | None = None,
         linestyle: str | None = None,
         linewidth: float | None = None,
@@ -173,16 +182,16 @@ class Axes:
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
-    ) -> list[Line]: ...
+    ) -> Line: ...
     @overload
-    def plot(
+    def line(
         self,
         x: Floats,
         y: Floats,
         z: Floats,
         /,
         *,
-        fmt: str | None = None,
+        format: str | None = None,
         color: ColorLike | None = None,
         linestyle: str | None = None,
         linewidth: float | None = None,
@@ -195,19 +204,18 @@ class Axes:
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
-    ) -> list[Line]:
+    ) -> Line:
         """A line through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D, where
         `x` defaults to the indices of `y`.
 
         Positional arguments are the data, and keyword arguments how it is
-        drawn. `fmt` is a matplotlib format string such as `"r--o"`: a color,
+        drawn. `format` is a matplotlib format string such as `"r--o"`: a color,
         a line style and a marker, each optional; the other keyword arguments
         override it. `linestyle` is `"-"`, `"--"`, `":"`, `"-."` or their names
         `"solid"`, `"dashed"`, `"dotted"`, `"dashdot"`; `marker="None"` and
         `linestyle="None"` draw no markers and no line.
 
-        Returns a list holding the one line, as matplotlib does, so that
-        `line, = ax.plot(...)` works. `animate` is as for `scatter`.
+        `animate` is as for `scatter`.
         """
     def scatter(
         self,
@@ -216,17 +224,16 @@ class Axes:
         z: Floats | None = None,
         /,
         *,
-        s: float | Floats | None = None,
-        c: ColorLike | Sequence[ColorLike] | Floats | None = None,
+        size: float | Floats | None = None,
+        color: ColorLike | Sequence[ColorLike] | None = None,
+        values: Floats | None = None,
         marker: str | None = None,
-        cmap: str | None = None,
-        norm: ScaleName | None = None,
-        vmin: float | None = None,
-        vmax: float | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
         alpha: float | None = None,
         linewidths: float | None = None,
         edgecolors: Literal["face", "none"] | ColorLike | Sequence[ColorLike] | None = None,
-        color: ColorLike | Sequence[ColorLike] | None = None,
         label: str | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
@@ -234,58 +241,122 @@ class Axes:
         """A scatter plot of `y` against `x`, or a 3D one of `(x, y, z)`.
 
         Positional arguments are the data, and keyword arguments how it is
-        drawn. `c` is a color, a color for each point, or a number for each
-        point, colored through `cmap` and `norm` between `vmin` and `vmax`.
+        drawn. `size` is the area of the markers in points squared, one or
+        one for each point. `color` is one color or a color for each point;
+        `values` is a number for each point, colored through `colormap` on
+        `color_scale` within `color_range`, whose ends default to the lowest
+        and highest values.
 
         `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
         It applies to the whole axes, as everything in them turns together;
         `set_rotation` sets its speed. By default, 3D axes turn.
         """
-    @overload
-    def set_xlim(self, left: float | None = None, right: float | None = None) -> None: ...
-    @overload
-    def set_xlim(self, left: tuple[float | None, float | None]) -> None: ...
-    @overload
-    def set_ylim(self, bottom: float | None = None, top: float | None = None) -> None: ...
-    @overload
-    def set_ylim(self, bottom: tuple[float | None, float | None]) -> None: ...
-    @overload
-    def set_zlim(self, bottom: float | None = None, top: float | None = None) -> None: ...
-    @overload
-    def set_zlim(self, bottom: tuple[float | None, float | None]) -> None: ...
-    def get_xlim(self) -> tuple[float, float]: ...
-    def get_ylim(self) -> tuple[float, float]: ...
-    def get_zlim(self) -> tuple[float, float]: ...
-    def set_xscale(self, value: ScaleName) -> None: ...
-    def set_yscale(self, value: ScaleName) -> None: ...
-    def set_zscale(self, value: ScaleName) -> None: ...
-    def set_xlabel(
+    def bar(
         self,
-        xlabel: str,
+        x: Positions,
+        height: Floats,
+        /,
         *,
-        labelpad: float | None = None,
+        width: float = 0.8,
+        bottom: float | Floats | None = None,
+        offset: float = 0.0,
+        color: ColorLike | Sequence[ColorLike] | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Bar:
+        """Vertical bars of `height` at the positions `x`: numbers, or names of
+        categories, placed at 0, 1, 2, ... in the order they are first given
+        and labeled on the axis.
+
+        `width` is the size of the bars along x and `bottom` where they
+        start, one value or one for each bar, as for stacking bars. `offset`
+        shifts them along x, as for bars side by side at the same positions.
+        `color` is one color or one for each bar.
+        """
+    def barh(
+        self,
+        y: Positions,
+        width: Floats,
+        /,
+        *,
+        height: float = 0.8,
+        left: float | Floats | None = None,
+        offset: float = 0.0,
+        color: ColorLike | Sequence[ColorLike] | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Bar:
+        """Horizontal bars of `width` at the positions `y`. `height` is their
+        size along y and `left` where they start; the rest is as for `bar`."""
+    def bar3d(
+        self,
+        x: Positions,
+        y: Positions,
+        z: Grid,
+        /,
+        *,
+        width: float = 0.8,
+        depth: float = 0.8,
+        bottom: float = 0.0,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        shade: bool = True,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Bar3D:
+        """3D bars over the grid of `x` and `y`: `z[j][i]` high at
+        `(x[i], y[j])`, so `z` has a row for each y, as a 2D array of shape
+        `(len(y), len(x))`. `x` and `y` are numbers, or names of categories as
+        for `bar`.
+
+        `width` and `depth` are the sizes of the bars along x and y, and
+        `bottom` where they start on z. `color` colors every bar, and
+        `colormap` colors each by its height, on `color_scale` within
+        `color_range`.
+        `shade` darkens the sides. `animate` is as for `scatter`.
+        """
+    def set_limits(
+        self,
+        *,
+        x: Limits | None = None,
+        y: Limits | None = None,
+        z: Limits | None = None,
+    ) -> None:
+        """View limits, as `(min, max)` for each axis given. `None` for a bound
+        keeps it autoscaled, and `min > max` inverts the axis."""
+    def get_limits(self, axis: AxisName, /) -> tuple[float, float]:
+        """The view limits of an axis, autoscaled from the data where not set."""
+    def set_scale(
+        self,
+        *,
+        x: ScaleName | None = None,
+        y: ScaleName | None = None,
+        z: ScaleName | None = None,
+    ) -> None: ...
+    def set_label(
+        self,
+        *,
+        x: str | None = None,
+        y: str | None = None,
+        z: str | None = None,
+        label_padding: float | None = None,
         fontsize: float | None = None,
         color: ColorLike | None = None,
         fontweight: FontWeight | None = None,
-    ) -> None: ...
-    def set_ylabel(
-        self,
-        ylabel: str,
-        *,
-        labelpad: float | None = None,
-        fontsize: float | None = None,
-        color: ColorLike | None = None,
-        fontweight: FontWeight | None = None,
-    ) -> None: ...
-    def set_zlabel(
-        self,
-        zlabel: str,
-        *,
-        labelpad: float | None = None,
-        fontsize: float | None = None,
-        color: ColorLike | None = None,
-        fontweight: FontWeight | None = None,
-    ) -> None: ...
+    ) -> None:
+        """The label of each axis given, all in the style given."""
     def set_title(
         self,
         label: str,
@@ -294,40 +365,52 @@ class Axes:
         color: ColorLike | None = None,
         fontweight: FontWeight | None = None,
     ) -> None: ...
-    def set_xticks(self, ticks: Sequence[float], labels: Sequence[str] | None = None) -> None: ...
-    def set_yticks(self, ticks: Sequence[float], labels: Sequence[str] | None = None) -> None: ...
-    def set_xticklabels(self, labels: Sequence[str]) -> None: ...
-    def set_yticklabels(self, labels: Sequence[str]) -> None: ...
+    def set_ticks(
+        self,
+        *,
+        x: Floats | None = None,
+        y: Floats | None = None,
+        z: Floats | None = None,
+    ) -> None:
+        """Ticks at these positions on each axis given, instead of chosen ones."""
+    def set_tick_labels(
+        self,
+        *,
+        x: Sequence[str] | None = None,
+        y: Sequence[str] | None = None,
+        z: Sequence[str] | None = None,
+    ) -> None:
+        """Labels for the ticks set by `set_ticks` on each axis given, in order."""
     def grid(self, visible: bool = True, *, axis: Literal["both", "x", "y"] = "both") -> None: ...
     def legend(
         self,
         *,
-        loc: LegendLoc = "best",
-        frameon: bool = True,
+        location: LegendLocation = "best",
+        frame: bool = True,
         title: str | None = None,
         fontsize: float | None = None,
-        ncols: int = 1,
+        columns: int = 1,
     ) -> None: ...
     def set_aspect(self, aspect: Literal["auto", "equal"] | float) -> None: ...
     def margins(self, *margins: float, x: float | None = None, y: float | None = None) -> None: ...
     def set_facecolor(self, color: ColorLike) -> None: ...
-    def set_frame_on(self, b: bool) -> None: ...
+    def set_frame_on(self, on: bool) -> None: ...
     def set_axis_off(self) -> None:
         """Hide the frame, ticks, tick labels and axis labels."""
     def set_axis_on(self) -> None: ...
-    def view_init(self, elev: float | None = None, azim: float | None = None) -> None: ...
+    def set_view(self, elevation: float | None = None, azimuth: float | None = None) -> None: ...
     def set_rotation(self, period: float | None = 12.0, *, frames: int = 72) -> None: ...
 
 class Line:
-    """A line, returned in a list by `Axes.plot`."""
+    """A line, returned by `Axes.line`."""
 
     def get_label(self) -> str | None: ...
     def set_label(self, label: str) -> None: ...
     def set_color(self, color: ColorLike) -> None: ...
-    def set_linewidth(self, w: float) -> None: ...
-    def set_linestyle(self, ls: str) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_linestyle(self, style: str) -> None: ...
     def set_marker(self, marker: str) -> None: ...
-    def set_markersize(self, sz: float) -> None: ...
+    def set_markersize(self, size: float) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...
@@ -338,8 +421,30 @@ class Scatter:
     def get_label(self) -> str | None: ...
     def set_label(self, label: str) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
-    def set_cmap(self, cmap: str) -> None: ...
-    def set_clim(self, vmin: float | None = None, vmax: float | None = None) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Bar:
+    """Bars, returned by `Axes.bar` and `Axes.barh`."""
+
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Bar3D:
+    """3D bars, returned by `Axes.bar3d`."""
+
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...
 
@@ -379,7 +484,7 @@ class Drawing:
         fontsize: float,
         color: ColorLike,
         shape: str,
-        inner_sep: float | None,
+        padding: float | None,
         minimum_size: float,
         draw: ColorLike | None,
         linewidth: float,

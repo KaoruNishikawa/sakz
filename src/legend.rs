@@ -2,17 +2,17 @@
 
 use std::str::FromStr;
 
-use svg::node::element::{Group, Rectangle};
+use svg::node::element::{Group, Rectangle as SvgRectangle};
 
 use crate::artists::{px, Artist, RenderContext};
 use crate::error::{Error, Result};
 use crate::style::Color;
-use crate::text::{self, HAlign, Placement, RichText, VAlign};
-use crate::transform::Rect;
+use crate::text::{self, HorizontalAlignment, Placement, RichText, VerticalAlignment};
+use crate::transform::Rectangle;
 
 /// Where the legend goes inside the axes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LegendLoc {
+pub enum LegendLocation {
     /// The corner or side that covers the fewest data points.
     #[default]
     Best,
@@ -28,24 +28,24 @@ pub enum LegendLoc {
     Center,
 }
 
-impl LegendLoc {
-    /// Locations tried by [`LegendLoc::Best`], in order of preference.
-    const CANDIDATES: [LegendLoc; 10] = [
-        LegendLoc::UpperRight,
-        LegendLoc::UpperLeft,
-        LegendLoc::LowerLeft,
-        LegendLoc::LowerRight,
-        LegendLoc::Right,
-        LegendLoc::CenterLeft,
-        LegendLoc::CenterRight,
-        LegendLoc::LowerCenter,
-        LegendLoc::UpperCenter,
-        LegendLoc::Center,
+impl LegendLocation {
+    /// Locations tried by [`LegendLocation::Best`], in order of preference.
+    const CANDIDATES: [LegendLocation; 10] = [
+        LegendLocation::UpperRight,
+        LegendLocation::UpperLeft,
+        LegendLocation::LowerLeft,
+        LegendLocation::LowerRight,
+        LegendLocation::Right,
+        LegendLocation::CenterLeft,
+        LegendLocation::CenterRight,
+        LegendLocation::LowerCenter,
+        LegendLocation::UpperCenter,
+        LegendLocation::Center,
     ];
 
     /// Position of a `width` x `height` box at this location, `pad` pixels
     /// away from the edges of `area`.
-    fn place(&self, area: Rect, width: f64, height: f64, pad: f64) -> Rect {
+    fn place(&self, area: Rectangle, width: f64, height: f64, pad: f64) -> Rectangle {
         let left = area.x + pad;
         let right = area.right() - pad - width;
         let center_x = area.x + (area.width - width) / 2.0;
@@ -53,37 +53,37 @@ impl LegendLoc {
         let bottom = area.bottom() - pad - height;
         let center_y = area.y + (area.height - height) / 2.0;
         let (x, y) = match self {
-            LegendLoc::Best | LegendLoc::UpperRight => (right, top),
-            LegendLoc::UpperLeft => (left, top),
-            LegendLoc::LowerLeft => (left, bottom),
-            LegendLoc::LowerRight => (right, bottom),
-            LegendLoc::Right | LegendLoc::CenterRight => (right, center_y),
-            LegendLoc::CenterLeft => (left, center_y),
-            LegendLoc::LowerCenter => (center_x, bottom),
-            LegendLoc::UpperCenter => (center_x, top),
-            LegendLoc::Center => (center_x, center_y),
+            LegendLocation::Best | LegendLocation::UpperRight => (right, top),
+            LegendLocation::UpperLeft => (left, top),
+            LegendLocation::LowerLeft => (left, bottom),
+            LegendLocation::LowerRight => (right, bottom),
+            LegendLocation::Right | LegendLocation::CenterRight => (right, center_y),
+            LegendLocation::CenterLeft => (left, center_y),
+            LegendLocation::LowerCenter => (center_x, bottom),
+            LegendLocation::UpperCenter => (center_x, top),
+            LegendLocation::Center => (center_x, center_y),
         };
-        Rect::new(x, y, width, height)
+        Rectangle::new(x, y, width, height)
     }
 }
 
-impl FromStr for LegendLoc {
+impl FromStr for LegendLocation {
     type Err = Error;
 
     /// Parse a matplotlib location name, such as `"upper right"`.
     fn from_str(s: &str) -> Result<Self> {
         Ok(match s {
-            "best" => LegendLoc::Best,
-            "upper right" => LegendLoc::UpperRight,
-            "upper left" => LegendLoc::UpperLeft,
-            "lower left" => LegendLoc::LowerLeft,
-            "lower right" => LegendLoc::LowerRight,
-            "right" => LegendLoc::Right,
-            "center left" => LegendLoc::CenterLeft,
-            "center right" => LegendLoc::CenterRight,
-            "lower center" => LegendLoc::LowerCenter,
-            "upper center" => LegendLoc::UpperCenter,
-            "center" => LegendLoc::Center,
+            "best" => LegendLocation::Best,
+            "upper right" => LegendLocation::UpperRight,
+            "upper left" => LegendLocation::UpperLeft,
+            "lower left" => LegendLocation::LowerLeft,
+            "lower right" => LegendLocation::LowerRight,
+            "right" => LegendLocation::Right,
+            "center left" => LegendLocation::CenterLeft,
+            "center right" => LegendLocation::CenterRight,
+            "lower center" => LegendLocation::LowerCenter,
+            "upper center" => LegendLocation::UpperCenter,
+            "center" => LegendLocation::Center,
             _ => {
                 return Err(Error::InvalidArgument(format!(
                     "'{s}' is not a valid legend location"
@@ -104,34 +104,34 @@ const COLUMN_SPACING: f64 = 2.0;
 /// A legend, created by [`Axes::legend`](crate::Axes::legend).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Legend {
-    loc: LegendLoc,
-    frameon: bool,
+    location: LegendLocation,
+    frame: bool,
     title: Option<String>,
     fontsize: f64,
-    ncols: usize,
+    columns: usize,
 }
 
 impl Default for Legend {
     fn default() -> Self {
         Self {
-            loc: LegendLoc::Best,
-            frameon: true,
+            location: LegendLocation::Best,
+            frame: true,
             title: None,
             fontsize: 10.0,
-            ncols: 1,
+            columns: 1,
         }
     }
 }
 
 impl Legend {
-    pub fn loc(&mut self, loc: LegendLoc) -> &mut Self {
-        self.loc = loc;
+    pub fn location(&mut self, location: LegendLocation) -> &mut Self {
+        self.location = location;
         self
     }
 
     /// Whether to draw the box behind the legend.
-    pub fn frameon(&mut self, frameon: bool) -> &mut Self {
-        self.frameon = frameon;
+    pub fn frame(&mut self, frame: bool) -> &mut Self {
+        self.frame = frame;
         self
     }
 
@@ -147,13 +147,13 @@ impl Legend {
     }
 
     /// Number of columns the entries are spread over.
-    pub fn ncols(&mut self, ncols: usize) -> &mut Self {
-        self.ncols = ncols.max(1);
+    pub fn columns(&mut self, columns: usize) -> &mut Self {
+        self.columns = columns.max(1);
         self
     }
 
     /// Draw the legend for the labeled `artists`. `occupied` are the pixel
-    /// positions of data points, which [`LegendLoc::Best`] tries to avoid.
+    /// positions of data points, which [`LegendLocation::Best`] tries to avoid.
     pub(crate) fn render(
         &self,
         artists: &[&dyn Artist],
@@ -169,43 +169,43 @@ impl Legend {
             return group;
         }
 
-        let size = ctx.points_to_px(self.fontsize);
+        let size = ctx.points_to_pixels(self.fontsize);
         let em = |n: f64| n * size;
-        let nrows = entries.len().div_ceil(self.ncols);
-        let ncols = entries.len().div_ceil(nrows);
+        let rows = entries.len().div_ceil(self.columns);
+        let columns = entries.len().div_ceil(rows);
         let row_pitch = em(1.0 + LABEL_SPACING);
         let title = self.title.as_ref().map(|t| RichText::new(t.as_str()));
         let title_height = if title.is_some() { row_pitch } else { 0.0 };
 
         // NOTE: Entries fill each column from the top before the next column
         let column_widths: Vec<f64> = entries
-            .chunks(nrows)
+            .chunks(rows)
             .map(|col| {
                 let label_width = col.iter().map(|(_, l)| l.width(size)).fold(0.0, f64::max);
                 em(HANDLE_LENGTH + HANDLE_TEXT_PAD) + label_width
             })
             .collect();
         let content_width =
-            column_widths.iter().sum::<f64>() + em(COLUMN_SPACING) * (ncols - 1) as f64;
+            column_widths.iter().sum::<f64>() + em(COLUMN_SPACING) * (columns - 1) as f64;
         let title_width = title.as_ref().map_or(0.0, |t| t.width(size));
         let width = content_width.max(title_width) + 2.0 * em(BORDER_PAD);
         let height =
-            title_height + nrows as f64 * row_pitch - em(LABEL_SPACING) + 2.0 * em(BORDER_PAD);
+            title_height + rows as f64 * row_pitch - em(LABEL_SPACING) + 2.0 * em(BORDER_PAD);
 
-        let area = ctx.transform.rect;
+        let area = ctx.transform.rectangle;
         let pad = em(BORDER_AXES_PAD);
-        let frame = match self.loc {
-            LegendLoc::Best => LegendLoc::CANDIDATES
+        let frame = match self.location {
+            LegendLocation::Best => LegendLocation::CANDIDATES
                 .iter()
-                .map(|loc| loc.place(area, width, height, pad))
+                .map(|location| location.place(area, width, height, pad))
                 .min_by_key(|r| occupied.iter().filter(|(x, y)| r.contains(*x, *y)).count())
                 .expect("there are candidates"),
-            loc => loc.place(area, width, height, pad),
+            location => location.place(area, width, height, pad),
         };
 
-        if self.frameon {
+        if self.frame {
             group = group.add(
-                Rectangle::new()
+                SvgRectangle::new()
                     .set("x", px(frame.x))
                     .set("y", px(frame.y))
                     .set("width", px(width))
@@ -214,20 +214,25 @@ impl Legend {
                     .set("fill", "#ffffff")
                     .set("fill-opacity", 0.8)
                     .set("stroke", "#cccccc")
-                    .set("stroke-width", px(ctx.points_to_px(1.0))),
+                    .set("stroke-width", px(ctx.points_to_pixels(1.0))),
             );
         }
 
         let inner_x = frame.x + em(BORDER_PAD);
         let mut y = frame.y + em(BORDER_PAD);
         if let Some(title) = &title {
-            let at = Placement::new(frame.x + width / 2.0, y, HAlign::Center, VAlign::Top);
+            let at = Placement::new(
+                frame.x + width / 2.0,
+                y,
+                HorizontalAlignment::Center,
+                VerticalAlignment::Top,
+            );
             group = group.add(text::draw(title, size, Color::BLACK, false, at));
             y += title_height;
         }
 
         let mut column_x = inner_x;
-        for (column, width) in entries.chunks(nrows).zip(&column_widths) {
+        for (column, width) in entries.chunks(rows).zip(&column_widths) {
             for (row, (artist, label)) in column.iter().enumerate() {
                 let center_y = y + row as f64 * row_pitch + em(0.5);
                 let handle_center = (column_x + em(HANDLE_LENGTH) / 2.0, center_y);
@@ -237,8 +242,8 @@ impl Legend {
                 let at = Placement::new(
                     column_x + em(HANDLE_LENGTH + HANDLE_TEXT_PAD),
                     center_y,
-                    HAlign::Left,
-                    VAlign::Center,
+                    HorizontalAlignment::Left,
+                    VerticalAlignment::Center,
                 );
                 group = group.add(text::draw(label, size, Color::BLACK, false, at));
             }
@@ -255,16 +260,16 @@ mod tests {
     #[test]
     fn parses_locations() {
         assert_eq!(
-            "lower left".parse::<LegendLoc>().unwrap(),
-            LegendLoc::LowerLeft
+            "lower left".parse::<LegendLocation>().unwrap(),
+            LegendLocation::LowerLeft
         );
-        assert!("top".parse::<LegendLoc>().is_err());
+        assert!("top".parse::<LegendLocation>().is_err());
     }
 
     #[test]
     fn places_inside_area() {
-        let area = Rect::new(0.0, 0.0, 100.0, 50.0);
-        let r = LegendLoc::LowerRight.place(area, 20.0, 10.0, 5.0);
+        let area = Rectangle::new(0.0, 0.0, 100.0, 50.0);
+        let r = LegendLocation::LowerRight.place(area, 20.0, 10.0, 5.0);
         assert_eq!((r.x, r.y), (75.0, 35.0));
     }
 }

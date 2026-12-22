@@ -36,11 +36,11 @@ def best(f: Callable[[], Any], seconds: float = 2.0) -> float:
 
 def sakz_plot(data: list[Any], three_d: bool) -> sakz.Figure:
     x, y, z, c = data
-    fig, ax = sakz.subplots(figsize=(8, 6))
+    fig, ax = sakz.subplots(size=(8, 6))
     if three_d:
-        ax.scatter(x, y, z, c=c, s=20, animate=False)
+        ax.scatter(x, y, z, values=c, size=20, animate=False)
     else:
-        ax.scatter(x, y, c=c, s=20)
+        ax.scatter(x, y, values=c, size=20)
     return fig
 
 
@@ -55,7 +55,10 @@ def mpl_plot(data: list[Any], three_d: bool) -> Any:
 
 
 def save(fig: Any, fmt: str) -> None:
-    fig.savefig(io.BytesIO(), format=fmt)
+    if isinstance(fig, sakz.Figure):
+        fig.save(io.BytesIO(), format=fmt)
+    else:
+        fig.savefig(io.BytesIO(), format=fmt)
 
 
 def main() -> None:
@@ -78,7 +81,7 @@ def main() -> None:
         sfig, mfig = sakz_plot([X, Y, Z, C], three_d), mpl_plot([X, Y, Z, C], three_d)
         for fmt in ("svg", "png"):
             rows.append(
-                (f"savefig {fmt}", lambda f=fmt: save(sfig, f), lambda f=fmt: save(mfig, f))
+                (f"save {fmt}", lambda f=fmt: save(sfig, f), lambda f=fmt: save(mfig, f))
             )
         for name, s, m in rows:
             print(f"{kind} {name:<25}{best(s):>10.1f}{best(m):>12.1f}")

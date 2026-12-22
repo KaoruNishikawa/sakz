@@ -12,7 +12,7 @@ use svg::node::element::Image;
 use tiny_skia::{FillRule, LineJoin, Mask, Path, Pixmap, Stroke, Transform};
 
 use crate::style::Color;
-use crate::transform::Rect;
+use crate::transform::Rectangle;
 
 /// Subpixel positions in each direction that stamps are made for, so that
 /// markers land within `1 / (2 * SUBPIXELS)` pixel of their place.
@@ -115,7 +115,7 @@ pub(crate) struct Layer {
 impl Layer {
     /// A transparent layer covering the whole pixels touched by `area`, or
     /// `None` if it is empty.
-    pub(crate) fn new(area: Rect) -> Option<Self> {
+    pub(crate) fn new(area: Rectangle) -> Option<Self> {
         let left = area.x.floor() as i32;
         let top = area.y.floor() as i32;
         let right = area.right().ceil() as i32;
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn blends_opaque_and_translucent_colors() {
-        let mut layer = Layer::new(Rect::new(0.0, 0.0, 10.0, 10.0)).unwrap();
+        let mut layer = Layer::new(Rectangle::new(0.0, 0.0, 10.0, 10.0)).unwrap();
         let mut square = tiny_skia::PathBuilder::new();
         square.push_rect(tiny_skia::Rect::from_ltrb(-2.0, -2.0, 2.0, 2.0).unwrap());
         let stamp = Stamp::new(&square.finish().unwrap(), true, 0.0, (0.0, 0.0));
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn clips_stamps_to_the_layer() {
-        let mut layer = Layer::new(Rect::new(0.0, 0.0, 4.0, 4.0)).unwrap();
+        let mut layer = Layer::new(Rectangle::new(0.0, 0.0, 4.0, 4.0)).unwrap();
         let mut builder = tiny_skia::PathBuilder::new();
         builder.push_circle(0.0, 0.0, 3.0);
         let stamp = Stamp::new(&builder.finish().unwrap(), true, 1.0, (0.5, 0.5));

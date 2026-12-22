@@ -33,15 +33,17 @@ mod raster;
 mod saver;
 mod ticks;
 
-pub use artists::{Artist, EdgeColor, FaceColor, Line, Scatter};
+pub use artists::{
+    Artist, Bar, Bar3D, BarColor, BarOrientation, EdgeColor, FaceColor, Line, Scatter,
+};
 pub use axes::{Aspect, Axes};
-pub use axis::{Axis, TickDirection, TickParams};
+pub use axis::{Axis, AxisName, TickDirection, TickStyle};
 pub use colorbar::Colorbar;
 pub use error::{Error, Result};
-pub use figure::{Figure, SubplotParams};
-pub use legend::{Legend, LegendLoc};
+pub use figure::{Figure, SubplotLayout};
+pub use legend::{Legend, LegendLocation};
 pub use projection::{Rotation, View};
 pub use saver::ImageFormat;
-pub use style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker, Norm};
+pub use style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker};
 pub use text::{Label, RichText, TextStyle};
 pub use transform::Scale;

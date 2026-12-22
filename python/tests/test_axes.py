@@ -12,51 +12,51 @@ def ax():
 class TestLimits:
     def test_autoscaled(self, ax):
         ax.scatter([0, 10], [0, 1])
-        left, right = ax.get_xlim()
+        left, right = ax.get_limits("x")
         assert left < 0 and right > 10
 
-    def test_two_arguments(self, ax):
-        ax.set_xlim(-1, 5)
-        ax.set_ylim(2, 3)
-        assert ax.get_xlim() == (-1, 5)
-        assert ax.get_ylim() == (2, 3)
-
-    def test_pair(self, ax):
-        ax.set_xlim((0, 2))
-        assert ax.get_xlim() == (0, 2)
+    def test_several_axes(self, ax):
+        ax.set_limits(x=(-1, 5), y=(2, 3))
+        assert ax.get_limits("x") == (-1, 5)
+        assert ax.get_limits("y") == (2, 3)
 
     def test_one_side(self, ax):
         ax.scatter([1, 9], [1, 9])
-        ax.set_xlim(right=20)
-        left, right = ax.get_xlim()
+        ax.set_limits(x=(None, 20))
+        left, right = ax.get_limits("x")
         assert right == 20 and left < 1
 
-    def test_pair_and_right(self, ax):
-        with pytest.raises(ValueError):
-            ax.set_xlim((0, 1), 2)
+    def test_needs_an_axis(self, ax):
+        with pytest.raises(TypeError, match="at least one axis"):
+            ax.set_limits()
+        with pytest.raises(ValueError, match="not an axis"):
+            ax.get_limits("w")
 
     def test_scale(self, ax):
         ax.scatter([1, 1000], [1, 2])
-        ax.set_xscale("log")
-        left, right = ax.get_xlim()
+        ax.set_scale(x="log")
+        left, right = ax.get_limits("x")
         assert 0 < left < 1 and right > 1000
         with pytest.raises(ValueError, match="scale"):
-            ax.set_yscale("symlog")
+            ax.set_scale(y="symlog")
 
 
 class TestDecorations:
     def test_labels_and_title(self, ax):
-        ax.set_xlabel("time", labelpad=8, color="tab:red")
-        ax.set_ylabel("height", fontsize=14)
+        ax.set_label(x="time", y="height", label_padding=8, color="tab:red")
         ax.set_title("Title", fontweight="bold")
         svg = ax.figure.to_svg()
         assert "time" in svg and "height" in svg and "Title" in svg
+        assert svg.count('fill="#d62728"') == 2
+        with pytest.raises(ValueError, match="fontweight"):
+            ax.set_label(x="time", fontweight="heavy")
 
     def test_ticks(self, ax):
-        ax.set_xticks([0, 1, 2], labels=["zero", "one", "two"])
+        ax.set_ticks(x=[0, 1, 2])
+        ax.set_tick_labels(x=["zero", "one", "two"])
         assert "one" in ax.figure.to_svg()
-        with pytest.raises(ValueError, match="labels"):
-            ax.set_yticks([0, 1], labels=["a"])
+        with pytest.raises(TypeError, match="at least one axis"):
+            ax.set_ticks()
 
     def test_grid(self, ax):
         ax.grid(axis="x")
@@ -66,10 +66,10 @@ class TestDecorations:
 
     def test_legend(self, ax):
         ax.scatter([1], [1], label="first")
-        ax.legend(loc="lower right", title="Legend", ncols=2, frameon=False)
+        ax.legend(location="lower right", title="Legend", columns=2, frame=False)
         assert "first" in ax.figure.to_svg()
         with pytest.raises(ValueError, match="location"):
-            ax.legend(loc="top")
+            ax.legend(location="top")
 
     @pytest.mark.parametrize("aspect", ["auto", "equal", 2.0, 1])
     def test_aspect(self, ax, aspect):
@@ -83,17 +83,17 @@ class TestDecorations:
     def test_margins(self, ax):
         ax.scatter([0, 10], [0, 10])
         ax.margins(0)
-        assert ax.get_xlim() == (0, 10)
+        assert ax.get_limits("x") == (0, 10)
         ax.margins(0.1, 0)
-        assert ax.get_xlim() == (-1, 11) and ax.get_ylim() == (0, 10)
+        assert ax.get_limits("x") == (-1, 11) and ax.get_limits("y") == (0, 10)
         ax.margins(y=0.5)
-        assert ax.get_ylim() == (-5, 15)
+        assert ax.get_limits("y") == (-5, 15)
         with pytest.raises(ValueError):
             ax.margins(0.1, x=0.2)
 
     def test_axis_off(self, ax):
         ax.scatter([1, 2], [1, 2])
-        ax.set_xlabel("hidden")
+        ax.set_label(x="hidden")
         ax.set_axis_off()
         assert "hidden" not in ax.figure.to_svg()
         ax.set_axis_on()
@@ -109,10 +109,10 @@ class TestDecorations:
 class Test3D:
     def test_view_and_rotation(self, ax):
         ax.scatter([0, 1], [0, 1], [0, 1])
-        ax.set_zlabel("depth")
-        ax.set_zlim(0, 2)
-        assert ax.get_zlim() == (0, 2)
-        ax.view_init(elev=10, azim=45)
+        ax.set_label(z="depth")
+        ax.set_limits(z=(0, 2))
+        assert ax.get_limits("z") == (0, 2)
+        ax.set_view(elevation=10, azimuth=45)
         assert "animateTransform" in ax.figure.to_svg()
         ax.set_rotation(None)
         assert "animateTransform" not in ax.figure.to_svg()
