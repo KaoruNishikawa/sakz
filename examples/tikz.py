@@ -106,8 +106,8 @@ def main() -> None:
     unit_circle(c)
 
     OUTPUT.mkdir(exist_ok=True)
-    c.savefig(OUTPUT / "tikz.svg")
-    c.savefig(OUTPUT / "tikz.png")
+    c.savefig(OUTPUT / "tikz_py.svg")
+    c.savefig(OUTPUT / "tikz_py.png")
 
 
 if __name__ == "__main__":
