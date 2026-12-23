@@ -72,8 +72,8 @@ def main() -> None:
     # Bins set along each axis on its own, as a fraction of all
     apart.histogram(before, after, x_bins=6, y_bins=[150, 170, 175, 180, 200],
                     statistic="fraction", size=1, color="tab:orange", edgecolor="black")
-    apart.set_title("Fractions, in bins set along x and y apart")
-    apart.set_label(x="before", y="after")
+    apart.set_title("Bins set along x and y apart")
+    apart.set_label(x="before [cm]", y="after [cm]", z="fraction")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "histogram_py.svg")

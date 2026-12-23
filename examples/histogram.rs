@@ -133,9 +133,10 @@ fn main() -> sakz::Result<()> {
         .size(1.0)
         .color("tab:orange")
         .edgecolor("black");
-    ax.set_title("Fractions, in bins set along x and y apart");
-    ax.axis(AxisName::X).set_label("before");
-    ax.axis(AxisName::Y).set_label("after");
+    ax.set_title("Bins set along x and y apart");
+    ax.axis(AxisName::X).set_label("before [cm]");
+    ax.axis(AxisName::Y).set_label("after [cm]");
+    ax.axis(AxisName::Z).set_label("fraction");
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/histogram.svg")?;

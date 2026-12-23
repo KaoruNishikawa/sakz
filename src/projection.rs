@@ -358,20 +358,18 @@ impl Turn {
     }
 
     /// Animations of the x and y attributes named `x_name` and `y_name`, for
-    /// an element drawn at the point `u` of the unit box, shifted by `offset`
-    /// pixels.
-    pub(crate) fn position(
+    /// an element drawn at `at` the camera of each frame, in pixels.
+    pub(crate) fn place(
         &self,
-        u: Point3,
         (x_name, y_name): (&str, &str),
-        offset: (f64, f64),
+        at: impl Fn(&Camera) -> (f64, f64),
     ) -> [Animate; 2] {
         let (mut xs, mut ys) = (String::new(), String::new());
         for (k, camera) in self.cameras.iter().enumerate() {
-            let (x, y) = camera.project(u);
+            let (x, y) = at(camera);
             let separator = if k == 0 { "" } else { ";" };
-            write!(xs, "{separator}{}", px(x + offset.0)).expect("writing to a String");
-            write!(ys, "{separator}{}", px(y + offset.1)).expect("writing to a String");
+            write!(xs, "{separator}{}", px(x)).expect("writing to a String");
+            write!(ys, "{separator}{}", px(y)).expect("writing to a String");
         }
         [self.animate(x_name, xs), self.animate(y_name, ys)]
     }
