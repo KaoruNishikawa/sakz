@@ -11,14 +11,19 @@ use crate::projection::Rotation;
 use crate::style::{Colormap, LineFormat, Marker};
 use crate::text::Label;
 use crate::transform::Scale;
-use crate::{Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Line, Scatter};
+use crate::{
+    Bar, Bar3D, BarOrientation, Bins, Heatmap, Heatmap3D, Histogram, HistogramStyle, Line, Scatter,
+    Statistic,
+};
 
 use super::args::{
     apply, check_alpha, check_len, check_not_negative, colors_for, edge_arg, parse,
     parse_fontweight, parse_linestyle, parse_marker, per_axis, style_label, texts, AspectArg,
     ColorArg, ColorsArg, Floats, Limits, NumberArg, PositionsArg, TextArg,
 };
-use super::artists::{ArtistRef, PyBar, PyBar3D, PyHeatmap, PyHeatmap3D, PyLine, PyScatter};
+use super::artists::{
+    ArtistRef, PyBar, PyBar3D, PyHeatmap, PyHeatmap3D, PyHistogram, PyLine, PyScatter,
+};
 use super::figure::PyFigure;
 
 /// The keyword arguments `bar` and `barh` share, checked.
@@ -32,6 +37,47 @@ struct BarArgs {
     pub(super) alpha: Option<f64>,
     pub(super) label: Option<TextArg>,
     pub(super) zorder: Option<f64>,
+}
+
+/// The `bins` of `histogram`: a number of bins, or their edges.
+#[derive(FromPyObject)]
+enum BinsArg {
+    Count(i64),
+    Edges(Floats),
+}
+
+impl BinsArg {
+    /// The bins, checked, spaced evenly on `scale` if given as a number.
+    fn to_bins(&self, scale: Option<Scale>) -> PyResult<Bins> {
+        match self {
+            BinsArg::Count(count) => match usize::try_from(*count) {
+                Ok(count) if count > 0 => Ok(Bins::Count {
+                    count,
+                    scale: scale.unwrap_or_default(),
+                }),
+                _ => Err(PyValueError::new_err(format!(
+                    "bins must be at least 1, got {count}"
+                ))),
+            },
+            BinsArg::Edges(_) if scale.is_some() => Err(PyValueError::new_err(
+                "'bin_scale' only applies to a number of bins; the edges given place them",
+            )),
+            BinsArg::Edges(Floats(edges)) => {
+                if edges.len() < 2 {
+                    return Err(PyValueError::new_err(format!(
+                        "bins must have at least 2 edges, got {}",
+                        edges.len()
+                    )));
+                }
+                if !edges.iter().all(|e| e.is_finite()) || !edges.windows(2).all(|w| w[0] < w[1]) {
+                    return Err(PyValueError::new_err(
+                        "the edges of bins must be finite and increase",
+                    ));
+                }
+                Ok(Bins::Edges(edges.clone()))
+            }
+        }
+    }
 }
 
 /// A plotting area in a figure.
@@ -799,6 +845,108 @@ impl PyAxes {
                 };
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
+        })
+    }
+
+    /// A histogram of `values`: the values sorted into bins, with a bar for
+    /// each bin as high as the number of values in it.
+    ///
+    /// `bins` is a number of bins of the same width, spaced evenly on
+    /// `bin_scale` over `range` or the range of the data, or the edges of the
+    /// bins. `weights` are what each value adds to its bin instead of 1.
+    /// `statistic` is what the heights show: "count", "fraction" of the
+    /// values, or "density", the fraction per unit of width. `cumulative`
+    /// makes each bin hold all the values up to its upper edge.
+    /// `orientation` is "vertical", with bins on x, or "horizontal", and
+    /// `style` is "bars", "filled" or "step", an outline alone.
+    #[pyo3(signature = (
+        values, /, *, bins=BinsArg::Count(10), bin_scale=None, range=None, weights=None,
+        statistic="count", cumulative=false, orientation="vertical", style="bars", bottom=0.0,
+        color=None, edgecolor=None, linewidth=None, alpha=None, label=None, zorder=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn histogram(
+        &self,
+        py: Python<'_>,
+        values: Floats,
+        bins: BinsArg,
+        bin_scale: Option<&str>,
+        range: Option<(f64, f64)>,
+        weights: Option<Floats>,
+        statistic: &str,
+        cumulative: bool,
+        orientation: &str,
+        style: &str,
+        bottom: f64,
+        color: Option<ColorArg>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+    ) -> PyResult<PyHistogram> {
+        let bin_scale = bin_scale.map(parse::<Scale>).transpose()?;
+        let bins = bins.to_bins(bin_scale)?;
+        if let Some((min, max)) = range {
+            let Bins::Count { scale, .. } = bins else {
+                return Err(PyValueError::new_err(
+                    "'range' only applies to a number of bins; the edges given place them",
+                ));
+            };
+            if !(min.is_finite() && max.is_finite() && min < max) {
+                return Err(PyValueError::new_err(format!(
+                    "range must be finite with min < max, got ({min}, {max})"
+                )));
+            }
+            if !scale.is_valid(min) {
+                return Err(PyValueError::new_err(format!(
+                    "range must be positive for bins on a log scale, got ({min}, {max})"
+                )));
+            }
+        }
+        if let Some(Floats(weights)) = &weights {
+            if weights.len() != values.0.len() {
+                return Err(PyValueError::new_err(format!(
+                    "weights must have one weight for each value, {}, got {}",
+                    values.0.len(),
+                    weights.len()
+                )));
+            }
+        }
+        let statistic = parse::<Statistic>(statistic)?;
+        let orientation = parse::<BarOrientation>(orientation)?;
+        let style = parse::<HistogramStyle>(style)?;
+        if style == HistogramStyle::Step && edgecolor.is_some() {
+            return Err(PyValueError::new_err(
+                "'edgecolor' only applies to the styles 'bars' and 'filled'; \
+                 a step is drawn in 'color'",
+            ));
+        }
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+
+        self.with(py, |axes| {
+            let histogram = axes.histogram(values.0);
+            apply(histogram, range, |h, (min, max)| h.range(min, max));
+            apply(histogram, weights.map(|w| w.0), Histogram::weights);
+            histogram
+                .bins(bins)
+                .statistic(statistic)
+                .cumulative(cumulative)
+                .orientation(orientation)
+                .style(style)
+                .bottom(bottom);
+            apply(histogram, color, Histogram::color);
+            apply(histogram, edgecolor, Histogram::edgecolor);
+            apply(histogram, linewidth, Histogram::linewidth);
+            apply(histogram, alpha, Histogram::alpha);
+            apply(histogram, label.map(|l| l.0), Histogram::label);
+            apply(histogram, zorder, Histogram::zorder);
+            Ok(PyHistogram {
+                at: self.last_artist(py, axes),
+            })
         })
     }
 

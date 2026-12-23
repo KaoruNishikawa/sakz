@@ -44,6 +44,9 @@ LegendLocation: TypeAlias = Literal[
     "upper center",
     "center",
 ]
+Statistic: TypeAlias = Literal["count", "fraction", "density"]
+HistogramStyle: TypeAlias = Literal["bars", "filled", "step"]
+Orientation: TypeAlias = Literal["vertical", "horizontal"]
 ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
 
 def preview_format(
@@ -414,6 +417,43 @@ class Axes:
         zorder: float | None = None,
         animate: bool | None = None,
     ) -> Heatmap3D: ...
+    def histogram(
+        self,
+        values: Floats,
+        /,
+        *,
+        bins: int | Floats = 10,
+        bin_scale: ScaleName | None = None,
+        range: tuple[float, float] | None = None,
+        weights: Floats | None = None,
+        statistic: Statistic = "count",
+        cumulative: bool = False,
+        orientation: Orientation = "vertical",
+        style: HistogramStyle = "bars",
+        bottom: float = 0.0,
+        color: ColorLike | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Histogram:
+        """A histogram of `values`: the values sorted into bins, with a bar for
+        each bin as high as the number of values in it.
+
+        `bins` is a number of bins of the same width, spaced evenly on
+        `bin_scale` over `range` or the range of the data, or the edges of the
+        bins. `weights` are what each value adds to its bin instead of 1.
+        `statistic` is what the heights show: "count", "fraction" of the
+        values, or "density", the fraction per unit of width. `cumulative`
+        makes each bin hold all the values up to its upper edge.
+        `orientation` is "vertical", with bins on x, or "horizontal", and
+        `style` is "bars", "filled" or "step", an outline alone in `color`.
+
+        Values that cannot be shown, such as NaN, and values outside the bins
+        are left out. Each bin holds the values from its lower edge up to its
+        upper one, and the last also those on its upper edge.
+        """
     def set_limits(
         self,
         *,
@@ -549,6 +589,20 @@ class Heatmap3D:
 
     def set_colormap(self, colormap: str) -> None: ...
     def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Histogram:
+    """A histogram, returned by `Axes.histogram`."""
+
+    def get_edges(self) -> list[float]:
+        """The edges of the bins, one more than there are bins."""
+    def get_heights(self) -> list[float]:
+        """The height of each bin."""
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...

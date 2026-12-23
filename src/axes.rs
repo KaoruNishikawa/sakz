@@ -6,8 +6,8 @@ use std::str::FromStr;
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
 use crate::artists::{
-    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Line, RenderContext, Scatter,
-    Target,
+    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Histogram, Line, RenderContext,
+    Scatter, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -230,6 +230,16 @@ impl Axes {
         values: impl Into<Vec<Vec<Vec<f64>>>>,
     ) -> &mut Heatmap3D {
         self.add_artist(Heatmap3D::new(x, y, z, values))
+    }
+
+    /// Add a histogram of `values`, in 10 bins of the same width over their
+    /// range unless set. Its color is the next color of the default cycle
+    /// unless set.
+    pub fn histogram(&mut self, values: impl Into<Vec<f64>>) -> &mut Histogram {
+        let color = self.next_color();
+        let mut histogram = Histogram::new(values);
+        histogram.color(color);
+        self.add_artist(histogram)
     }
 
     /// Add any artist, and return it to be configured further.
