@@ -8,16 +8,14 @@
 Fast and simple plotting library.
 
 <!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io.
-     The bars are SVG, in which the 3D bars turn; SVG shown as an image uses the viewer's fonts -->
-<p>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/line.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/line.png" alt="Line plots" width="49%"></a>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/scatter.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/scatter.png" alt="Scatter plots" width="49%"></a>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/bar.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/bar.svg" alt="Bar plots, with 3D bars that turn" width="49%"></a>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/heatmap.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/heatmap.png" alt="Heatmaps" width="49%"></a>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/histogram.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/histogram.png" alt="Histograms" width="49%"></a>
+     The 3D plots are SVG, in which they turn; SVG shown as an image uses the viewer's fonts -->
+<p align="center">
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_2d.png" alt="2D plots: lines, scatter, bars, histograms, a heatmap and log scales" width="100%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_3d.svg" alt="3D plots that turn: line and scatter, bars, a histogram and a heatmap" width="100%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A state machine and a unit circle, drawn with sakz.tikz" width="70%"></a>
 </p>
 
-Each picture links to the example that draws it. The 3D bars turn as they do in SVG output.
+Each picture links to the example that draws it. The 3D plots turn as they do in SVG output.
 
 ## Installation
 
@@ -109,8 +107,6 @@ with c.scope(shift=(5, 0), rotate=30, color="red"):                       # \beg
     c.draw(Point(0, 0).rectangle_to(Point(2, 1)))
 c.save("picture.svg")
 ```
-
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A picture drawn with sakz.tikz" width="60%"></a>
 
 `--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.horizontal_then_vertical` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
 

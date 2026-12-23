@@ -23,9 +23,11 @@ fn main() -> sakz::Result<()> {
     unit_circle(&mut drawing)?;
 
     // NOTE: The figure is sized to the drawing, with 6 points around it
-    let fig = Figure::from_drawing(drawing, 6.0);
+    let mut fig = Figure::from_drawing(drawing, 6.0);
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/tikz.svg")?;
+    // NOTE: A small picture; twice the pixels keep it sharp when shown large
+    fig.set_dpi(200.0);
     fig.save("examples/output/tikz.png")?;
     Ok(())
 }
