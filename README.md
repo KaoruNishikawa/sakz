@@ -7,15 +7,17 @@
 
 Fast and simple plotting library.
 
-<!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io -->
+<!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io.
+     The bars are SVG, in which the 3D bars turn; SVG shown as an image uses the viewer's fonts -->
 <p>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/line.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/line.png" alt="Line plots" width="49%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/scatter.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/scatter.png" alt="Scatter plots" width="49%"></a>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/bar.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/bar.png" alt="Bar plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/bar.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/bar.svg" alt="Bar plots, with 3D bars that turn" width="49%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/heatmap.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/heatmap.png" alt="Heatmaps" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/histogram.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/histogram.png" alt="Histograms" width="49%"></a>
 </p>
 
-Each picture links to the example that draws it.
+Each picture links to the example that draws it. The 3D bars turn as they do in SVG output.
 
 ## Installation
 
@@ -74,6 +76,14 @@ ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], colormap="viridis")
 ```python
 ax.heatmap(["Mon", "Tue", "Wed"], ["AM", "PM"], [[1, 2, 3], [4, 5, 6]], annotate=True)
 ax3d.heatmap([0, 1], [0, 1], [0, 1], values, size=0.5)  # values[k][j][i] at (x[i], y[j], z[k])
+```
+
+`histogram` sorts values into bins: a number of bins, spaced evenly over the range of the data or `range=`, or their edges. `bin_scale="log"` spaces them evenly on a log scale. `statistic=` is `"count"`, `"fraction"` or `"density"`, and `style=` is `"bars"`, `"filled"` or `"step"`:
+
+```python
+ax.histogram(values, bins=30, statistic="density", alpha=0.5, label="samples")
+ax.histogram(sizes, bins=[1, 10, 100, 1000], cumulative=True, style="step")
+print(ax.histogram(values).get_heights())  # the height of each bin
 ```
 
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
