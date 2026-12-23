@@ -1,11 +1,11 @@
-//! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`
-//! and `Colorbar`.
+//! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`,
+//! `Heatmap`, `Heatmap3D` and `Colorbar`.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::style::Colormap;
-use crate::{Artist, Bar, Bar3D, Line, Scatter};
+use crate::{Artist, Bar, Bar3D, Heatmap, Heatmap3D, Line, Scatter};
 
 use super::args::{
     check_alpha, check_not_negative, parse_linestyle, parse_marker, style_label, ColorArg, TextArg,
@@ -299,6 +299,112 @@ impl PyBar3D {
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |b| format!("<Bar3D of {} bars>", b.len()))
+    }
+}
+
+/// A heatmap, returned by `Axes.heatmap`.
+#[pyclass(name = "Heatmap", module = "sakz")]
+pub struct PyHeatmap {
+    pub(super) at: ArtistRef,
+}
+
+impl PyHeatmap {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Heatmap) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyHeatmap {
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |h| {
+            h.colormap(colormap);
+        })
+    }
+
+    /// The values mapped to the ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest value.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |h| {
+            h.color_range(min, max);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |h| {
+            h.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |h| {
+            h.zorder(level);
+        })
+    }
+
+    /// The number of cells.
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |h| h.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |h| format!("<Heatmap of {} cells>", h.len()))
+    }
+}
+
+/// A 3D heatmap, returned by `Axes.heatmap`.
+#[pyclass(name = "Heatmap3D", module = "sakz")]
+pub struct PyHeatmap3D {
+    pub(super) at: ArtistRef,
+}
+
+impl PyHeatmap3D {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Heatmap3D) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyHeatmap3D {
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |h| {
+            h.colormap(colormap);
+        })
+    }
+
+    /// The values mapped to the ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest value.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |h| {
+            h.color_range(min, max);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |h| {
+            h.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |h| {
+            h.zorder(level);
+        })
+    }
+
+    /// The number of cells.
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |h| h.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |h| format!("<Heatmap3D of {} cells>", h.len()))
     }
 }
 

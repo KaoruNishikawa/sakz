@@ -49,6 +49,13 @@ def check_axes() -> None:
     bars = ax.bar3d([0, 1], ["x"], [[1, 2]], colormap="viridis")
     assert_type(bars, sakz.Bar3D)
     assert_type(fig.colorbar(bars), sakz.Colorbar)
+    heatmap = ax.heatmap([[1, 2], [3, 4]], annotate=True, decimals=1)
+    assert_type(heatmap, sakz.Heatmap)
+    assert_type(ax.heatmap(["a", "b"], [0, 1], [[1, 2], [3, 4]]), sakz.Heatmap)
+    assert_type(fig.colorbar(heatmap), sakz.Colorbar)
+    cells = ax.heatmap([0], [0, 1], ["low"], [[[1], [2]]], size=0.5)
+    assert_type(cells, sakz.Heatmap3D)
+    assert_type(fig.colorbar(cells), sakz.Colorbar)
 
 
 def check_rejected() -> None:
@@ -57,6 +64,7 @@ def check_rejected() -> None:
     ax.legend(location="top")  # type: ignore[arg-type]
     fig.save(42)  # type: ignore[arg-type]
     ax.line([1, 2], [3, 4], "r-")  # type: ignore[arg-type]
+    ax.heatmap([0], [0], [0], [[[1]]], annotate=True)  # type: ignore[call-overload]
     ax.scatter([1, 2], [3, 4], 10)  # type: ignore[arg-type]
     ax.bar([1, 2], [3, 4], 0.5)  # type: ignore[call-arg]
     ax.line(x=[1, 2], y=[3, 4])  # type: ignore[call-overload]

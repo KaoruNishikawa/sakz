@@ -20,6 +20,8 @@ Floats: TypeAlias = Union[Sequence[float], _Array]
 Positions: TypeAlias = Union[Floats, Sequence[str]]
 #: Rows of numbers: a sequence of rows, or a 2-dimensional array.
 Grid: TypeAlias = Union[Sequence[Floats], _Array]
+#: Layers of rows of numbers: a sequence of grids, or a 3-dimensional array.
+Grid3D: TypeAlias = Union[Sequence[Grid], _Array]
 #: A color name or hex string, such as "tab:blue" or "#39f", or RGB(A) in 0..1.
 ColorLike: TypeAlias = Union[
     str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
@@ -123,9 +125,11 @@ class Figure:
         column_spacing: float | None = None,
         row_spacing: float | None = None,
     ) -> None: ...
-    def colorbar(self, mappable: Scatter | Bar3D, *, label: str | None = None) -> Colorbar:
-        """A colorbar for the colors of a scatter plot colored by values, or of
-        3D bars colored by height, to the right of its axes."""
+    def colorbar(
+        self, mappable: Scatter | Bar3D | Heatmap | Heatmap3D, *, label: str | None = None
+    ) -> Colorbar:
+        """A colorbar for the colors of a scatter plot colored by values, 3D
+        bars colored by height, or a heatmap, to the right of its axes."""
     def save(
         self,
         file: str | os.PathLike[str] | _SupportsWrite,
@@ -333,6 +337,83 @@ class Axes:
         `color_range`.
         `shade` darkens the sides. `animate` is as for `scatter`.
         """
+    @overload
+    def heatmap(
+        self,
+        values: Grid,
+        /,
+        *,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        annotate: bool | None = None,
+        decimals: int | None = None,
+        fontsize: float | None = None,
+        rasterize: bool | None = None,
+        zorder: float | None = None,
+    ) -> Heatmap:
+        """A heatmap: `heatmap(values)` or `heatmap(x, y, values)` colors the
+        cell at `(x[i], y[j])` by `values[j][i]`, so `values` has a row for
+        each y, as a 2D array of shape `(len(y), len(x))`; `x` and `y` default
+        to the indices of the columns and rows. `heatmap(x, y, z, values)` is
+        a 3D heatmap, of boxes colored by `values[k][j][i]` at
+        `(x[i], y[j], z[k])`, a 3D array of shape `(len(z), len(y), len(x))`.
+        `x`, `y` and `z` are the centers of the cells: numbers, or names of
+        categories as for `bar`.
+
+        `colormap` colors the cells, on `color_scale` within `color_range`;
+        cells with NaN are left empty. `edgecolor` and `linewidth` draw lines
+        around them.
+
+        For a heatmap, `annotate` writes each value in its cell, with
+        `decimals` decimals in `fontsize` points, and `rasterize` draws the
+        cells as an image in SVG and PDF output too. For a 3D heatmap, `size`
+        is how much of its cell each box takes, `shade` darkens their sides,
+        and `animate` is as for `scatter`.
+        """
+    @overload
+    def heatmap(
+        self,
+        x: Positions,
+        y: Positions,
+        values: Grid,
+        /,
+        *,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        annotate: bool | None = None,
+        decimals: int | None = None,
+        fontsize: float | None = None,
+        rasterize: bool | None = None,
+        zorder: float | None = None,
+    ) -> Heatmap: ...
+    @overload
+    def heatmap(
+        self,
+        x: Positions,
+        y: Positions,
+        z: Positions,
+        values: Grid3D,
+        /,
+        *,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        size: float | None = None,
+        shade: bool | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Heatmap3D: ...
     def set_limits(
         self,
         *,
@@ -448,6 +529,24 @@ class Bar3D:
     def get_label(self) -> str | None: ...
     def set_label(self, label: str) -> None: ...
     def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Heatmap:
+    """A heatmap, returned by `Axes.heatmap`."""
+
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Heatmap3D:
+    """A 3D heatmap, returned by `Axes.heatmap`."""
+
     def set_colormap(self, colormap: str) -> None: ...
     def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...

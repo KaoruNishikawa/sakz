@@ -1,0 +1,303 @@
+//! Boxes in 3D axes, such as the bars of [`Bar3D`](super::Bar3D) and the
+//! cells of [`Heatmap3D`](super::Heatmap3D), drawn from back to front.
+
+use std::cmp::Ordering;
+
+use svg::node::element::Group;
+use svg::node::Blob;
+
+use super::{paint, px, write_paint, write_polyline_d, RenderContext, Target};
+use crate::projection::{Camera, Point3, Projection3D, Turn};
+use crate::style::Color;
+
+/// Brightness of the sides of boxes facing along x and y, relative to their
+/// tops, so that the faces of a box stand apart.
+const SHADE_X: f64 = 0.8;
+const SHADE_Y: f64 = 0.65;
+
+/// A box in the unit space of a projection.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Block {
+    pub lo: Point3,
+    pub hi: Point3,
+    pub color: Color,
+}
+
+impl Block {
+    pub fn center(&self) -> Point3 {
+        (
+            (self.lo.0 + self.hi.0) / 2.0,
+            (self.lo.1 + self.hi.1) / 2.0,
+            (self.lo.2 + self.hi.2) / 2.0,
+        )
+    }
+}
+
+/// Draw `blocks` through `projection` into `group`, turning with the view in
+/// vector output. `shade` darkens their sides.
+///
+/// The order is exact for boxes on a grid that do not overlap.
+pub(crate) fn render(
+    ctx: &RenderContext,
+    projection: &Projection3D,
+    blocks: &[Block],
+    shade: bool,
+    group: Group,
+) -> Group {
+    match (ctx.target, projection.turn()) {
+        (Target::Vector, Some(turn)) => render_turning(projection, &turn, blocks, shade, group),
+        _ => render_still(projection, blocks, shade, group),
+    }
+}
+
+/// A group that draws the edges of the faces in it in `edge`, `linewidth`
+/// points wide, if there is a color.
+pub(crate) fn edge_group(ctx: &RenderContext, edge: Option<Color>, linewidth: f64) -> Group {
+    let group = Group::new();
+    match edge.filter(|_| linewidth > 0.0) {
+        Some(edge) => paint(group, "stroke", edge)
+            .set("stroke-width", px(ctx.points_to_pixels(linewidth)))
+            .set("stroke-linejoin", "round"),
+        None => group,
+    }
+}
+
+/// The boxes as seen in the first frame.
+fn render_still(projection: &Projection3D, blocks: &[Block], shade: bool, group: Group) -> Group {
+    let facing = Facing::at(projection.view.azimuth, projection.view.elevation);
+    let camera = projection.camera();
+    let mut out = String::new();
+    for (corners, color) in faces(blocks, facing, shade) {
+        write_face(&mut out, &camera, &corners, color, |_| {});
+    }
+    group.add(Blob::new(out))
+}
+
+/// The boxes turning with the view. Which faces are seen, and the order they
+/// are drawn in, change only when the view turns past an axis, so there is a
+/// group of faces for each of the four quarters of the turn, shown only while
+/// the view is in it.
+fn render_turning(
+    projection: &Projection3D,
+    turn: &Turn,
+    blocks: &[Block],
+    shade: bool,
+    mut group: Group,
+) -> Group {
+    let frames = turn.frames();
+    let camera = projection.camera();
+    let elevation = projection.view.elevation;
+    // NOTE: What is seen between a frame and the next, from the middle
+    let facings: Vec<Facing> = (0..frames)
+        .map(|k| Facing::at(turn.azimuth_at(k as f64 + 0.5), elevation))
+        .collect();
+    let mut distinct: Vec<Facing> = Vec::new();
+    for facing in &facings {
+        if !distinct.contains(facing) {
+            distinct.push(*facing);
+        }
+    }
+
+    for facing in distinct {
+        let visible: Vec<bool> = facings.iter().map(|f| *f == facing).collect();
+        // NOTE: The faces only need to move right while they are seen
+        let keyframes: Vec<usize> = (0..=frames)
+            .filter(|&k| {
+                k == 0 || k == frames || visible[k - 1] || visible.get(k).copied().unwrap_or(false)
+            })
+            .collect();
+        let mut out = String::new();
+        for (corners, color) in faces(blocks, facing, shade) {
+            write_face(&mut out, &camera, &corners, color, |out| {
+                turn.write_polyline(out, &[&corners], Some(&keyframes));
+            });
+        }
+        group = group.add(
+            Group::new()
+                .set("visibility", if visible[0] { "visible" } else { "hidden" })
+                .add(turn.visibility(&visible))
+                .add(Blob::new(out)),
+        );
+    }
+    group
+}
+
+/// The visible faces of every block from `facing`, from back to front, as
+/// closed runs of corners in the unit space, with their colors.
+fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<(Vec<Point3>, Color)> {
+    let mut order: Vec<&Block> = blocks.iter().collect();
+    order.sort_by(|a, b| facing.compare(a, b));
+    order
+        .into_iter()
+        .flat_map(|block| {
+            let shade = |f: f64| {
+                if shade {
+                    shaded(block.color, f)
+                } else {
+                    block.color
+                }
+            };
+            facing
+                .faces(block)
+                .into_iter()
+                .zip([shade(SHADE_X), shade(SHADE_Y), block.color])
+        })
+        .collect()
+}
+
+/// Write the face through the `corners` seen by `camera`, filled with
+/// `color`, as markup; `animation` writes the elements animating it.
+fn write_face(
+    out: &mut String,
+    camera: &Camera,
+    corners: &[Point3],
+    color: Color,
+    animation: impl FnOnce(&mut String),
+) {
+    out.push_str(r#"<path d=""#);
+    write_polyline_d(out, [corners.iter().map(|u| camera.project(*u))]);
+    out.push('"');
+    write_paint(out, "fill", color);
+    out.push('>');
+    animation(out);
+    out.push_str("</path>");
+}
+
+/// Which side of the unit box the viewer is on along each axis: `true` for
+/// the high side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Facing {
+    x: bool,
+    y: bool,
+    z: bool,
+}
+
+impl Facing {
+    fn at(azimuth: f64, elevation: f64) -> Self {
+        let (sin_a, cos_a) = azimuth.to_radians().sin_cos();
+        let (sin_e, cos_e) = elevation.to_radians().sin_cos();
+        Self {
+            x: cos_a * cos_e > 0.0,
+            y: sin_a * cos_e > 0.0,
+            z: sin_e > 0.0,
+        }
+    }
+
+    /// Which of two blocks is drawn first: the farther one.
+    ///
+    /// Blocks of a grid in different columns are apart along x, so the one
+    /// on the viewer's side along x is in front, whatever their rows and
+    /// layers; blocks in the same column are apart along y, and those in the
+    /// same column and row along z.
+    fn compare(&self, a: &Block, b: &Block) -> Ordering {
+        let toward = |v: f64, high: bool| if high { v } else { -v };
+        let (a, b) = (a.center(), b.center());
+        toward(a.0, self.x)
+            .total_cmp(&toward(b.0, self.x))
+            .then(toward(a.1, self.y).total_cmp(&toward(b.1, self.y)))
+            .then(toward(a.2, self.z).total_cmp(&toward(b.2, self.z)))
+    }
+
+    /// The three faces of `block` the viewer sees: along x, along y and the
+    /// top or bottom, each a closed run of corners.
+    fn faces(&self, block: &Block) -> [Vec<Point3>; 3] {
+        let (lo, hi) = (block.lo, block.hi);
+        let pick = |high: bool, l: f64, h: f64| if high { h } else { l };
+        let x = pick(self.x, lo.0, hi.0);
+        let y = pick(self.y, lo.1, hi.1);
+        let z = pick(self.z, lo.2, hi.2);
+        let close = |corners: [Point3; 4]| {
+            let mut run = corners.to_vec();
+            run.push(corners[0]);
+            run
+        };
+        [
+            close([
+                (x, lo.1, lo.2),
+                (x, hi.1, lo.2),
+                (x, hi.1, hi.2),
+                (x, lo.1, hi.2),
+            ]),
+            close([
+                (lo.0, y, lo.2),
+                (hi.0, y, lo.2),
+                (hi.0, y, hi.2),
+                (lo.0, y, hi.2),
+            ]),
+            close([
+                (lo.0, lo.1, z),
+                (hi.0, lo.1, z),
+                (hi.0, hi.1, z),
+                (lo.0, hi.1, z),
+            ]),
+        ]
+    }
+}
+
+/// `color` with its red, green and blue scaled by `factor`.
+fn shaded(color: Color, factor: f64) -> Color {
+    Color::rgba(
+        color.r * factor,
+        color.g * factor,
+        color.b * factor,
+        color.a,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn order(facing: Facing, starts: &[Point3]) -> Vec<Point3> {
+        let blocks: Vec<Block> = starts
+            .iter()
+            .map(|&(x, y, z)| Block {
+                lo: (x, y, z),
+                hi: (x + 0.5, y + 0.5, z + 0.5),
+                color: Color::BLACK,
+            })
+            .collect();
+        let mut order: Vec<&Block> = blocks.iter().collect();
+        order.sort_by(|a, b| facing.compare(a, b));
+        order.iter().map(|b| b.lo).collect()
+    }
+
+    #[test]
+    fn draws_farther_blocks_first() {
+        // NOTE: From the default view, at azimuth -60, the viewer is on the
+        // high side of x and the low side of y
+        let facing = Facing::at(-60.0, 30.0);
+        assert_eq!(
+            facing,
+            Facing {
+                x: true,
+                y: false,
+                z: true
+            }
+        );
+        let starts = [
+            (0.0, 0.0, 0.0),
+            (1.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0),
+            (1.0, 1.0, 0.0),
+        ];
+        assert_eq!(
+            order(facing, &starts),
+            [
+                (0.0, 1.0, 0.0),
+                (0.0, 0.0, 0.0),
+                (1.0, 1.0, 0.0),
+                (1.0, 0.0, 0.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn draws_lower_layers_first_from_above() {
+        let above = Facing::at(-60.0, 30.0);
+        let below = Facing::at(-60.0, -30.0);
+        let starts = [(0.0, 0.0, 1.0), (0.0, 0.0, 0.0)];
+        assert_eq!(order(above, &starts), [(0.0, 0.0, 0.0), (0.0, 0.0, 1.0)]);
+        assert_eq!(order(below, &starts), [(0.0, 0.0, 1.0), (0.0, 0.0, 0.0)]);
+    }
+}

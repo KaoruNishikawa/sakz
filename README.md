@@ -7,6 +7,16 @@
 
 Fast and simple plotting library.
 
+<!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io -->
+<p>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/line.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/line.png" alt="Line plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/scatter.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/scatter.png" alt="Scatter plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/bar.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/bar.png" alt="Bar plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/heatmap.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/heatmap.png" alt="Heatmaps" width="49%"></a>
+</p>
+
+Each picture links to the example that draws it.
+
 ## Installation
 
 ```shell
@@ -59,6 +69,13 @@ ax.bar(["apple", "banana"], [4, 2], width=0.4, offset=0.2, label="2025")
 ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], colormap="viridis")
 ```
 
+`heatmap` colors a grid of cells by their values, given as rows, one for each y. `annotate=True` writes the values in the cells. Pass `x, y, z` before the values for a 3D heatmap, of boxes in a grid in space:
+
+```python
+ax.heatmap(["Mon", "Tue", "Wed"], ["AM", "PM"], [[1, 2, 3], [4, 5, 6]], annotate=True)
+ax3d.heatmap([0, 1], [0, 1], [0, 1], values, size=0.5)  # values[k][j][i] at (x[i], y[j], z[k])
+```
+
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
 
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.
@@ -82,9 +99,11 @@ with c.scope(shift=(5, 0), rotate=30, color="red"):                       # \beg
 c.save("picture.svg")
 ```
 
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A picture drawn with sakz.tikz" width="60%"></a>
+
 `--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.horizontal_then_vertical` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
 
-Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](examples/tikz.rs).
+Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.rs).
 
 ### Rust
 
@@ -111,7 +130,7 @@ fn main() -> sakz::Result<()> {
 }
 ```
 
-More examples are in [`examples/`](examples). Run the Rust ones with `cargo run --example line`, and the Python ones with `uv run python examples/line.py`.
+More examples are in [`examples/`](https://github.com/KaoruNishikawa/sakz/tree/main/examples). Run the Rust ones with `cargo run --example line`, and the Python ones with `uv run python examples/line.py`.
 
 ## Development
 

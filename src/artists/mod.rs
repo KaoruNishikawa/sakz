@@ -7,7 +7,10 @@
 
 mod bar;
 mod bar3d;
+mod blocks;
 pub mod drawing;
+mod heatmap;
+mod heatmap3d;
 mod line;
 mod points;
 mod scatter;
@@ -24,6 +27,8 @@ use crate::transform::{DataLimits, Interval, Scale, Transform};
 pub use bar::{Bar, BarOrientation};
 pub use bar3d::{Bar3D, BarColor};
 pub use drawing::Drawing;
+pub use heatmap::Heatmap;
+pub use heatmap3d::Heatmap3D;
 pub use line::Line;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
 

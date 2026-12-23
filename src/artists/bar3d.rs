@@ -1,19 +1,10 @@
-use std::cmp::Ordering;
-
 use svg::node::element::{Group, Path};
-use svg::node::Blob;
 
-use super::{
-    paint, polyline_d, px, span, write_paint, write_polyline_d, Artist, RenderContext, Target,
-};
-use crate::projection::{Camera, Point3, Projection3D, Turn};
+use super::blocks::{self, Block};
+use super::{paint, polyline_d, span, Artist, RenderContext};
+use crate::projection::{Point3, Projection3D};
 use crate::style::{Color, ColorMapping, Colormap, TAB10};
 use crate::transform::{DataLimits, Scale};
-
-/// Brightness of the sides of bars facing along x and y, relative to their
-/// tops, so that the faces of a bar stand apart.
-const SHADE_X: f64 = 0.8;
-const SHADE_Y: f64 = 0.65;
 
 /// How the bars of a [`Bar3D`] are colored.
 #[derive(Clone, Debug, PartialEq)]
@@ -278,219 +269,13 @@ impl Bar3D {
             .collect()
     }
 
-    /// The visible faces of every block from `facing`, from back to front,
-    /// as closed runs of corners in the unit space, with their colors.
-    fn faces(&self, blocks: &[Block], facing: Facing) -> Vec<(Vec<Point3>, Color)> {
-        let mut order: Vec<&Block> = blocks.iter().collect();
-        order.sort_by(|a, b| facing.compare(a, b));
-        order
-            .into_iter()
-            .flat_map(|block| {
-                let shade = |f: f64| {
-                    if self.shade {
-                        shaded(block.color, f)
-                    } else {
-                        block.color
-                    }
-                };
-                facing
-                    .faces(block)
-                    .into_iter()
-                    .zip([shade(SHADE_X), shade(SHADE_Y), block.color])
-            })
-            .collect()
-    }
-
-    /// The color of the edges, if they are drawn.
-    fn edge(&self) -> Option<Color> {
-        let edge = self.edgecolor.filter(|_| self.linewidth > 0.0)?;
-        Some(self.alpha.map_or(edge, |a| edge.with_alpha(a)))
-    }
-
     /// A group drawing the edges of the faces in it.
     fn edge_group(&self, ctx: &RenderContext) -> Group {
-        let group = Group::new();
-        match self.edge() {
-            Some(edge) => paint(group, "stroke", edge)
-                .set("stroke-width", px(ctx.points_to_pixels(self.linewidth)))
-                .set("stroke-linejoin", "round"),
-            None => group,
-        }
+        let edge = self
+            .edgecolor
+            .map(|e| self.alpha.map_or(e, |a| e.with_alpha(a)));
+        blocks::edge_group(ctx, edge, self.linewidth)
     }
-
-    /// Write the face through the `corners` seen by `camera`, filled with
-    /// `color`, as markup; `animation` writes the elements animating it.
-    fn write_face(
-        out: &mut String,
-        camera: &Camera,
-        corners: &[Point3],
-        color: Color,
-        animation: impl FnOnce(&mut String),
-    ) {
-        out.push_str(r#"<path d=""#);
-        write_polyline_d(out, [corners.iter().map(|u| camera.project(*u))]);
-        out.push('"');
-        write_paint(out, "fill", color);
-        out.push('>');
-        animation(out);
-        out.push_str("</path>");
-    }
-
-    /// The bars as seen in the first frame.
-    fn render_still(&self, ctx: &RenderContext, projection: &Projection3D) -> Group {
-        let facing = Facing::at(projection.view.azimuth, projection.view.elevation);
-        let camera = projection.camera();
-        let mut out = String::new();
-        for (corners, color) in self.faces(&self.blocks(projection), facing) {
-            Self::write_face(&mut out, &camera, &corners, color, |_| {});
-        }
-        self.edge_group(ctx).add(Blob::new(out))
-    }
-
-    /// The bars turning with the view. Which faces are seen, and the order
-    /// they are drawn in, change only when the view turns past an axis, so
-    /// there is a group of faces for each of the four quarters of the turn,
-    /// shown only while the view is in it.
-    fn render_turning(&self, ctx: &RenderContext, projection: &Projection3D, turn: &Turn) -> Group {
-        let frames = turn.frames();
-        let camera = projection.camera();
-        let elevation = projection.view.elevation;
-        // NOTE: What is seen between a frame and the next, from the middle
-        let facings: Vec<Facing> = (0..frames)
-            .map(|k| Facing::at(turn.azimuth_at(k as f64 + 0.5), elevation))
-            .collect();
-        let mut distinct: Vec<Facing> = Vec::new();
-        for facing in &facings {
-            if !distinct.contains(facing) {
-                distinct.push(*facing);
-            }
-        }
-
-        let blocks = self.blocks(projection);
-        let mut group = self.edge_group(ctx);
-        for facing in distinct {
-            let visible: Vec<bool> = facings.iter().map(|f| *f == facing).collect();
-            // NOTE: The faces only need to move right while they are seen
-            let keyframes: Vec<usize> = (0..=frames)
-                .filter(|&k| {
-                    k == 0
-                        || k == frames
-                        || visible[k - 1]
-                        || visible.get(k).copied().unwrap_or(false)
-                })
-                .collect();
-            let mut out = String::new();
-            for (corners, color) in self.faces(&blocks, facing) {
-                Self::write_face(&mut out, &camera, &corners, color, |out| {
-                    turn.write_polyline(out, &[&corners], Some(&keyframes));
-                });
-            }
-            group = group.add(
-                Group::new()
-                    .set("visibility", if visible[0] { "visible" } else { "hidden" })
-                    .add(turn.visibility(&visible))
-                    .add(Blob::new(out)),
-            );
-        }
-        group
-    }
-}
-
-/// A bar as a box in the unit space of a projection.
-#[derive(Clone, Copy, Debug)]
-struct Block {
-    lo: Point3,
-    hi: Point3,
-    color: Color,
-}
-
-impl Block {
-    fn center(&self) -> Point3 {
-        (
-            (self.lo.0 + self.hi.0) / 2.0,
-            (self.lo.1 + self.hi.1) / 2.0,
-            (self.lo.2 + self.hi.2) / 2.0,
-        )
-    }
-}
-
-/// Which side of the unit box the viewer is on along each axis: `true` for
-/// the high side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Facing {
-    x: bool,
-    y: bool,
-    z: bool,
-}
-
-impl Facing {
-    fn at(azimuth: f64, elevation: f64) -> Self {
-        let (sin_a, cos_a) = azimuth.to_radians().sin_cos();
-        let (sin_e, cos_e) = elevation.to_radians().sin_cos();
-        Self {
-            x: cos_a * cos_e > 0.0,
-            y: sin_a * cos_e > 0.0,
-            z: sin_e > 0.0,
-        }
-    }
-
-    /// Which of two blocks is drawn first: the farther one.
-    ///
-    /// Blocks of a grid in different columns are apart along x, so the one
-    /// on the viewer's side along x is in front, whatever their rows; blocks
-    /// in the same column are apart along y.
-    fn compare(&self, a: &Block, b: &Block) -> Ordering {
-        let toward = |v: f64, high: bool| if high { v } else { -v };
-        let (a, b) = (a.center(), b.center());
-        toward(a.0, self.x)
-            .total_cmp(&toward(b.0, self.x))
-            .then(toward(a.1, self.y).total_cmp(&toward(b.1, self.y)))
-    }
-
-    /// The three faces of `block` the viewer sees: along x, along y and the
-    /// top or bottom, each a closed run of corners.
-    fn faces(&self, block: &Block) -> [Vec<Point3>; 3] {
-        let (lo, hi) = (block.lo, block.hi);
-        let pick = |high: bool, l: f64, h: f64| if high { h } else { l };
-        let x = pick(self.x, lo.0, hi.0);
-        let y = pick(self.y, lo.1, hi.1);
-        let z = pick(self.z, lo.2, hi.2);
-        let close = |corners: [Point3; 4]| {
-            let mut run = corners.to_vec();
-            run.push(corners[0]);
-            run
-        };
-        [
-            close([
-                (x, lo.1, lo.2),
-                (x, hi.1, lo.2),
-                (x, hi.1, hi.2),
-                (x, lo.1, hi.2),
-            ]),
-            close([
-                (lo.0, y, lo.2),
-                (hi.0, y, lo.2),
-                (hi.0, y, hi.2),
-                (lo.0, y, hi.2),
-            ]),
-            close([
-                (lo.0, lo.1, z),
-                (hi.0, lo.1, z),
-                (hi.0, hi.1, z),
-                (lo.0, hi.1, z),
-            ]),
-        ]
-    }
-}
-
-/// `color` with its red, green and blue scaled by `factor`.
-fn shaded(color: Color, factor: f64) -> Color {
-    Color::rgba(
-        color.r * factor,
-        color.g * factor,
-        color.b * factor,
-        color.a,
-    )
 }
 
 impl Artist for Bar3D {
@@ -516,10 +301,8 @@ impl Artist for Bar3D {
         let Some(projection) = ctx.projection else {
             return Group::new();
         };
-        match (ctx.target, projection.turn()) {
-            (Target::Vector, Some(turn)) => self.render_turning(ctx, projection, &turn),
-            _ => self.render_still(ctx, projection),
-        }
+        let group = self.edge_group(ctx);
+        blocks::render(ctx, projection, &self.blocks(projection), self.shade, group)
     }
 
     fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64), length: f64) -> Option<Group> {
@@ -573,6 +356,7 @@ impl Artist for Bar3D {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::artists::Target;
     use crate::projection::{Rotation, View};
     use crate::transform::{Rectangle, Transform};
 
@@ -628,33 +412,6 @@ mod tests {
         let svg = render(&grid(), &projection(None), Target::Vector);
         assert_eq!(svg.matches("<path").count(), 9);
         assert!(!svg.contains("<animate"));
-    }
-
-    #[test]
-    fn draws_farther_bars_first() {
-        // NOTE: From the default view, at azimuth -60, the viewer is on the
-        // high side of x and the low side of y
-        let facing = Facing::at(-60.0, 30.0);
-        assert_eq!(
-            facing,
-            Facing {
-                x: true,
-                y: false,
-                z: true
-            }
-        );
-        let blocks: Vec<Block> = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
-            .into_iter()
-            .map(|(x, y)| Block {
-                lo: (x, y, 0.0),
-                hi: (x + 0.5, y + 0.5, 1.0),
-                color: Color::BLACK,
-            })
-            .collect();
-        let mut order: Vec<&Block> = blocks.iter().collect();
-        order.sort_by(|a, b| facing.compare(a, b));
-        let starts: Vec<(f64, f64)> = order.iter().map(|b| (b.lo.0, b.lo.1)).collect();
-        assert_eq!(starts, [(0.0, 1.0), (0.0, 0.0), (1.0, 1.0), (1.0, 0.0)]);
     }
 
     #[test]

@@ -6,6 +6,8 @@ readme = "README.md"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/KaoruNishikawa/sakz"
+# NOTE: The README shows the images from GitHub, so the package needs no copy
+exclude = ["/docs"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

@@ -1,7 +1,7 @@
 //! Fast and simple plotting library.
 //!
 //! A [`Figure`] holds a grid of [`Axes`]; each axes holds artists, such as
-//! [`Line`] and [`Scatter`], drawn in a shared coordinate system.
+//! [`Line`], [`Scatter`], [`Bar`] and [`Heatmap`], drawn in a shared coordinate system.
 //!
 //! ```no_run
 //! use sakz::prelude::*;
@@ -34,7 +34,8 @@ mod saver;
 mod ticks;
 
 pub use artists::{
-    Artist, Bar, Bar3D, BarColor, BarOrientation, EdgeColor, FaceColor, Line, Scatter,
+    Artist, Bar, Bar3D, BarColor, BarOrientation, EdgeColor, FaceColor, Heatmap, Heatmap3D, Line,
+    Scatter,
 };
 pub use axes::{Aspect, Axes};
 pub use axis::{Axis, AxisName, TickDirection, TickStyle};
