@@ -1,6 +1,9 @@
 use svg::node::element::{Group, Path};
 
+use std::str::FromStr;
+
 use super::{paint, px, span, Artist, RenderContext};
+use crate::error::{Error, Result};
 use crate::style::{Color, TAB10};
 use crate::transform::{DataLimits, Interval, Scale, Transform};
 
@@ -12,6 +15,21 @@ pub enum BarOrientation {
     Vertical,
     /// Rightward along x, from positions on y, as matplotlib's `barh`.
     Horizontal,
+}
+
+impl FromStr for BarOrientation {
+    type Err = Error;
+
+    /// Parse `"vertical"` or `"horizontal"`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "vertical" => Ok(Self::Vertical),
+            "horizontal" => Ok(Self::Horizontal),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not a valid orientation; use 'vertical' or 'horizontal'"
+            ))),
+        }
+    }
 }
 
 /// A bar plot: a rectangle for each value, from a base to the base plus
@@ -252,7 +270,12 @@ impl Bar {
 
 /// The pixel of `v` on an axis with `scale` and `lim`, through `to_pixels`;
 /// for a value that cannot be shown, as zero on a log scale, the lower limit.
-fn pixel(v: f64, scale: Scale, lim: Interval, to_pixels: impl Fn(f64) -> f64) -> Option<f64> {
+pub(super) fn pixel(
+    v: f64,
+    scale: Scale,
+    lim: Interval,
+    to_pixels: impl Fn(f64) -> f64,
+) -> Option<f64> {
     if scale.is_valid(v) {
         Some(to_pixels(v))
     } else if v.is_finite() {

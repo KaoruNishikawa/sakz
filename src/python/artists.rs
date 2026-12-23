@@ -1,11 +1,11 @@
 //! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`,
-//! `Heatmap`, `Heatmap3D` and `Colorbar`.
+//! `Heatmap`, `Heatmap3D`, `Histogram`, `Histogram3D` and `Colorbar`.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::style::Colormap;
-use crate::{Artist, Bar, Bar3D, Heatmap, Heatmap3D, Line, Scatter};
+use crate::{Artist, Bar, Bar3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line, Scatter};
 
 use super::args::{
     check_alpha, check_not_negative, parse_linestyle, parse_marker, style_label, ColorArg, TextArg,
@@ -230,6 +230,155 @@ impl PyBar {
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |b| format!("<Bar of {} bars>", b.len()))
+    }
+}
+
+/// A histogram, returned by `Axes.histogram`.
+#[pyclass(name = "Histogram", module = "sakz")]
+pub struct PyHistogram {
+    pub(super) at: ArtistRef,
+}
+
+impl PyHistogram {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Histogram) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyHistogram {
+    /// The edges of the bins, one more than there are bins.
+    fn get_edges(&self, py: Python<'_>) -> PyResult<Vec<f64>> {
+        self.with(py, |h| h.edges().to_vec())
+    }
+
+    /// The height of each bin.
+    fn get_heights(&self, py: Python<'_>) -> PyResult<Vec<f64>> {
+        self.with(py, |h| h.heights().to_vec())
+    }
+
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |h| Artist::label(h).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |h| {
+            h.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |h| {
+            h.color(color);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |h| {
+            h.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |h| {
+            h.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |h| h.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |h| format!("<Histogram of {} bins>", h.len()))
+    }
+}
+
+/// A 3D histogram, returned by `Axes.histogram` given x and y.
+#[pyclass(name = "Histogram3D", module = "sakz")]
+pub struct PyHistogram3D {
+    pub(super) at: ArtistRef,
+}
+
+impl PyHistogram3D {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Histogram3D) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyHistogram3D {
+    /// The edges of the bins along x, one more than there are bins.
+    fn get_x_edges(&self, py: Python<'_>) -> PyResult<Vec<f64>> {
+        self.with(py, |h| h.x_edges().to_vec())
+    }
+
+    /// The edges of the bins along y, one more than there are bins.
+    fn get_y_edges(&self, py: Python<'_>) -> PyResult<Vec<f64>> {
+        self.with(py, |h| h.y_edges().to_vec())
+    }
+
+    /// The height of each bin: a row for each bin along y, with a height for
+    /// each bin along x.
+    fn get_heights(&self, py: Python<'_>) -> PyResult<Vec<Vec<f64>>> {
+        self.with(py, |h| h.heights().to_vec())
+    }
+
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |h| Artist::label(h).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |h| {
+            h.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |h| {
+            h.color(color);
+        })
+    }
+
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |h| {
+            h.colormap(colormap);
+        })
+    }
+
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |h| {
+            h.color_range(min, max);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |h| {
+            h.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |h| {
+            h.zorder(level);
+        })
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |h| h.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |h| {
+            let (nx, ny) = (h.x_edges().len() - 1, h.y_edges().len() - 1);
+            format!("<Histogram3D of {nx} by {ny} bins>")
+        })
     }
 }
 

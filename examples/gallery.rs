@@ -1,0 +1,242 @@
+//! The pictures at the top of the README: one figure of 2D plots, and one of
+//! 3D plots, which turn slowly when the SVG output is opened in a browser.
+//! Run with `cargo run --example gallery`.
+
+use std::f64::consts::PI;
+
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+use sakz::prelude::*;
+use sakz::{Rotation, SubplotLayout};
+
+const FRUITS: [&str; 4] = ["apple", "banana", "cherry", "grape"];
+const DAYS: [&str; 5] = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+const HOURS: [&str; 3] = ["morning", "noon", "evening"];
+
+fn main() -> sakz::Result<()> {
+    let mut rng = StdRng::seed_from_u64(0);
+    // NOTE: Normal samples by the Box-Muller transform
+    let mut normal = |n: usize, mean: f64, deviation: f64| -> Vec<f64> {
+        (0..n)
+            .map(|_| {
+                let (u, v): (f64, f64) = (rng.gen_range(f64::EPSILON..1.0), rng.gen());
+                mean + deviation * (-2.0 * u.ln()).sqrt() * (2.0 * PI * v).cos()
+            })
+            .collect()
+    };
+
+    std::fs::create_dir_all("examples/output")?;
+    let mut fig = plots_2d(&mut normal);
+    fig.save("examples/output/gallery_2d.svg")?;
+    fig.save("examples/output/gallery_2d.png")?;
+    fig = plots_3d(&mut normal);
+    fig.save("examples/output/gallery_3d.svg")?;
+    fig.save("examples/output/gallery_3d.png")?;
+    Ok(())
+}
+
+fn plots_2d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
+    let mut fig = Figure::new();
+    fig.set_size_inches(15.0, 8.5);
+    // NOTE: No figure title, so little margin; room between the rows for
+    // the x labels
+    fig.subplots_adjust(SubplotLayout {
+        left: 0.06,
+        right: 0.96,
+        bottom: 0.08,
+        top: 0.95,
+        row_spacing: 0.3,
+        ..SubplotLayout::default()
+    });
+    let axes = fig.subplots(2, 3);
+
+    let ax = &mut axes[0];
+    let x: Vec<f64> = (0..=200).map(|i| i as f64 * 4.0 * PI / 200.0).collect();
+    let damped = |x: &f64| (-x / 8.0).exp();
+    ax.line(
+        x.clone(),
+        x.iter().map(|x| x.sin() * damped(x)).collect::<Vec<_>>(),
+    )
+    .label("$e^{-x/8} \\sin x$");
+    ax.line(
+        x.clone(),
+        x.iter().map(|x| x.cos() * damped(x)).collect::<Vec<_>>(),
+    )
+    .linestyle(Dash::Dashed)
+    .label("$e^{-x/8} \\cos x$");
+    ax.line(x.clone(), x.iter().map(damped).collect::<Vec<_>>())
+        .color("gray")
+        .linestyle(Dash::Dotted);
+    ax.set_title("Lines");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.legend();
+
+    let ax = &mut axes[1];
+    let (x, y) = (normal(300, 0.0, 1.0), normal(300, 0.0, 1.0));
+    let distance: Vec<f64> = x.iter().zip(&y).map(|(x, y)| x.hypot(*y)).collect();
+    ax.scatter(x, y)
+        .values(distance)
+        .colormap("viridis")
+        .size(25.0)
+        .edgecolor("white")
+        .linewidth(0.5);
+    ax.colorbar(0).set_label("distance");
+    ax.set_aspect(Aspect::Equal);
+    ax.set_title("Scatter, colored by value");
+
+    let ax = &mut axes[2];
+    let x = ax.axis(AxisName::X).category_positions(FRUITS);
+    for (i, (year, sales)) in [
+        ("2024", [12.0, 7.0, 5.0, 9.0]),
+        ("2025", [14.0, 9.0, 4.0, 11.0]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ax.bar(x.clone(), sales)
+            .width(0.4)
+            .offset(0.4 * i as f64 - 0.2)
+            .label(year);
+    }
+    ax.set_title("Bars");
+    ax.axis(AxisName::Y).set_label("sales");
+    ax.legend().location(LegendLocation::UpperRight);
+
+    let ax = &mut axes[3];
+    let edges: Vec<f64> = (0..=24).map(|i| 140.0 + 2.5 * i as f64).collect();
+    for (values, label) in [
+        (normal(1000, 170.0, 8.0), "before"),
+        (normal(1000, 178.0, 6.0), "after"),
+    ] {
+        ax.histogram(values)
+            .bins(edges.clone())
+            .alpha(0.6)
+            .edgecolor("white")
+            .label(label);
+    }
+    ax.set_title("Histograms");
+    ax.axis(AxisName::X).set_label("height [cm]");
+    ax.legend();
+
+    let ax = &mut axes[4];
+    let x = ax.axis(AxisName::X).category_positions(DAYS);
+    let y = ax.axis(AxisName::Y).category_positions(HOURS);
+    let visitors = vec![
+        vec![12.0, 15.0, 11.0, 18.0, 25.0],
+        vec![30.0, 28.0, 33.0, 31.0, 42.0],
+        vec![22.0, 19.0, 24.0, 27.0, 38.0],
+    ];
+    ax.heatmap(x, y, visitors)
+        .colormap("magma")
+        .edgecolor("white")
+        .linewidth(2.0)
+        .annotate(true);
+    ax.colorbar(0).set_label("visitors");
+    ax.set_title("Heatmap, with values in the cells");
+
+    let ax = &mut axes[5];
+    let x: Vec<f64> = (0..=20).map(|i| 10f64.powf(i as f64 / 5.0)).collect();
+    for (power, marker) in [(1.0, "o"), (1.5, "s"), (2.0, "^")] {
+        ax.line(
+            x.clone(),
+            x.iter().map(|x| x.powf(power)).collect::<Vec<_>>(),
+        )
+        .marker(marker)
+        .markerfacecolor("white")
+        .label(format!("$x^{{{power}}}$"));
+    }
+    ax.axis(AxisName::X).set_scale(Scale::Log);
+    ax.axis(AxisName::Y).set_scale(Scale::Log);
+    ax.set_title("Log scales");
+    ax.legend().location(LegendLocation::UpperLeft);
+    fig
+}
+
+fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
+    let mut fig = Figure::new();
+    fig.set_size_inches(16.0, 4.0);
+    // NOTE: 3D axes are square, so a strip of them needs little margin
+    fig.subplots_adjust(SubplotLayout {
+        left: 0.03,
+        right: 0.97,
+        bottom: 0.04,
+        top: 0.9,
+        column_spacing: 0.15,
+        ..SubplotLayout::default()
+    });
+    let axes = fig.subplots(1, 4);
+
+    let ax = &mut axes[0];
+    let t: Vec<f64> = (0..=60).map(|i| i as f64 * 6.0 * PI / 60.0).collect();
+    let (x, y): (Vec<f64>, Vec<f64>) = t.iter().map(|t| (t.cos(), t.sin())).unzip();
+    ax.line3d(x.clone(), y.clone(), t.clone())
+        .color("gray")
+        .zorder(0.5);
+    ax.scatter3d(x, y, t.clone())
+        .values(t)
+        .colormap("viridis")
+        .size(18.0)
+        .edgecolor("none");
+    ax.set_title("Line and scatter");
+
+    let ax = &mut axes[1];
+    let x: Vec<f64> = (0..4).map(f64::from).collect();
+    let y: Vec<f64> = (0..3).map(f64::from).collect();
+    let z: Vec<Vec<f64>> = y
+        .iter()
+        .map(|j| {
+            x.iter()
+                .map(|i| 2.0 + (i / 2.0).sin() * (j / 2.0).cos() * 2.0 + j * 0.5)
+                .collect()
+        })
+        .collect();
+    ax.bar3d(x, y, z).width(0.7).depth(0.7).colormap("plasma");
+    ax.set_title("Bars");
+
+    let ax = &mut axes[2];
+    let x = normal(2000, 0.0, 1.0);
+    let y: Vec<f64> = x
+        .iter()
+        .zip(normal(2000, 0.0, 0.6))
+        .map(|(x, noise)| 0.8 * x + noise)
+        .collect();
+    ax.histogram3d(x, y)
+        .bins(6)
+        .x_range(-3.0, 3.0)
+        .y_range(-3.0, 3.0)
+        .colormap("viridis");
+    ax.set_title("Histogram");
+
+    let ax = &mut axes[3];
+    let grid: Vec<f64> = (0..3).map(f64::from).collect();
+    let values: Vec<Vec<Vec<f64>>> = grid
+        .iter()
+        .map(|z| {
+            grid.iter()
+                .map(|y| {
+                    grid.iter()
+                        .map(|x| {
+                            let d = |v: f64| (v - 1.0) * (v - 1.0);
+                            (-(d(*x) + d(*y) + d(*z)) / 2.0).exp()
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect();
+    ax.heatmap3d(grid.clone(), grid.clone(), grid, values)
+        .size(0.6)
+        .colormap("viridis");
+    ax.set_title("Heatmap");
+
+    // NOTE: A position every 10 degrees turns as smoothly as the default
+    // every 5, in an SVG half the size
+    let rotation = Rotation {
+        frames: 36,
+        ..Rotation::default()
+    };
+    for ax in axes.iter_mut() {
+        ax.set_rotation(Some(rotation));
+    }
+    fig
+}

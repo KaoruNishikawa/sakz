@@ -11,14 +11,20 @@ use crate::projection::Rotation;
 use crate::style::{Colormap, LineFormat, Marker};
 use crate::text::Label;
 use crate::transform::Scale;
-use crate::{Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Line, Scatter};
+use crate::{
+    Bar, Bar3D, BarOrientation, Bins, Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle,
+    Line, Scatter, Statistic,
+};
 
 use super::args::{
     apply, check_alpha, check_len, check_not_negative, colors_for, edge_arg, parse,
     parse_fontweight, parse_linestyle, parse_marker, per_axis, style_label, texts, AspectArg,
     ColorArg, ColorsArg, Floats, Limits, NumberArg, PositionsArg, TextArg,
 };
-use super::artists::{ArtistRef, PyBar, PyBar3D, PyHeatmap, PyHeatmap3D, PyLine, PyScatter};
+use super::artists::{
+    ArtistRef, PyBar, PyBar3D, PyHeatmap, PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine,
+    PyScatter,
+};
 use super::figure::PyFigure;
 
 /// The keyword arguments `bar` and `barh` share, checked.
@@ -32,6 +38,122 @@ struct BarArgs {
     pub(super) alpha: Option<f64>,
     pub(super) label: Option<TextArg>,
     pub(super) zorder: Option<f64>,
+}
+
+/// The `bins` of `histogram`: a number of bins, or their edges.
+#[derive(FromPyObject)]
+enum BinsArg {
+    Count(i64),
+    Edges(Floats),
+}
+
+impl BinsArg {
+    /// The bins given as `name`, checked, spaced evenly on `scale` if given
+    /// as a number.
+    fn to_bins(&self, name: &str, scale: Option<Scale>) -> PyResult<Bins> {
+        match self {
+            BinsArg::Count(count) => match usize::try_from(*count) {
+                Ok(count) if count > 0 => Ok(Bins::Count {
+                    count,
+                    scale: scale.unwrap_or_default(),
+                }),
+                _ => Err(PyValueError::new_err(format!(
+                    "{name} must be at least 1, got {count}"
+                ))),
+            },
+            BinsArg::Edges(Floats(edges)) => {
+                if edges.len() < 2 {
+                    return Err(PyValueError::new_err(format!(
+                        "{name} must have at least 2 edges, got {}",
+                        edges.len()
+                    )));
+                }
+                if !edges.iter().all(|e| e.is_finite()) || !edges.windows(2).all(|w| w[0] < w[1]) {
+                    return Err(PyValueError::new_err(format!(
+                        "the edges of {name} must be finite and increase"
+                    )));
+                }
+                Ok(Bins::Edges(edges.clone()))
+            }
+        }
+    }
+}
+
+/// The data of `histogram`: `(values)`, or `(x, y)` for a 3D histogram.
+enum HistogramData {
+    Values(Vec<f64>),
+    Points { x: Vec<f64>, y: Vec<f64> },
+}
+
+impl HistogramData {
+    fn from_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        match args.as_slice() {
+            [values] => Ok(HistogramData::Values(values.extract::<Floats>()?.0)),
+            [x, y] => {
+                let (Floats(x), Floats(y)) = (x.extract()?, y.extract()?);
+                if x.len() != y.len() {
+                    return Err(PyValueError::new_err(format!(
+                        "x and y must have the same length, got {} and {}",
+                        x.len(),
+                        y.len()
+                    )));
+                }
+                Ok(HistogramData::Points { x, y })
+            }
+            _ => Err(PyTypeError::new_err(format!(
+                "histogram takes (values) or (x, y), got {} arrays",
+                args.len()
+            ))),
+        }
+    }
+
+    /// The number of values or points.
+    fn len(&self) -> usize {
+        match self {
+            HistogramData::Values(values) => values.len(),
+            HistogramData::Points { x, .. } => x.len(),
+        }
+    }
+}
+
+/// Check the range given as `name` for `bins`.
+fn check_range(name: &str, range: Option<(f64, f64)>, bins: &Bins) -> PyResult<()> {
+    let Some((min, max)) = range else {
+        return Ok(());
+    };
+    let Bins::Count { scale, .. } = bins else {
+        return Err(PyValueError::new_err(format!(
+            "'{name}' only applies to a number of bins; the edges given place them"
+        )));
+    };
+    if !(min.is_finite() && max.is_finite() && min < max) {
+        return Err(PyValueError::new_err(format!(
+            "{name} must be finite with min < max, got ({min}, {max})"
+        )));
+    }
+    if !scale.is_valid(min) {
+        return Err(PyValueError::new_err(format!(
+            "{name} must be positive for bins on a log scale, got ({min}, {max})"
+        )));
+    }
+    Ok(())
+}
+
+fn bin_scale_error() -> PyErr {
+    PyValueError::new_err(
+        "'bin_scale' only applies to a number of bins; the edges given place them",
+    )
+}
+
+/// Reject the keyword arguments given that only apply to `kind`.
+fn reject_given(kind: &str, given: &[(&str, bool)]) -> PyResult<()> {
+    match given.iter().find(|(_, given)| *given) {
+        Some((name, _)) => Err(PyValueError::new_err(format!(
+            "'{name}' only applies to {kind}"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// A plotting area in a figure.
@@ -705,16 +827,8 @@ impl PyAxes {
         animate: Option<bool>,
     ) -> PyResult<Py<PyAny>> {
         let data = HeatmapData::from_args(args)?;
-        let only = |kind: &str, given: &[(&str, bool)]| -> PyResult<()> {
-            match given.iter().find(|(_, given)| *given) {
-                Some((name, _)) => Err(PyValueError::new_err(format!(
-                    "'{name}' only applies to {kind}"
-                ))),
-                None => Ok(()),
-            }
-        };
         match &data {
-            HeatmapData::Flat { .. } => only(
+            HeatmapData::Flat { .. } => reject_given(
                 "3D heatmaps; give x, y, z and values",
                 &[
                     ("size", size.is_some()),
@@ -722,7 +836,7 @@ impl PyAxes {
                     ("animate", animate.is_some()),
                 ],
             )?,
-            HeatmapData::Space { .. } => only(
+            HeatmapData::Space { .. } => reject_given(
                 "2D heatmaps",
                 &[
                     ("annotate", annotate.is_some()),
@@ -733,7 +847,7 @@ impl PyAxes {
             )?,
         }
         if annotate != Some(true) {
-            only(
+            reject_given(
                 "values written in cells; give annotate=True",
                 &[
                     ("decimals", decimals.is_some()),
@@ -800,6 +914,214 @@ impl PyAxes {
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
         })
+    }
+
+    /// A histogram of `values`: the values sorted into bins, with a bar for
+    /// each bin as high as the number of values in it. Given `x` and `y`
+    /// instead, a 3D histogram of the points `(x[k], y[k])`: a 3D bar on
+    /// each bin of a grid.
+    ///
+    /// `bins` is a number of bins of the same width, spaced evenly on
+    /// `bin_scale` over `range` or the range of the data, or the edges of the
+    /// bins. `weights` are what each value adds to its bin instead of 1.
+    /// `statistic` is what the heights show: "count", "fraction" of the
+    /// values, or "density", the fraction per unit of width, or of area in
+    /// 3D. `cumulative` makes each bin hold all the values up to its upper
+    /// edge. `orientation` is "vertical", with bins on x, or "horizontal",
+    /// and `style` is "bars", "filled" or "step", an outline alone.
+    ///
+    /// In 3D, `bins` sets the bins along both x and y, and `x_bins` and
+    /// `y_bins` each along one; `x_range` and `y_range` are the ranges they
+    /// cover. `size` is how much of its bin each bar takes, and `colormap`,
+    /// `color_scale`, `color_range`, `shade` and `animate` are as for
+    /// `bar3d`.
+    #[pyo3(signature = (
+        *args, bins=None, x_bins=None, y_bins=None, bin_scale=None, range=None, x_range=None,
+        y_range=None, weights=None, statistic=None, cumulative=None, orientation=None,
+        style=None, bottom=None, size=None, color=None, colormap=None, color_scale=None,
+        color_range=None, shade=None, edgecolor=None, linewidth=None, alpha=None, label=None,
+        zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn histogram(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        bins: Option<BinsArg>,
+        x_bins: Option<BinsArg>,
+        y_bins: Option<BinsArg>,
+        bin_scale: Option<&str>,
+        range: Option<(f64, f64)>,
+        x_range: Option<(f64, f64)>,
+        y_range: Option<(f64, f64)>,
+        weights: Option<Floats>,
+        statistic: Option<&str>,
+        cumulative: Option<bool>,
+        orientation: Option<&str>,
+        style: Option<&str>,
+        bottom: Option<f64>,
+        size: Option<f64>,
+        color: Option<ColorArg>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        shade: Option<bool>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<Py<PyAny>> {
+        let data = HistogramData::from_args(args)?;
+        match &data {
+            HistogramData::Values(_) => reject_given(
+                "3D histograms; give x and y",
+                &[
+                    ("x_bins", x_bins.is_some()),
+                    ("y_bins", y_bins.is_some()),
+                    ("x_range", x_range.is_some()),
+                    ("y_range", y_range.is_some()),
+                    ("size", size.is_some()),
+                    ("colormap", colormap.is_some()),
+                    ("color_scale", color_scale.is_some()),
+                    ("color_range", color_range.is_some()),
+                    ("shade", shade.is_some()),
+                    ("animate", animate.is_some()),
+                ],
+            )?,
+            HistogramData::Points { .. } => {
+                if range.is_some() {
+                    return Err(PyValueError::new_err(
+                        "'range' only applies to histograms of values; give x_range and y_range",
+                    ));
+                }
+                reject_given(
+                    "histograms of values, not of x and y",
+                    &[
+                        ("cumulative", cumulative.is_some()),
+                        ("orientation", orientation.is_some()),
+                        ("style", style.is_some()),
+                        ("bottom", bottom.is_some()),
+                    ],
+                )?;
+                if bins.is_some() && (x_bins.is_some() || y_bins.is_some()) {
+                    return Err(PyValueError::new_err(
+                        "'bins' sets the bins along both x and y; give it, or x_bins and y_bins",
+                    ));
+                }
+            }
+        }
+        let bin_scale = bin_scale.map(parse::<Scale>).transpose()?;
+        let bins_of = |name: &str, bins: Option<BinsArg>| {
+            bins.unwrap_or(BinsArg::Count(10)).to_bins(name, bin_scale)
+        };
+        let n = data.len();
+        if let Some(Floats(weights)) = &weights {
+            if weights.len() != n {
+                return Err(PyValueError::new_err(format!(
+                    "weights must have one weight for each value, {n}, got {}",
+                    weights.len()
+                )));
+            }
+        }
+        let statistic = statistic.map(parse::<Statistic>).transpose()?;
+        let style = style.map(parse::<HistogramStyle>).transpose()?;
+        if style == Some(HistogramStyle::Step) && edgecolor.is_some() {
+            return Err(PyValueError::new_err(
+                "'edgecolor' only applies to the styles 'bars' and 'filled'; \
+                 a step is drawn in 'color'",
+            ));
+        }
+        if size.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
+            return Err(PyValueError::new_err(format!(
+                "size must be within 0..1, got {}",
+                size.unwrap_or_default()
+            )));
+        }
+        let orientation = orientation.map(parse::<BarOrientation>).transpose()?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        let weights = weights.map(|w| w.0);
+        let label = label.map(|l| l.0);
+
+        match data {
+            HistogramData::Values(values) => {
+                let bins = bins_of("bins", bins)?;
+                check_range("range", range, &bins)?;
+                if bin_scale.is_some() && matches!(bins, Bins::Edges(_)) {
+                    return Err(bin_scale_error());
+                }
+                self.with(py, |axes| {
+                    let histogram = axes.histogram(values);
+                    apply(histogram, range, |h, (min, max)| h.range(min, max));
+                    apply(histogram, weights, Histogram::weights);
+                    histogram.bins(bins);
+                    apply(histogram, statistic, Histogram::statistic);
+                    apply(histogram, cumulative, Histogram::cumulative);
+                    apply(histogram, orientation, Histogram::orientation);
+                    apply(histogram, style, Histogram::style);
+                    apply(histogram, bottom, Histogram::bottom);
+                    apply(histogram, color, Histogram::color);
+                    apply(histogram, edgecolor, Histogram::edgecolor);
+                    apply(histogram, linewidth, Histogram::linewidth);
+                    apply(histogram, alpha, Histogram::alpha);
+                    apply(histogram, label, Histogram::label);
+                    apply(histogram, zorder, Histogram::zorder);
+                    let handle = PyHistogram {
+                        at: self.last_artist(py, axes),
+                    };
+                    Ok(Bound::new(py, handle)?.into_any().unbind())
+                })
+            }
+            HistogramData::Points { x, y } => {
+                let (x_bins, y_bins) = match bins {
+                    Some(bins) => {
+                        let bins = bins_of("bins", Some(bins))?;
+                        (bins.clone(), bins)
+                    }
+                    None => (bins_of("x_bins", x_bins)?, bins_of("y_bins", y_bins)?),
+                };
+                check_range("x_range", x_range, &x_bins)?;
+                check_range("y_range", y_range, &y_bins)?;
+                if bin_scale.is_some()
+                    && matches!(x_bins, Bins::Edges(_))
+                    && matches!(y_bins, Bins::Edges(_))
+                {
+                    return Err(bin_scale_error());
+                }
+                self.with(py, |axes| {
+                    set_animation(axes, animate);
+                    let histogram = axes.histogram3d(x, y);
+                    apply(histogram, x_range, |h, (min, max)| h.x_range(min, max));
+                    apply(histogram, y_range, |h, (min, max)| h.y_range(min, max));
+                    apply(histogram, weights, Histogram3D::weights);
+                    histogram.x_bins(x_bins).y_bins(y_bins);
+                    apply(histogram, statistic, Histogram3D::statistic);
+                    apply(histogram, size, Histogram3D::size);
+                    apply(histogram, color, Histogram3D::color);
+                    apply(histogram, colormap, Histogram3D::colormap);
+                    apply(histogram, color_scale, Histogram3D::color_scale);
+                    apply(histogram, color_range, |h, (min, max)| {
+                        h.color_range(min, max)
+                    });
+                    apply(histogram, shade, Histogram3D::shade);
+                    apply(histogram, edgecolor, Histogram3D::edgecolor);
+                    apply(histogram, linewidth, Histogram3D::linewidth);
+                    apply(histogram, alpha, Histogram3D::alpha);
+                    apply(histogram, label, Histogram3D::label);
+                    apply(histogram, zorder, Histogram3D::zorder);
+                    let handle = PyHistogram3D {
+                        at: self.last_artist(py, axes),
+                    };
+                    Ok(Bound::new(py, handle)?.into_any().unbind())
+                })
+            }
+        }
     }
 
     /// View limits, as `(min, max)` for each axis given. `None` for a bound

@@ -107,7 +107,10 @@ def main() -> None:
 
     OUTPUT.mkdir(exist_ok=True)
     c.save(OUTPUT / "tikz_py.svg")
-    c.save(OUTPUT / "tikz_py.png")
+    # A small picture; twice the pixels keep it sharp when shown large
+    fig = c.figure()
+    fig.dpi = 200
+    fig.save(OUTPUT / "tikz_py.png")
 
 
 if __name__ == "__main__":

@@ -11,9 +11,10 @@ use crate::text::{self, HorizontalAlignment, Placement, RichText, TextStyle, Ver
 const BOX_COLOR: &str = "#808080";
 /// Length of tick marks, in box units.
 const TICK_LENGTH: f64 = 0.03;
-/// Distance of tick labels and axis labels from their edge, in box units.
-const TICK_LABEL_DISTANCE: f64 = 0.12;
-const AXIS_LABEL_DISTANCE: f64 = 0.3;
+/// Room between the tick marks and their labels, and between the tick
+/// labels and the axis label, in points.
+const TICK_LABEL_PAD: f64 = 3.0;
+const AXIS_LABEL_PAD: f64 = 4.0;
 
 /// Draw the 12 edges of the box, and the ticks and labels of each axis.
 pub(crate) fn render_frame(projection: &Projection3D, axes: [&Axis; 3], dpi: f64) -> Group {
@@ -58,15 +59,145 @@ fn box_edges() -> Vec<(Point3, Point3)> {
     edges
 }
 
-/// A point on the edge that carries the ticks of axis `i`, at position `t`
-/// along it, pushed `distance` outward from the box.
-fn on_axis_edge(i: usize, t: f64, distance: f64) -> Point3 {
-    // NOTE: The x axis runs along the front bottom edge in matplotlib's
-    // default view, y along the right bottom edge, and z along a back edge
-    match i {
-        0 => (t, -0.5 - distance, -0.5),
-        1 => (0.5 + distance, t, -0.5),
-        _ => (-0.5 - distance * 0.7, -0.5 - distance * 0.7, t),
+/// The edge of the box that carries the ticks of an axis in one view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AxisEdge {
+    /// The axis, 0 for x, 1 for y and 2 for z.
+    axis: usize,
+    /// The point of the edge at the middle of the axis.
+    middle: Point3,
+    /// The direction away from the box, in box units, for ticks and labels.
+    out: Point3,
+}
+
+impl AxisEdge {
+    /// The edge that carries axis `i` seen through `camera`, as in
+    /// matplotlib: x and y along the bottom edge nearest the viewer, and z
+    /// along the vertical edge on the left.
+    fn seen_by(camera: &Camera, i: usize) -> Self {
+        // NOTE: Ties, as when the view is level or along an axis, keep the
+        // edges of matplotlib's default view: x in front, y on the right and
+        // z at the back left
+        let bottom = if camera.depth((0.0, 0.0, 0.5)) < camera.depth((0.0, 0.0, -0.5)) {
+            0.5
+        } else {
+            -0.5
+        };
+        let nearer = |a: Point3, b: Point3| {
+            if camera.depth(a) > camera.depth(b) {
+                a
+            } else {
+                b
+            }
+        };
+        let (middle, out) = match i {
+            0 => {
+                let middle = nearer((0.0, 0.5, bottom), (0.0, -0.5, bottom));
+                (middle, (0.0, middle.1 * 2.0, 0.0))
+            }
+            1 => {
+                let middle = nearer((-0.5, 0.0, bottom), (0.5, 0.0, bottom));
+                (middle, (middle.0 * 2.0, 0.0, 0.0))
+            }
+            _ => {
+                let corners = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)];
+                let left = |&(x, y): &(f64, f64)| {
+                    let at = (x, y, 0.0);
+                    (camera.project(at).0, camera.depth(at))
+                };
+                let (x, y) = corners
+                    .into_iter()
+                    .min_by(|a, b| {
+                        let ((ax, ad), (bx, bd)) = (left(a), left(b));
+                        if (ax - bx).abs() > 1e-9 * camera.zoom() {
+                            ax.total_cmp(&bx)
+                        } else {
+                            ad.total_cmp(&bd)
+                        }
+                    })
+                    .expect("a box has corners");
+                let diagonal = std::f64::consts::FRAC_1_SQRT_2;
+                ((x, y, 0.0), (x * 2.0 * diagonal, y * 2.0 * diagonal, 0.0))
+            }
+        };
+        Self {
+            axis: i,
+            middle,
+            out,
+        }
+    }
+
+    /// The point at position `t` along the axis, pushed `distance` box
+    /// units away from the box.
+    fn at(&self, t: f64, distance: f64) -> Point3 {
+        let mut p = [
+            self.middle.0 + self.out.0 * distance,
+            self.middle.1 + self.out.1 * distance,
+            self.middle.2 + self.out.2 * distance,
+        ];
+        p[self.axis] = t;
+        (p[0], p[1], p[2])
+    }
+
+    /// The direction on screen in which ticks and labels go away from the
+    /// edge, seen through `camera`, and how many pixels a box unit away from
+    /// the box moves along it.
+    ///
+    /// This is the direction away from the box, unless that runs nearly
+    /// along the axis on screen, as seen edge on: then it is across the
+    /// axis, away from the center of the box, so that labels do not slide
+    /// onto each other.
+    fn outward(&self, camera: &Camera) -> ((f64, f64), f64) {
+        let tiny = 1e-9 * camera.zoom();
+        let unit = |(x, y): (f64, f64)| {
+            let length = x.hypot(y);
+            (length > tiny).then(|| ((x / length, y / length), length))
+        };
+        let (x0, y0) = camera.project(self.at(0.0, 0.0));
+        let (x1, y1) = camera.project(self.at(0.0, 1.0));
+        let away = unit((x1 - x0, y1 - y0));
+        let (ax0, ay0) = camera.project(self.at(-0.5, 0.0));
+        let (ax1, ay1) = camera.project(self.at(0.5, 0.0));
+        let Some(((ax, ay), _)) = unit((ax1 - ax0, ay1 - ay0)) else {
+            // NOTE: The axis is seen end on; any direction away will do
+            return away.unwrap_or(((-1.0, 0.0), 0.0));
+        };
+        if let Some(((dx, dy), length)) = away {
+            if (dx * ay - dy * ax).abs() > 0.3 {
+                return ((dx, dy), length);
+            }
+        }
+        // NOTE: Across the axis, away from the center, or by default left of
+        // the vertical z axis and below the others
+        let (cx, cy) = camera.project((0.0, 0.0, 0.0));
+        let across = (-ay, ax);
+        let side = across.0 * (x0 - cx) + across.1 * (y0 - cy);
+        let fallback = if self.axis == 2 { -across.0 } else { across.1 };
+        let sign = if side.abs() > tiny {
+            side.signum()
+        } else {
+            fallback.signum()
+        };
+        let direction = (across.0 * sign, across.1 * sign);
+        let per_unit = away.map_or(0.0, |((dx, dy), length)| {
+            (dx * direction.0 + dy * direction.1).abs() * length
+        });
+        (direction, per_unit)
+    }
+}
+
+/// Half the extent along the unit `direction` of a box `size` pixels wide
+/// and high: how far its center must be from a line across `direction` for
+/// the box to just clear it.
+fn half_extent((width, height): (f64, f64), (dx, dy): (f64, f64)) -> f64 {
+    (dx.abs() * width + dy.abs() * height) / 2.0
+}
+
+/// The width and height of text of `size` pixels.
+fn text_size(content: &RichText, size: f64, bold: bool) -> (f64, f64) {
+    match content.typeset(size, crate::style::Color::BLACK, bold) {
+        Some(image) => (image.width, image.height),
+        None => (content.width(size), 1.2 * size),
     }
 }
 
@@ -114,22 +245,56 @@ impl Scene<'_> {
             color: params.label_color,
             bold: false,
         };
+        // NOTE: The edge carrying the axis is chosen in each frame, and the
+        // labels placed on screen away from it: the tick labels just clear
+        // the tick marks, and the axis label just clears the farthest of them
+        let tick_size = label_style.fontsize * dpi / 72.0;
+        let tick_pad = to_pixels(TICK_LABEL_PAD);
+        let edge = |camera: &Camera| AxisEdge::seen_by(camera, i);
+        let mut tick_labels = Vec::new();
         for (value, label) in &ticks.major {
             let Some(t) = unit(*value) else {
                 continue;
             };
-            marks = marks.add(self.line(on_axis_edge(i, t, 0.0), on_axis_edge(i, t, TICK_LENGTH)));
-            group = group.add(self.label_at(
-                on_axis_edge(i, t, TICK_LABEL_DISTANCE),
-                label,
-                label_style,
-                dpi,
-            ));
+            marks = marks.add(self.line_at(|camera| {
+                let edge = edge(camera);
+                (
+                    camera.project(edge.at(t, 0.0)),
+                    camera.project(edge.at(t, TICK_LENGTH)),
+                )
+            }));
+            tick_labels.push((t, label, text_size(label, tick_size, false)));
+        }
+        let tick_clearance = |camera: &Camera| {
+            let (direction, per_unit) = edge(camera).outward(camera);
+            TICK_LENGTH * per_unit
+                + tick_pad
+                + tick_labels
+                    .iter()
+                    .map(|(_, _, size)| 2.0 * half_extent(*size, direction))
+                    .fold(0.0, f64::max)
+        };
+        for (t, label, size) in &tick_labels {
+            let at = |camera: &Camera| {
+                let edge = edge(camera);
+                let (direction, per_unit) = edge.outward(camera);
+                let distance = TICK_LENGTH * per_unit + tick_pad + half_extent(*size, direction);
+                push(camera.project(edge.at(*t, 0.0)), direction, distance)
+            };
+            group = group.add(self.label_at(at, label, label_style, dpi));
         }
         group = group.add(marks);
 
         if let Some(label) = axis.label() {
-            let at = on_axis_edge(i, 0.0, AXIS_LABEL_DISTANCE);
+            let size = label.style.fontsize * dpi / 72.0;
+            let extent = text_size(&label.text, size, label.style.bold);
+            let label_pad = to_pixels(AXIS_LABEL_PAD);
+            let at = |camera: &Camera| {
+                let edge = edge(camera);
+                let (direction, _) = edge.outward(camera);
+                let distance = tick_clearance(camera) + label_pad + half_extent(extent, direction);
+                push(camera.project(edge.at(0.0, 0.0)), direction, distance)
+            };
             group = group.add(self.label_at(at, &label.text, label.style, dpi));
         }
         group
@@ -137,43 +302,58 @@ impl Scene<'_> {
 
     /// A line between two points of the unit box, turning with the view.
     fn line(&self, a: Point3, b: Point3) -> Line {
-        let (start, end) = (self.camera.project(a), self.camera.project(b));
+        self.line_at(|camera| (camera.project(a), camera.project(b)))
+    }
+
+    /// A line between the two points `ends` gives for the camera, in
+    /// pixels, turning with the view.
+    fn line_at(&self, ends: impl Fn(&Camera) -> ((f64, f64), (f64, f64))) -> Line {
+        let (start, end) = ends(&self.camera);
         let mut line = Line::new()
             .set("x1", px(start.0))
             .set("y1", px(start.1))
             .set("x2", px(end.0))
             .set("y2", px(end.1));
         if let Some(turn) = &self.turn {
-            for (point, names) in [(a, ("x1", "y1")), (b, ("x2", "y2"))] {
-                for animation in turn.position(point, names, (0.0, 0.0)) {
-                    line = line.add(animation);
-                }
+            let starts = turn.place(("x1", "y1"), |camera| ends(camera).0);
+            let ends = turn.place(("x2", "y2"), |camera| ends(camera).1);
+            for animation in starts.into_iter().chain(ends) {
+                line = line.add(animation);
             }
         }
         line
     }
 
-    /// Text centered at a point of the unit box, turning with the view.
+    /// Text centered at `at` the camera, in pixels, turning with the view.
     fn label_at(
         &self,
-        at: Point3,
+        at: impl Fn(&Camera) -> (f64, f64),
         content: &RichText,
         style: TextStyle,
         dpi: f64,
     ) -> svg::node::element::Element {
         let size = style.fontsize * dpi / 72.0;
-        let (x, y) = self.camera.project(at);
+        let (x, y) = at(&self.camera);
         let placement =
             Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
         let mut element = text::draw(content, size, style.color, style.bold, placement);
-        let offset = text::position_offset(content, size, style.bold, placement);
+        let (dx, dy) = text::position_offset(content, size, style.bold, placement);
         if let Some(turn) = &self.turn {
-            for animation in turn.position(at, ("x", "y"), offset) {
+            let animations = turn.place(("x", "y"), |camera| {
+                let (x, y) = at(camera);
+                (x + dx, y + dy)
+            });
+            for animation in animations {
                 element.append(animation);
             }
         }
         element
     }
+}
+
+/// `point` moved `distance` pixels along the unit `direction`.
+fn push((x, y): (f64, f64), (dx, dy): (f64, f64), distance: f64) -> (f64, f64) {
+    (x + dx * distance, y + dy * distance)
 }
 
 #[cfg(test)]
@@ -210,5 +390,107 @@ mod tests {
         // NOTE: Four animated coordinates for each of the 12 edges at least
         assert!(svg.matches("<animate ").count() > 48);
         assert!(svg.contains("depth"));
+    }
+
+    #[test]
+    fn points_outward_in_every_view() {
+        for elevation in [0.0, 30.0, 90.0] {
+            for azimuth in (0..360).step_by(5) {
+                let projection = Projection3D {
+                    rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
+                    limits: [(0.0, 1.0); 3],
+                    scales: [Scale::Linear; 3],
+                    view: View {
+                        elevation,
+                        azimuth: azimuth as f64,
+                        rotation: None,
+                    },
+                };
+                let camera = projection.camera();
+                for i in 0..3 {
+                    let ((dx, dy), per_unit) = AxisEdge::seen_by(&camera, i).outward(&camera);
+                    assert!(
+                        (dx.hypot(dy) - 1.0).abs() < 1e-9,
+                        "{elevation} {azimuth} {i}"
+                    );
+                    assert!(per_unit >= 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clears_a_box_along_a_direction() {
+        assert_eq!(half_extent((40.0, 10.0), (1.0, 0.0)), 20.0);
+        assert_eq!(half_extent((40.0, 10.0), (0.0, -1.0)), 5.0);
+        let diagonal = std::f64::consts::FRAC_1_SQRT_2;
+        let extent = half_extent((40.0, 10.0), (diagonal, diagonal));
+        assert!((extent - 25.0 * diagonal).abs() < 1e-9);
+    }
+
+    #[test]
+    fn puts_the_axis_label_beyond_wider_tick_labels() {
+        let projection = |rotation| Projection3D {
+            rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
+            limits: [(0.0, 1.0), (0.0, 1.0), (0.0, 0.125)],
+            scales: [Scale::Linear; 3],
+            view: View {
+                rotation,
+                ..View::default()
+            },
+        };
+        let z_axis = |labels: [&str; 3]| {
+            let mut axis = Axis::default();
+            axis.set_ticks(vec![0.0, 0.05, 0.1]).set_tick_labels(labels);
+            axis.set_label("height");
+            axis
+        };
+        let default = Axis::default();
+        let label_x = |axis: &Axis| -> f64 {
+            let svg = render_frame(&projection(None), [&default, &default, axis], 72.0).to_string();
+            let at = svg.find("height").expect("the label is drawn");
+            let start = svg[..at].rfind(r#" x=""#).expect("the label has an x") + 4;
+            let end = start + svg[start..].find('"').unwrap();
+            svg[start..end].parse().unwrap()
+        };
+        let narrow = label_x(&z_axis(["0", "1", "2"]));
+        let wide = label_x(&z_axis(["0.00000", "0.05000", "0.10000"]));
+        // NOTE: The z axis is on the left in the default view
+        assert!(wide < narrow - 10.0, "{wide} {narrow}");
+        let axis = z_axis(["0", "1", "2"]);
+        let svg =
+            render_frame(&projection(Some(Rotation::default())), [&axis; 3], 72.0).to_string();
+        assert!(!svg.contains("NaN"));
+    }
+
+    #[test]
+    fn carries_the_axes_on_the_edges_facing_the_viewer() {
+        let camera = |azimuth: f64| {
+            Projection3D {
+                rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
+                limits: [(0.0, 1.0); 3],
+                scales: [Scale::Linear; 3],
+                view: View {
+                    azimuth,
+                    rotation: None,
+                    ..View::default()
+                },
+            }
+            .camera()
+        };
+        let middles = |azimuth| {
+            let camera = camera(azimuth);
+            [0, 1, 2].map(|i| AxisEdge::seen_by(&camera, i).middle)
+        };
+        // NOTE: matplotlib's default view
+        assert_eq!(
+            middles(-60.0),
+            [(0.0, -0.5, -0.5), (0.5, 0.0, -0.5), (-0.5, -0.5, 0.0)]
+        );
+        // NOTE: From the other side, the axes move to the edges now in front
+        assert_eq!(
+            middles(120.0),
+            [(0.0, 0.5, -0.5), (-0.5, 0.0, -0.5), (0.5, 0.5, 0.0)]
+        );
     }
 }

@@ -11,6 +11,8 @@ mod blocks;
 pub mod drawing;
 mod heatmap;
 mod heatmap3d;
+mod histogram;
+mod histogram3d;
 mod line;
 mod points;
 mod scatter;
@@ -29,6 +31,8 @@ pub use bar3d::{Bar3D, BarColor};
 pub use drawing::Drawing;
 pub use heatmap::Heatmap;
 pub use heatmap3d::Heatmap3D;
+pub use histogram::{Bins, Histogram, HistogramStyle, Statistic};
+pub use histogram3d::Histogram3D;
 pub use line::Line;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
 

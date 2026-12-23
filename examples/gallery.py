@@ -1,0 +1,121 @@
+"""The pictures at the top of the README, with the Python API: the same
+figures as `gallery.rs`, of other random samples.
+
+The 3D plots turn slowly when the SVG output is opened in a browser.
+Run with `uv run python examples/gallery.py`.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from pathlib import Path
+
+import sakz
+
+OUTPUT = Path(__file__).parent / "output"
+
+
+def normal(n: int, mean: float, deviation: float) -> list[float]:
+    return [random.gauss(mean, deviation) for _ in range(n)]
+
+
+def plots_2d() -> sakz.Figure:
+    fig, axs = sakz.subplots(2, 3, size=(15, 8.5))
+    (lines, scatter, bars), (histograms, heatmap, logarithmic) = axs
+    # No figure title, so little margin; room between the rows for the x labels
+    fig.subplots_adjust(left=0.06, right=0.96, bottom=0.08, top=0.95, row_spacing=0.3)
+
+    x = [i * 4 * math.pi / 200 for i in range(201)]
+    damped = [math.exp(-v / 8) for v in x]
+    lines.line(x, [math.sin(v) * d for v, d in zip(x, damped)], label=r"$e^{-x/8} \sin x$")
+    lines.line(x, [math.cos(v) * d for v, d in zip(x, damped)], linestyle="--",
+               label=r"$e^{-x/8} \cos x$")
+    lines.line(x, damped, color="gray", linestyle=":")
+    lines.set_title("Lines")
+    lines.set_label(x="$x$")
+    lines.legend()
+
+    x, y = normal(300, 0, 1), normal(300, 0, 1)
+    points = scatter.scatter(x, y, values=[math.hypot(a, b) for a, b in zip(x, y)],
+                             colormap="viridis", size=25, edgecolors="white", linewidths=0.5)
+    fig.colorbar(points, label="distance")
+    scatter.set_aspect("equal")
+    scatter.set_title("Scatter, colored by value")
+
+    fruits = ["apple", "banana", "cherry", "grape"]
+    for i, (year, sales) in enumerate([(2024, [12, 7, 5, 9]), (2025, [14, 9, 4, 11])]):
+        bars.bar(fruits, sales, width=0.4, offset=0.4 * i - 0.2, label=str(year))
+    bars.set_title("Bars")
+    bars.set_label(y="sales")
+    bars.legend(location="upper right")
+
+    edges = [140 + 2.5 * i for i in range(25)]
+    for values, label in [(normal(1000, 170, 8), "before"), (normal(1000, 178, 6), "after")]:
+        histograms.histogram(values, bins=edges, alpha=0.6, edgecolor="white", label=label)
+    histograms.set_title("Histograms")
+    histograms.set_label(x="height [cm]")
+    histograms.legend()
+
+    visitors = [[12, 15, 11, 18, 25], [30, 28, 33, 31, 42], [22, 19, 24, 27, 38]]
+    cells = heatmap.heatmap(["Mon", "Tue", "Wed", "Thu", "Fri"], ["morning", "noon", "evening"],
+                            visitors, colormap="magma", edgecolor="white", linewidth=2,
+                            annotate=True)
+    fig.colorbar(cells, label="visitors")
+    heatmap.set_title("Heatmap, with values in the cells")
+
+    x = [10 ** (i / 5) for i in range(21)]
+    for power, marker in [(1, "o"), (1.5, "s"), (2, "^")]:
+        logarithmic.line(x, [v**power for v in x], marker=marker, markerfacecolor="white",
+                         label=f"$x^{{{power}}}$")
+    logarithmic.set_scale(x="log", y="log")
+    logarithmic.set_title("Log scales")
+    logarithmic.legend(location="upper left")
+    return fig
+
+
+def plots_3d() -> sakz.Figure:
+    fig, axs = sakz.subplots(1, 4, size=(16, 4))
+    helix, bars, histogram, heatmap = axs
+    # 3D axes are square, so a strip of them needs little margin
+    fig.subplots_adjust(left=0.03, right=0.97, bottom=0.04, top=0.9, column_spacing=0.15)
+
+    t = [i * 6 * math.pi / 60 for i in range(61)]
+    x, y = [math.cos(v) for v in t], [math.sin(v) for v in t]
+    helix.line(x, y, t, color="gray", zorder=0.5)
+    helix.scatter(x, y, t, values=t, colormap="viridis", size=18, edgecolors="none")
+    helix.set_title("Line and scatter")
+
+    columns, rows = list(range(4)), list(range(3))
+    heights = [[2 + math.sin(i / 2) * math.cos(j / 2) * 2 + j * 0.5 for i in columns] for j in rows]
+    bars.bar3d(columns, rows, heights, width=0.7, depth=0.7, colormap="plasma")
+    bars.set_title("Bars")
+
+    x = normal(2000, 0, 1)
+    y = [0.8 * v + noise for v, noise in zip(x, normal(2000, 0, 0.6))]
+    histogram.histogram(x, y, bins=6, x_range=(-3, 3), y_range=(-3, 3), colormap="viridis")
+    histogram.set_title("Histogram")
+
+    grid = [0, 1, 2]
+    values = [[[math.exp(-((i - 1) ** 2 + (j - 1) ** 2 + (k - 1) ** 2) / 2) for i in grid]
+               for j in grid] for k in grid]
+    heatmap.heatmap(grid, grid, grid, values, size=0.6, colormap="viridis")
+    heatmap.set_title("Heatmap")
+
+    # A position every 10 degrees turns as smoothly as the default every 5,
+    # in an SVG half the size
+    for ax in axs:
+        ax.set_rotation(frames=36)
+    return fig
+
+
+def main() -> None:
+    random.seed(0)
+    OUTPUT.mkdir(exist_ok=True)
+    for name, fig in [("gallery_2d", plots_2d()), ("gallery_3d", plots_3d())]:
+        fig.save(OUTPUT / f"{name}_py.svg")
+        fig.save(OUTPUT / f"{name}_py.png")
+
+
+if __name__ == "__main__":
+    main()
