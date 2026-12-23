@@ -7,6 +7,16 @@
 
 Fast and simple plotting library.
 
+<!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io -->
+<p>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/line.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/line.png" alt="Line plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/scatter.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/scatter.png" alt="Scatter plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/bar.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/bar.png" alt="Bar plots" width="49%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/heatmap.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/heatmap.png" alt="Heatmaps" width="49%"></a>
+</p>
+
+Each picture links to the example that draws it.
+
 ## Installation
 
 ```shell
@@ -89,9 +99,11 @@ with c.scope(shift=(5, 0), rotate=30, color="red"):                       # \beg
 c.save("picture.svg")
 ```
 
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A picture drawn with sakz.tikz" width="60%"></a>
+
 `--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.horizontal_then_vertical` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
 
-Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](examples/tikz.rs).
+Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.rs).
 
 ### Rust
 
@@ -118,7 +130,7 @@ fn main() -> sakz::Result<()> {
 }
 ```
 
-More examples are in [`examples/`](examples). Run the Rust ones with `cargo run --example line`, and the Python ones with `uv run python examples/line.py`.
+More examples are in [`examples/`](https://github.com/KaoruNishikawa/sakz/tree/main/examples). Run the Rust ones with `cargo run --example line`, and the Python ones with `uv run python examples/line.py`.
 
 ## Development
 
