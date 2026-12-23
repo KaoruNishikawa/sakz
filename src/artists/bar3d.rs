@@ -4,7 +4,7 @@ use super::blocks::{self, Block};
 use super::{paint, polyline_d, span, Artist, RenderContext};
 use crate::projection::{Point3, Projection3D};
 use crate::style::{Color, ColorMapping, Colormap, TAB10};
-use crate::transform::{DataLimits, Scale};
+use crate::transform::{DataLimits, Interval, Scale};
 
 /// How the bars of a [`Bar3D`] are colored.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,13 +35,11 @@ pub enum BarColor {
 /// NaN, are left out.
 #[derive(Clone, Debug)]
 pub struct Bar3D {
-    x: Vec<f64>,
-    y: Vec<f64>,
-    /// Rows of heights, one for each y, with one height for each x.
+    footprint: Footprint,
+    /// Rows of heights, one for each row of the footprint, with one height
+    /// for each column.
     heights: Vec<Vec<f64>>,
     bottom: f64,
-    width: f64,
-    depth: f64,
     color: BarColor,
     color_scale: Scale,
     color_range: (Option<f64>, Option<f64>),
@@ -83,13 +81,22 @@ impl Bar3D {
                 row.len()
             );
         }
-        Self {
+        let footprint = Footprint::Centered {
             x,
             y,
-            heights,
-            bottom: 0.0,
             width: 0.8,
             depth: 0.8,
+        };
+        Self::with_footprint(footprint, heights)
+    }
+
+    /// Bars `heights[j][i]` high on `footprint`, which has a row for each
+    /// row of `heights` and a column for each height in it.
+    pub(crate) fn with_footprint(footprint: Footprint, heights: Vec<Vec<f64>>) -> Self {
+        Self {
+            footprint,
+            heights,
+            bottom: 0.0,
             color: BarColor::Single(TAB10[0]),
             color_scale: Scale::Linear,
             color_range: (None, None),
@@ -104,7 +111,7 @@ impl Bar3D {
 
     /// The number of bars, one for each point of the grid.
     pub fn len(&self) -> usize {
-        self.x.len() * self.y.len()
+        self.heights.iter().map(Vec::len).sum()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -113,14 +120,24 @@ impl Bar3D {
 
     /// Size of each bar along x, in data units. Default `0.8`.
     pub fn width(&mut self, width: f64) -> &mut Self {
-        self.width = width.max(0.0);
+        if let Footprint::Centered { width: w, .. } = &mut self.footprint {
+            *w = width.max(0.0);
+        }
         self
     }
 
     /// Size of each bar along y, in data units. Default `0.8`.
     pub fn depth(&mut self, depth: f64) -> &mut Self {
-        self.depth = depth.max(0.0);
+        if let Footprint::Centered { depth: d, .. } = &mut self.footprint {
+            *d = depth.max(0.0);
+        }
         self
+    }
+
+    /// Replace the bars with `heights[j][i]` high ones on `footprint`.
+    pub(crate) fn set_bars(&mut self, footprint: Footprint, heights: Vec<Vec<f64>>) {
+        self.footprint = footprint;
+        self.heights = heights;
     }
 
     /// Where every bar starts on z. Default `0`.
@@ -196,27 +213,23 @@ impl Bar3D {
         self
     }
 
-    /// The bars that can be shown: their column, row and height.
-    fn bars(&self) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
+    /// The bars that can be shown on `scales`: two opposite corners of each,
+    /// in data coordinates, and its height.
+    fn bars(&self, scales: [Scale; 3]) -> impl Iterator<Item = (Point3, Point3, f64)> + '_ {
         self.heights.iter().enumerate().flat_map(move |(j, row)| {
-            row.iter()
-                .enumerate()
-                .filter(move |(i, h)| {
-                    h.is_finite() && self.x[*i].is_finite() && self.y[j].is_finite()
-                })
-                .map(move |(i, h)| (i, j, *h))
+            row.iter().enumerate().filter_map(move |(i, &h)| {
+                if !h.is_finite() {
+                    return None;
+                }
+                let ((x0, x1), (y0, y1)) = self.footprint.extent(i, j, scales)?;
+                Some(((x0, y0, self.bottom), (x1, y1, self.bottom + h), h))
+            })
         })
     }
 
-    /// Two opposite corners of the bar at column `i` and row `j`, `h` high,
-    /// in data coordinates.
-    fn corners(&self, i: usize, j: usize, h: f64) -> (Point3, Point3) {
-        let (x, y) = (self.x[i], self.y[j]);
-        let (hw, hd) = (self.width / 2.0, self.depth / 2.0);
-        (
-            (x - hw, y - hd, self.bottom),
-            (x + hw, y + hd, self.bottom + h),
-        )
+    /// The heights of the bars, for colors, which do not depend on scales.
+    fn shown_heights(&self) -> impl Iterator<Item = f64> + '_ {
+        self.bars([Scale::Linear; 3]).map(|(_, _, h)| h)
     }
 
     fn mapping(&self) -> Option<ColorMapping> {
@@ -226,7 +239,7 @@ impl Bar3D {
         Some(ColorMapping::new(
             colormap.clone(),
             self.color_scale,
-            self.bars().map(|(_, _, h)| h),
+            self.shown_heights(),
             self.color_range,
         ))
     }
@@ -256,9 +269,8 @@ impl Bar3D {
             };
             projection.unit_point((fix(x, 0), fix(y, 1), fix(z, 2)))
         };
-        self.bars()
-            .filter_map(|(i, j, h)| {
-                let (a, b) = self.corners(i, j, h);
+        self.bars(projection.scales)
+            .filter_map(|(a, b, h)| {
                 let (a, b) = (unit(a)?, unit(b)?);
                 Some(Block {
                     lo: (a.0.min(b.0), a.1.min(b.1), a.2.min(b.2)),
@@ -278,10 +290,64 @@ impl Bar3D {
     }
 }
 
+/// Where the bars of a [`Bar3D`] stand on the xy-plane.
+#[derive(Clone, Debug)]
+pub(crate) enum Footprint {
+    /// Centered at each point `(x[i], y[j])`, `width` by `depth` in data
+    /// units.
+    Centered {
+        x: Vec<f64>,
+        y: Vec<f64>,
+        width: f64,
+        depth: f64,
+    },
+    /// Within each bin between consecutive edges, taking `size` of the bin
+    /// in each direction around its center, on the scales of the axes.
+    Bins {
+        x_edges: Vec<f64>,
+        y_edges: Vec<f64>,
+        size: f64,
+    },
+}
+
+impl Footprint {
+    /// The extent along x and y of the bar at column `i` and row `j`, or
+    /// `None` if it cannot be placed on `scales`.
+    fn extent(&self, i: usize, j: usize, scales: [Scale; 3]) -> Option<(Interval, Interval)> {
+        match self {
+            Footprint::Centered { x, y, width, depth } => {
+                let (x, y) = (x[i], y[j]);
+                if !x.is_finite() || !y.is_finite() {
+                    return None;
+                }
+                let (hw, hd) = (width / 2.0, depth / 2.0);
+                Some(((x - hw, x + hw), (y - hd, y + hd)))
+            }
+            Footprint::Bins {
+                x_edges,
+                y_edges,
+                size,
+            } => {
+                let shrink = |lo: f64, hi: f64, scale: Scale| {
+                    if !scale.is_valid(lo) || !scale.is_valid(hi) {
+                        return None;
+                    }
+                    let (lo, hi) = (scale.forward(lo), scale.forward(hi));
+                    let (center, half) = ((lo + hi) / 2.0, (hi - lo) * size / 2.0);
+                    Some((scale.inverse(center - half), scale.inverse(center + half)))
+                };
+                Some((
+                    shrink(x_edges[i], x_edges[i + 1], scales[0])?,
+                    shrink(y_edges[j], y_edges[j + 1], scales[1])?,
+                ))
+            }
+        }
+    }
+}
+
 impl Artist for Bar3D {
     fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits> {
-        let corners: Vec<(Point3, Point3)> =
-            self.bars().map(|(i, j, h)| self.corners(i, j, h)).collect();
+        let corners: Vec<(Point3, Point3)> = self.bars(scales).map(|(a, b, _)| (a, b)).collect();
         // NOTE: Each axis on its own, so that a base that cannot be shown,
         // as zero on a log scale, still leaves the width of the bar
         let axis = |pick: fn(Point3) -> f64, scale: Scale| {
@@ -308,8 +374,8 @@ impl Artist for Bar3D {
     fn legend_handle(&self, ctx: &RenderContext, center: (f64, f64), length: f64) -> Option<Group> {
         let mapping = self.mapping();
         let color = self
-            .bars()
-            .find_map(|(_, _, h)| self.color_of(h, mapping.as_ref()))?;
+            .shown_heights()
+            .find_map(|h| self.color_of(h, mapping.as_ref()))?;
         let (x, y) = center;
         let (hw, hh) = (length / 2.0, length * 0.35 / 2.0);
         let d = polyline_d([[

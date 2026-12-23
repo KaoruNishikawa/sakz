@@ -35,7 +35,7 @@ mod ticks;
 
 pub use artists::{
     Artist, Bar, Bar3D, BarColor, BarOrientation, Bins, EdgeColor, FaceColor, Heatmap, Heatmap3D,
-    Histogram, HistogramStyle, Line, Scatter, Statistic,
+    Histogram, Histogram3D, HistogramStyle, Line, Scatter, Statistic,
 };
 pub use axes::{Aspect, Axes};
 pub use axis::{Axis, AxisName, TickDirection, TickStyle};

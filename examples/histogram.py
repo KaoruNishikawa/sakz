@@ -1,6 +1,7 @@
 """Histograms with the Python API: the same figure as `histogram.rs`, of
 other random samples.
 
+The 3D histograms turn slowly when the SVG output is opened in a browser.
 Run with `uv run python examples/histogram.py`.
 """
 
@@ -21,8 +22,8 @@ def normal(n: int, mean: float, deviation: float) -> list[float]:
 
 def main() -> None:
     random.seed(0)
-    fig, axs = sakz.subplots(2, 2, size=(12, 9))
-    (samples, density), (logarithmic, cumulative) = axs
+    fig, axs = sakz.subplots(2, 3, size=(15, 9))
+    (samples, density, joint), (logarithmic, cumulative, apart) = axs
     fig.set_title("sakz histograms", fontsize=16)
     fig.subplots_adjust(row_spacing=0.35)  # room between the rows for the x labels
 
@@ -59,6 +60,20 @@ def main() -> None:
     cumulative.set_title("Cumulative steps, horizontal")
     cumulative.set_label(x="fraction at or below", y="height [cm]")
     cumulative.legend(location="lower right")
+
+    # Points (x[k], y[k]) in a grid of bins, a bar on each bin with points in it
+    x = normal(3000, 0, 1)
+    y = [0.8 * v + noise for v, noise in zip(x, normal(3000, 0, 0.6))]
+    bars = joint.histogram(x, y, bins=12, x_range=(-3, 3), y_range=(-3, 3), colormap="viridis")
+    fig.colorbar(bars, label="count")
+    joint.set_title("3D histogram of two variables")
+    joint.set_label(x="x", y="y")
+
+    # Bins set along each axis on its own, as a fraction of all
+    apart.histogram(before, after, x_bins=6, y_bins=[150, 170, 175, 180, 200],
+                    statistic="fraction", size=1, color="tab:orange", edgecolor="black")
+    apart.set_title("Fractions, in bins set along x and y apart")
+    apart.set_label(x="before", y="after")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "histogram_py.svg")

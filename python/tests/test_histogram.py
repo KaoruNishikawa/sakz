@@ -98,3 +98,68 @@ class TestHistogram:
     def test_rejects_invalid_arguments(self, ax, kwargs, message):
         with pytest.raises(ValueError, match=message):
             ax.histogram([1, 2, 3], **kwargs)
+
+
+class TestHistogram3D:
+    def test_returns_the_histogram(self, fig_ax):
+        fig, ax = fig_ax
+        histogram = ax.histogram([0, 1, 2], [0, 1, 2], bins=3, label="points")
+        assert isinstance(histogram, sakz.Histogram3D)
+        assert len(histogram) == 9
+        assert histogram.get_label() == "points"
+        assert repr(histogram) == "<Histogram3D of 3 by 3 bins>"
+        assert "<animate" in fig.to_svg()
+
+    def test_counts_as_numpy(self, ax):
+        rng = np.random.default_rng(3)
+        x, y = rng.normal(size=500), rng.uniform(size=500)
+        weights = rng.uniform(size=500)
+        histogram = ax.histogram(x, y, x_bins=6, y_bins=[0, 0.3, 0.5, 1], weights=weights,
+                                 statistic="density")
+        density, x_edges, y_edges = np.histogram2d(
+            x, y, bins=[6, [0, 0.3, 0.5, 1]], weights=weights, density=True
+        )
+        assert histogram.get_x_edges() == pytest.approx(x_edges)
+        assert histogram.get_y_edges() == pytest.approx(y_edges)
+        # NOTE: numpy's rows are along x; ours along y
+        assert np.array(histogram.get_heights()) == pytest.approx(density.T)
+
+    def test_spans_every_bin(self, ax):
+        ax.histogram([0.5, 3.5], [0.5, 0.5], bins=[0, 1, 2, 3, 4])
+        assert ax.get_limits("x") == pytest.approx((0, 4))
+        assert ax.get_limits("y") == pytest.approx((0, 4))
+
+    def test_colors_by_height(self, fig_ax):
+        fig, ax = fig_ax
+        histogram = ax.histogram([0, 1, 1], [0, 1, 1], bins=2, colormap="viridis", animate=False)
+        fig.colorbar(histogram, label="count")
+        histogram.set_color_range(0, 4)
+        assert "<animate" not in fig.to_svg()
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"cumulative": True}, "'cumulative' only applies to histograms of values"),
+            ({"range": (0, 1)}, "give x_range and y_range"),
+            ({"bins": 2, "x_bins": 3}, "'bins' sets the bins along both x and y"),
+            ({"x_bins": 0}, "x_bins must be at least 1"),
+            ({"y_bins": [1.0, 0.0]}, "the edges of y_bins must be finite and increase"),
+            ({"x_bins": [0, 1], "x_range": (0, 1)}, "'x_range' only applies"),
+            ({"bins": [0, 1], "bin_scale": "log"}, "'bin_scale' only applies"),
+            ({"size": 2}, "size must be within 0..1"),
+            ({"weights": [1]}, "one weight for each value"),
+        ],
+    )
+    def test_rejects_invalid_arguments(self, ax, kwargs, message):
+        with pytest.raises(ValueError, match=message):
+            ax.histogram([1, 2, 3], [1, 2, 3], **kwargs)
+
+    def test_rejects_3d_arguments_for_values(self, ax):
+        with pytest.raises(ValueError, match="'size' only applies to 3D histograms"):
+            ax.histogram([1, 2, 3], size=0.5)
+
+    def test_rejects_other_numbers_of_arrays(self, ax):
+        with pytest.raises(TypeError, match="takes \\(values\\) or \\(x, y\\), got 3 arrays"):
+            ax.histogram([1], [2], [3])
+        with pytest.raises(ValueError, match="x and y must have the same length"):
+            ax.histogram([1], [2, 3])

@@ -35,7 +35,8 @@ impl From<Error> for PyErr {
 mod _sakz {
     #[pymodule_export]
     use super::artists::{
-        PyBar, PyBar3D, PyColorbar, PyHeatmap, PyHeatmap3D, PyHistogram, PyLine, PyScatter,
+        PyBar, PyBar3D, PyColorbar, PyHeatmap, PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine,
+        PyScatter,
     };
     #[pymodule_export]
     use super::axes::PyAxes;

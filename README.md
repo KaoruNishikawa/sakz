@@ -78,12 +78,13 @@ ax.heatmap(["Mon", "Tue", "Wed"], ["AM", "PM"], [[1, 2, 3], [4, 5, 6]], annotate
 ax3d.heatmap([0, 1], [0, 1], [0, 1], values, size=0.5)  # values[k][j][i] at (x[i], y[j], z[k])
 ```
 
-`histogram` sorts values into bins: a number of bins, spaced evenly over the range of the data or `range=`, or their edges. `bin_scale="log"` spaces them evenly on a log scale. `statistic=` is `"count"`, `"fraction"` or `"density"`, and `style=` is `"bars"`, `"filled"` or `"step"`:
+`histogram` sorts values into bins: a number of bins, spaced evenly over the range of the data or `range=`, or their edges. `bin_scale="log"` spaces them evenly on a log scale. `statistic=` is `"count"`, `"fraction"` or `"density"`, and `style=` is `"bars"`, `"filled"` or `"step"`. Pass `x, y` for a 3D histogram, of 3D bars over a grid of bins:
 
 ```python
 ax.histogram(values, bins=30, statistic="density", alpha=0.5, label="samples")
 ax.histogram(sizes, bins=[1, 10, 100, 1000], cumulative=True, style="step")
 print(ax.histogram(values).get_heights())  # the height of each bin
+ax3d.histogram(x, y, bins=12, colormap="viridis")  # or x_bins=..., y_bins=... for each axis
 ```
 
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.

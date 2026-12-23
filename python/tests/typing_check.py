@@ -60,6 +60,10 @@ def check_axes() -> None:
     assert_type(histogram, sakz.Histogram)
     assert_type(histogram.get_heights(), list[float])
     assert_type(ax.histogram([1, 2], bins=4, bin_scale="log", orientation="horizontal"), sakz.Histogram)
+    joint = ax.histogram([1, 2], [3, 4], x_bins=4, y_bins=[0, 2, 4], colormap="viridis")
+    assert_type(joint, sakz.Histogram3D)
+    assert_type(joint.get_heights(), list[list[float]])
+    assert_type(fig.colorbar(joint), sakz.Colorbar)
 
 
 def check_rejected() -> None:
@@ -72,7 +76,8 @@ def check_rejected() -> None:
     ax.scatter([1, 2], [3, 4], 10)  # type: ignore[arg-type]
     ax.bar([1, 2], [3, 4], 0.5)  # type: ignore[call-arg]
     ax.line(x=[1, 2], y=[3, 4])  # type: ignore[call-overload]
-    ax.histogram([1, 2], style="bar")  # type: ignore[arg-type]
+    ax.histogram([1, 2], style="bar")  # type: ignore[call-overload]
+    ax.histogram([1, 2], [3, 4], cumulative=True)  # type: ignore[call-overload]
 
 
 def check_preview() -> None:

@@ -1,6 +1,7 @@
 //! Histograms: overlapping samples, a density with the curve it estimates,
-//! bins on a log scale, and cumulative steps. Run with
-//! `cargo run --example histogram`.
+//! bins on a log scale, cumulative steps, and 3D histograms of two
+//! variables, which turn slowly when the SVG output is opened in a browser.
+//! Run with `cargo run --example histogram`.
 
 use std::f64::consts::PI;
 
@@ -22,14 +23,14 @@ fn main() -> sakz::Result<()> {
     };
 
     let mut fig = Figure::new();
-    fig.set_size_inches(12.0, 9.0);
+    fig.set_size_inches(15.0, 9.0);
     fig.set_title("sakz histograms").fontsize(16.0);
     // NOTE: Room between the rows for the x labels
     fig.subplots_adjust(SubplotLayout {
         row_spacing: 0.35,
         ..SubplotLayout::default()
     });
-    let axes = fig.subplots(2, 2);
+    let axes = fig.subplots(2, 3);
 
     let (before, after) = (normal(1000, 170.0, 8.0), normal(1000, 178.0, 6.0));
     let ax = &mut axes[0];
@@ -69,7 +70,7 @@ fn main() -> sakz::Result<()> {
     ax.legend();
 
     // NOTE: Bins of the same width on a log scale, each spanning one factor
-    let ax = &mut axes[2];
+    let ax = &mut axes[3];
     let sizes: Vec<f64> = normal(3000, 1.0, 0.6)
         .into_iter()
         .map(|v| 10f64.powf(v))
@@ -87,8 +88,8 @@ fn main() -> sakz::Result<()> {
     ax.axis(AxisName::Y).set_label("count");
     ax.set_title("Bins on a log scale");
 
-    let ax = &mut axes[3];
-    for (values, label) in [(before, "before"), (after, "after")] {
+    let ax = &mut axes[4];
+    for (values, label) in [(before.clone(), "before"), (after.clone(), "after")] {
         ax.histogram(values)
             .bins(50)
             .range(140.0, 200.0)
@@ -103,6 +104,38 @@ fn main() -> sakz::Result<()> {
     ax.axis(AxisName::X).set_label("fraction at or below");
     ax.axis(AxisName::Y).set_label("height [cm]");
     ax.legend().location(LegendLocation::LowerRight);
+
+    // NOTE: Points (x[k], y[k]) in a grid of bins, a bar on each bin with
+    // points in it
+    let x = normal(3000, 0.0, 1.0);
+    let y: Vec<f64> = x
+        .iter()
+        .zip(normal(3000, 0.0, 0.6))
+        .map(|(x, noise)| 0.8 * x + noise)
+        .collect();
+    let ax = &mut axes[2];
+    ax.histogram3d(x, y)
+        .bins(12)
+        .x_range(-3.0, 3.0)
+        .y_range(-3.0, 3.0)
+        .colormap("viridis");
+    ax.colorbar(0).set_label("count");
+    ax.set_title("3D histogram of two variables");
+    ax.axis(AxisName::X).set_label("x");
+    ax.axis(AxisName::Y).set_label("y");
+
+    // NOTE: Bins set along each axis on its own, as a fraction of all
+    let ax = &mut axes[5];
+    ax.histogram3d(before, after)
+        .x_bins(6)
+        .y_bins(vec![150.0, 170.0, 175.0, 180.0, 200.0])
+        .statistic(Statistic::Fraction)
+        .size(1.0)
+        .color("tab:orange")
+        .edgecolor("black");
+    ax.set_title("Fractions, in bins set along x and y apart");
+    ax.axis(AxisName::X).set_label("before");
+    ax.axis(AxisName::Y).set_label("after");
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/histogram.svg")?;

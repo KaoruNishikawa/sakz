@@ -129,10 +129,14 @@ class Figure:
         row_spacing: float | None = None,
     ) -> None: ...
     def colorbar(
-        self, mappable: Scatter | Bar3D | Heatmap | Heatmap3D, *, label: str | None = None
+        self,
+        mappable: Scatter | Bar3D | Heatmap | Heatmap3D | Histogram3D,
+        *,
+        label: str | None = None,
     ) -> Colorbar:
         """A colorbar for the colors of a scatter plot colored by values, 3D
-        bars colored by height, or a heatmap, to the right of its axes."""
+        bars or a 3D histogram colored by height, or a heatmap, to the right
+        of its axes."""
     def save(
         self,
         file: str | os.PathLike[str] | _SupportsWrite,
@@ -417,6 +421,7 @@ class Axes:
         zorder: float | None = None,
         animate: bool | None = None,
     ) -> Heatmap3D: ...
+    @overload
     def histogram(
         self,
         values: Floats,
@@ -439,21 +444,59 @@ class Axes:
         zorder: float | None = None,
     ) -> Histogram:
         """A histogram of `values`: the values sorted into bins, with a bar for
-        each bin as high as the number of values in it.
+        each bin as high as the number of values in it. Given `x` and `y`
+        instead, a 3D histogram of the points `(x[k], y[k])`: a 3D bar on
+        each bin of a grid.
 
         `bins` is a number of bins of the same width, spaced evenly on
         `bin_scale` over `range` or the range of the data, or the edges of the
         bins. `weights` are what each value adds to its bin instead of 1.
         `statistic` is what the heights show: "count", "fraction" of the
-        values, or "density", the fraction per unit of width. `cumulative`
-        makes each bin hold all the values up to its upper edge.
-        `orientation` is "vertical", with bins on x, or "horizontal", and
-        `style` is "bars", "filled" or "step", an outline alone in `color`.
+        values, or "density", the fraction per unit of width, or of area in
+        3D. `cumulative` makes each bin hold all the values up to its upper
+        edge. `orientation` is "vertical", with bins on x, or "horizontal",
+        and `style` is "bars", "filled" or "step", an outline alone in
+        `color`.
+
+        In 3D, `bins` sets the bins along both x and y, and `x_bins` and
+        `y_bins` each along one; `x_range` and `y_range` are the ranges they
+        cover. `size` is how much of its bin each bar takes, and `colormap`,
+        `color_scale`, `color_range`, `shade` and `animate` are as for
+        `bar3d`.
 
         Values that cannot be shown, such as NaN, and values outside the bins
-        are left out. Each bin holds the values from its lower edge up to its
-        upper one, and the last also those on its upper edge.
+        are left out, and in 3D so are empty bins. Each bin holds the values
+        from its lower edge up to its upper one, and the last also those on
+        its upper edge.
         """
+    @overload
+    def histogram(
+        self,
+        x: Floats,
+        y: Floats,
+        /,
+        *,
+        bins: int | Floats | None = None,
+        x_bins: int | Floats | None = None,
+        y_bins: int | Floats | None = None,
+        bin_scale: ScaleName | None = None,
+        x_range: tuple[float, float] | None = None,
+        y_range: tuple[float, float] | None = None,
+        weights: Floats | None = None,
+        statistic: Statistic = "count",
+        size: float = 0.8,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        shade: bool = True,
+        edgecolor: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Histogram3D: ...
     def set_limits(
         self,
         *,
@@ -603,6 +646,25 @@ class Histogram:
     def get_label(self) -> str | None: ...
     def set_label(self, label: str) -> None: ...
     def set_color(self, color: ColorLike) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Histogram3D:
+    """A 3D histogram, returned by `Axes.histogram` given x and y."""
+
+    def get_x_edges(self) -> list[float]:
+        """The edges of the bins along x, one more than there are bins."""
+    def get_y_edges(self) -> list[float]:
+        """The edges of the bins along y, one more than there are bins."""
+    def get_heights(self) -> list[list[float]]:
+        """The height of each bin: a row for each bin along y, with a height
+        for each bin along x."""
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...

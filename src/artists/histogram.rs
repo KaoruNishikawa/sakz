@@ -29,6 +29,75 @@ impl Default for Bins {
     }
 }
 
+impl Bins {
+    /// Panic unless there are bins, with edges that increase.
+    pub(super) fn check(&self) {
+        match self {
+            Bins::Count { count, .. } => assert!(*count > 0, "bins must have at least 1 bin"),
+            Bins::Edges(edges) => {
+                assert!(edges.len() >= 2, "bins must have at least 2 edges");
+                assert!(
+                    edges.iter().all(|e| e.is_finite()) && edges.windows(2).all(|w| w[0] < w[1]),
+                    "the edges of bins must be finite and increase, got {edges:?}"
+                );
+            }
+        }
+    }
+
+    /// The scale values must be valid on to be binned.
+    pub(super) fn scale(&self) -> Scale {
+        match self {
+            Bins::Count { scale, .. } => *scale,
+            Bins::Edges(_) => Scale::Linear,
+        }
+    }
+
+    /// The edges of the bins: given, or spaced evenly on their scale over
+    /// `range` or the span of `values`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range cannot be shown on the scale.
+    pub(super) fn edges(
+        &self,
+        range: Option<Interval>,
+        values: impl Iterator<Item = f64>,
+    ) -> Vec<f64> {
+        let (count, scale) = match self {
+            Bins::Count { count, scale } => (*count, *scale),
+            Bins::Edges(edges) => return edges.clone(),
+        };
+        let (min, max) = range.unwrap_or_else(|| {
+            span(&mut values.filter(|v| scale.is_valid(*v)), scale).unwrap_or(match scale {
+                Scale::Linear => (0.0, 1.0),
+                Scale::Log => (1.0, 10.0),
+            })
+        });
+        assert!(
+            scale.is_valid(min),
+            "range must be shown on the scale of the bins, got ({min}, {max}) on {scale:?}"
+        );
+        if min == max {
+            // NOTE: One value; a bin of 1 around it in scale space
+            let center = scale.forward(min);
+            let (lo, step) = (center - 0.5, 1.0 / count as f64);
+            return (0..=count)
+                .map(|i| scale.inverse(lo + step * i as f64))
+                .collect();
+        }
+        let (lo, hi) = (scale.forward(min), scale.forward(max));
+        let step = (hi - lo) / count as f64;
+        // NOTE: The ends exactly at the range, so that its ends fall in the bins
+        (0..=count)
+            .map(|i| match i {
+                0 => min,
+                _ if i == count => max,
+                _ => scale.inverse(lo + step * i as f64),
+            })
+            .collect()
+    }
+}
+
 impl From<usize> for Bins {
     /// `count` bins of the same width.
     fn from(count: usize) -> Self {
@@ -208,16 +277,7 @@ impl Histogram {
     /// Panics if there are no bins, or if the edges do not increase.
     pub fn bins(&mut self, bins: impl Into<Bins>) -> &mut Self {
         let bins = bins.into();
-        match &bins {
-            Bins::Count { count, .. } => assert!(*count > 0, "bins must have at least 1 bin"),
-            Bins::Edges(edges) => {
-                assert!(edges.len() >= 2, "bins must have at least 2 edges");
-                assert!(
-                    edges.iter().all(|e| e.is_finite()) && edges.windows(2).all(|w| w[0] < w[1]),
-                    "the edges of bins must be finite and increase, got {edges:?}"
-                );
-            }
-        }
+        bins.check();
         self.bins = bins;
         self.count();
         self
@@ -230,11 +290,7 @@ impl Histogram {
     ///
     /// Panics unless `min < max`, both finite.
     pub fn range(&mut self, min: f64, max: f64) -> &mut Self {
-        assert!(
-            min.is_finite() && max.is_finite() && min < max,
-            "range must be finite with min < max, got ({min}, {max})"
-        );
-        self.range = Some((min, max));
+        self.range = Some(checked_range(min, max));
         self.count();
         self
     }
@@ -331,33 +387,26 @@ impl Histogram {
     }
 
     /// The values with their weights, of those that can be binned.
-    fn weighted(&self, scale: Scale) -> impl Iterator<Item = (f64, f64)> + '_ {
-        let weight = |i: usize| self.weights.as_ref().map_or(1.0, |w| w[i]);
+    fn weighted(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let scale = self.bins.scale();
         self.values
             .iter()
             .enumerate()
-            .map(move |(i, &v)| (v, weight(i)))
+            .map(|(i, &v)| (v, weight(self.weights.as_deref(), i)))
             .filter(move |(v, w)| scale.is_valid(*v) && w.is_finite())
     }
 
     /// Compute the edges and heights of the bins.
     fn count(&mut self) {
-        self.edges = match &self.bins {
-            Bins::Count { count, scale } => self.even_edges(*count, *scale),
-            Bins::Edges(edges) => edges.clone(),
-        };
-        let scale = match self.bins {
-            Bins::Count { scale, .. } => scale,
-            Bins::Edges(_) => Scale::Linear,
-        };
+        self.edges = self.bins.edges(self.range, self.weighted().map(|(v, _)| v));
         let mut sums = vec![0.0; self.edges.len() - 1];
-        for (v, w) in self.weighted(scale) {
+        for (v, w) in self.weighted() {
             if let Some(i) = bin_of(&self.edges, v) {
                 sums[i] += w;
             }
         }
         let total: f64 = sums.iter().sum();
-        let share = |sum: f64| if total == 0.0 { 0.0 } else { sum / total };
+        let share = |sum: f64| share(sum, total);
         self.heights = match (self.statistic, self.cumulative) {
             (Statistic::Count, false) => sums,
             (Statistic::Count, true) => running_sum(sums),
@@ -371,42 +420,6 @@ impl Histogram {
                 .map(|(sum, e)| share(sum) / (e[1] - e[0]))
                 .collect(),
         };
-    }
-
-    /// `count + 1` edges, evenly spaced on `scale` over the range.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the range cannot be shown on `scale`.
-    fn even_edges(&self, count: usize, scale: Scale) -> Vec<f64> {
-        let (min, max) = self.range.unwrap_or_else(|| {
-            span(&mut self.weighted(scale).map(|(v, _)| v), scale).unwrap_or(match scale {
-                Scale::Linear => (0.0, 1.0),
-                Scale::Log => (1.0, 10.0),
-            })
-        });
-        assert!(
-            scale.is_valid(min),
-            "range must be shown on the scale of the bins, got ({min}, {max}) on {scale:?}"
-        );
-        if min == max {
-            // NOTE: One value; a bin of 1 around it in scale space
-            let center = scale.forward(min);
-            let (lo, step) = (center - 0.5, 1.0 / count as f64);
-            return (0..=count)
-                .map(|i| scale.inverse(lo + step * i as f64))
-                .collect();
-        }
-        let (lo, hi) = (scale.forward(min), scale.forward(max));
-        let step = (hi - lo) / count as f64;
-        // NOTE: The ends exactly at the range, so that its ends fall in the bins
-        (0..=count)
-            .map(|i| match i {
-                0 => min,
-                _ if i == count => max,
-                _ => scale.inverse(lo + step * i as f64),
-            })
-            .collect()
     }
 
     /// The upper end of each bin on the value axis.
@@ -482,8 +495,35 @@ impl Histogram {
     }
 }
 
+/// `min` and `max` as a range of bins.
+///
+/// # Panics
+///
+/// Panics unless `min < max`, both finite.
+pub(super) fn checked_range(min: f64, max: f64) -> Interval {
+    assert!(
+        min.is_finite() && max.is_finite() && min < max,
+        "range must be finite with min < max, got ({min}, {max})"
+    );
+    (min, max)
+}
+
+/// The weight of the `i`-th value: its weight if there are weights, or 1.
+pub(super) fn weight(weights: Option<&[f64]>, i: usize) -> f64 {
+    weights.map_or(1.0, |w| w[i])
+}
+
+/// The share `sum` is of `total`, or 0 if there is nothing.
+pub(super) fn share(sum: f64, total: f64) -> f64 {
+    if total == 0.0 {
+        0.0
+    } else {
+        sum / total
+    }
+}
+
 /// The index of the bin between `edges` that holds `v`, if any.
-fn bin_of(edges: &[f64], v: f64) -> Option<usize> {
+pub(super) fn bin_of(edges: &[f64], v: f64) -> Option<usize> {
     let last = edges.len() - 1;
     if !(edges[0]..=edges[last]).contains(&v) {
         return None;

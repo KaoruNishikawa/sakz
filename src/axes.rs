@@ -6,8 +6,8 @@ use std::str::FromStr;
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
 use crate::artists::{
-    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Histogram, Line, RenderContext,
-    Scatter, Target,
+    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Histogram, Histogram3D, Line,
+    RenderContext, Scatter, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -238,6 +238,26 @@ impl Axes {
     pub fn histogram(&mut self, values: impl Into<Vec<f64>>) -> &mut Histogram {
         let color = self.next_color();
         let mut histogram = Histogram::new(values);
+        histogram.color(color);
+        self.add_artist(histogram)
+    }
+
+    /// Add a 3D histogram of the points `(x[k], y[k])`: a bar on each bin
+    /// of a grid, as high as the number of points in it. The bins are 10 by
+    /// 10 of the same width over the range of the points unless set, and the
+    /// color is the next color of the default cycle unless set. The axes are
+    /// then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x` and `y` have different lengths.
+    pub fn histogram3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+    ) -> &mut Histogram3D {
+        let color = self.next_color();
+        let mut histogram = Histogram3D::new(x, y);
         histogram.color(color);
         self.add_artist(histogram)
     }
