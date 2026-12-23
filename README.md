@@ -59,6 +59,13 @@ ax.bar(["apple", "banana"], [4, 2], width=0.4, offset=0.2, label="2025")
 ax3d.bar3d([0, 1, 2], [0, 1], [[1, 2, 3], [4, 5, 6]], colormap="viridis")
 ```
 
+`heatmap` colors a grid of cells by their values, given as rows, one for each y. `annotate=True` writes the values in the cells. Pass `x, y, z` before the values for a 3D heatmap, of boxes in a grid in space:
+
+```python
+ax.heatmap(["Mon", "Tue", "Wed"], ["AM", "PM"], [[1, 2, 3], [4, 5, 6]], annotate=True)
+ax3d.heatmap([0, 1], [0, 1], [0, 1], values, size=0.5)  # values[k][j][i] at (x[i], y[j], z[k])
+```
+
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.
 
 In Jupyter, figures are shown as SVG, or as PNG when the SVG would be larger than 1 MB. Use `sakz.preview_format("svg")` or `sakz.preview_format("png")` to always use one format, or `sakz.preview_format("auto", max_svg_bytes=...)` to change the limit.

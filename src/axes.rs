@@ -6,7 +6,8 @@ use std::str::FromStr;
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
 use crate::artists::{
-    px, Artist, Bar, Bar3D, BarOrientation, Line, RenderContext, Scatter, Target,
+    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Line, RenderContext, Scatter,
+    Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -195,6 +196,40 @@ impl Axes {
         let mut bars = Bar3D::new(x, y, z);
         bars.color(color);
         self.add_artist(bars)
+    }
+
+    /// Add a heatmap: cells over the grid of `x` and `y`, colored by
+    /// `values[j][i]` at `(x[i], y[j])`.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` has a row for each y, and each row a value for
+    /// each x.
+    pub fn heatmap(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        values: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Heatmap {
+        self.add_artist(Heatmap::new(x, y, values))
+    }
+
+    /// Add a 3D heatmap: boxes over the grid of `x`, `y` and `z`, colored by
+    /// `values[k][j][i]` at `(x[i], y[j], z[k])`. The axes are then drawn in
+    /// 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` has a layer for each z, each layer a row for
+    /// each y, and each row a value for each x.
+    pub fn heatmap3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<f64>>,
+        values: impl Into<Vec<Vec<Vec<f64>>>>,
+    ) -> &mut Heatmap3D {
+        self.add_artist(Heatmap3D::new(x, y, z, values))
     }
 
     /// Add any artist, and return it to be configured further.

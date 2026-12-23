@@ -141,19 +141,36 @@ impl Layer {
         }
     }
 
+    /// Source-over blend `color` over the pixels from `top_left` up to, but
+    /// not including, `bottom_right`.
+    pub(crate) fn fill(&mut self, top_left: (i32, i32), bottom_right: (i32, i32), color: Color) {
+        let Some(src) = premultiplied(color) else {
+            return;
+        };
+        let (width, height) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
+        let (x0, x1) = (
+            (top_left.0 - self.left).clamp(0, width),
+            (bottom_right.0 - self.left).clamp(0, width),
+        );
+        let (y0, y1) = (
+            (top_left.1 - self.top).clamp(0, height),
+            (bottom_right.1 - self.top).clamp(0, height),
+        );
+        let pixels = self.pixmap.data_mut();
+        for y in y0..y1 {
+            let row = (y * width) as usize * 4;
+            let dst = &mut pixels[row + x0 as usize * 4..row + x1 as usize * 4];
+            for pixel in dst.as_chunks_mut::<4>().0 {
+                over(pixel, src, 255);
+            }
+        }
+    }
+
     /// Source-over blend `color`, with `mask` as coverage, at `origin`.
     fn blend(&mut self, mask: &Mask, origin: (i32, i32), color: Color) {
-        let alpha = color.a.clamp(0.0, 1.0);
-        if alpha == 0.0 {
+        let Some(src) = premultiplied(color) else {
             return;
-        }
-        let channel = |c: f64| (c.clamp(0.0, 1.0) * alpha * 255.0).round() as u32;
-        let src = [
-            channel(color.r),
-            channel(color.g),
-            channel(color.b),
-            (alpha * 255.0).round() as u32,
-        ];
+        };
 
         let (width, height) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
         let (mask_width, mask_height) = (mask.width() as i32, mask.height() as i32);
@@ -169,19 +186,7 @@ impl Layer {
             let row = ((origin.1 + y) * width + origin.0 + x0) as usize * 4;
             let dst = &mut pixels[row..row + coverage.len() * 4];
             for (k, pixel) in coverage.iter().zip(dst.as_chunks_mut::<4>().0) {
-                let k = *k as u32;
-                if k == 0 {
-                    continue;
-                }
-                if k == 255 && src[3] == 255 {
-                    *pixel = src.map(|c| c as u8);
-                    continue;
-                }
-                let s = src.map(|c| div255(c * k));
-                let inverse = 255 - s[3];
-                for (d, s) in pixel.iter_mut().zip(s) {
-                    *d = (s + div255(*d as u32 * inverse)) as u8;
-                }
+                over(pixel, src, *k as u32);
             }
         }
     }
@@ -210,6 +215,38 @@ impl Layer {
             .set("height", height)
             .set("image-rendering", "optimizeSpeed")
             .set("href", format!("data:image/png;base64,{}", base64(&png)))
+    }
+}
+
+/// `color` as premultiplied 8-bit channels, or `None` if it is transparent.
+fn premultiplied(color: Color) -> Option<[u32; 4]> {
+    let alpha = color.a.clamp(0.0, 1.0);
+    if alpha == 0.0 {
+        return None;
+    }
+    let channel = |c: f64| (c.clamp(0.0, 1.0) * alpha * 255.0).round() as u32;
+    Some([
+        channel(color.r),
+        channel(color.g),
+        channel(color.b),
+        (alpha * 255.0).round() as u32,
+    ])
+}
+
+/// Source-over blend the premultiplied `src` over `pixel`, with coverage `k`
+/// out of 255.
+fn over(pixel: &mut [u8; 4], src: [u32; 4], k: u32) {
+    if k == 0 {
+        return;
+    }
+    if k == 255 && src[3] == 255 {
+        *pixel = src.map(|c| c as u8);
+        return;
+    }
+    let s = src.map(|c| div255(c * k));
+    let inverse = 255 - s[3];
+    for (d, s) in pixel.iter_mut().zip(s) {
+        *d = (s + div255(*d as u32 * inverse)) as u8;
     }
 }
 
@@ -293,5 +330,16 @@ mod tests {
             layer.draw(&stamp, pixel, black, black);
         }
         assert_eq!(layer.pixmap.pixel(0, 0).unwrap().alpha(), 255);
+    }
+
+    #[test]
+    fn fills_rectangles_within_the_layer() {
+        let mut layer = Layer::new(Rectangle::new(10.0, 10.0, 4.0, 4.0)).unwrap();
+        let red = Color::rgb(1.0, 0.0, 0.0);
+        layer.fill((8, 8), (12, 11), red);
+        layer.fill((12, 12), (12, 20), red);
+        let alpha = |x, y| layer.pixmap.pixel(x, y).unwrap().alpha();
+        assert_eq!((alpha(0, 0), alpha(1, 0), alpha(0, 1)), (255, 255, 0));
+        assert_eq!((alpha(2, 0), alpha(2, 2)), (0, 0));
     }
 }

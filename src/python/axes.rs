@@ -11,14 +11,14 @@ use crate::projection::Rotation;
 use crate::style::{Colormap, LineFormat, Marker};
 use crate::text::Label;
 use crate::transform::Scale;
-use crate::{Bar, Bar3D, BarOrientation, Line, Scatter};
+use crate::{Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Line, Scatter};
 
 use super::args::{
     apply, check_alpha, check_len, check_not_negative, colors_for, edge_arg, parse,
     parse_fontweight, parse_linestyle, parse_marker, per_axis, style_label, texts, AspectArg,
     ColorArg, ColorsArg, Floats, Limits, NumberArg, PositionsArg, TextArg,
 };
-use super::artists::{ArtistRef, PyBar, PyBar3D, PyLine, PyScatter};
+use super::artists::{ArtistRef, PyBar, PyBar3D, PyHeatmap, PyHeatmap3D, PyLine, PyScatter};
 use super::figure::PyFigure;
 
 /// The keyword arguments `bar` and `barh` share, checked.
@@ -121,6 +121,110 @@ impl PyAxes {
                 at: self.last_artist(py, axes),
             })
         })
+    }
+}
+
+/// The data of `heatmap`: `(values)` or `(x, y, values)` for a heatmap, and
+/// `(x, y, z, values)` for a 3D one, with their shapes checked.
+enum HeatmapData {
+    Flat {
+        x: PositionsArg,
+        y: PositionsArg,
+        values: Vec<Vec<f64>>,
+    },
+    Space {
+        x: PositionsArg,
+        y: PositionsArg,
+        z: PositionsArg,
+        values: Vec<Vec<Vec<f64>>>,
+    },
+}
+
+impl HeatmapData {
+    fn from_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let rows = |arg: &Bound<'_, PyAny>| -> PyResult<Vec<Vec<f64>>> {
+            let rows: Vec<Floats> = arg.extract()?;
+            Ok(rows.into_iter().map(|row| row.0).collect())
+        };
+        let data = match args.as_slice() {
+            [values] => {
+                let values = rows(values)?;
+                let indices =
+                    |n: usize| PositionsArg::Values(Floats((0..n).map(|i| i as f64).collect()));
+                let columns = values.first().map_or(0, Vec::len);
+                HeatmapData::Flat {
+                    x: indices(columns),
+                    y: indices(values.len()),
+                    values,
+                }
+            }
+            [x, y, values] => HeatmapData::Flat {
+                x: x.extract()?,
+                y: y.extract()?,
+                values: rows(values)?,
+            },
+            [x, y, z, values] => {
+                let layers: Vec<Vec<Floats>> = values.extract()?;
+                HeatmapData::Space {
+                    x: x.extract()?,
+                    y: y.extract()?,
+                    z: z.extract()?,
+                    values: layers
+                        .into_iter()
+                        .map(|layer| layer.into_iter().map(|row| row.0).collect())
+                        .collect(),
+                }
+            }
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "heatmap takes (values), (x, y, values) or (x, y, z, values), got {} arrays",
+                    args.len()
+                )))
+            }
+        };
+        data.check_shape()?;
+        Ok(data)
+    }
+
+    fn check_shape(&self) -> PyResult<()> {
+        let check_rows = |rows: &[Vec<f64>], x: usize, y: usize, layer: Option<usize>| {
+            let in_layer = layer.map_or(String::new(), |k| format!(" in layer {k}"));
+            if rows.len() != y {
+                return Err(PyValueError::new_err(format!(
+                    "values must have a row for each y{in_layer}: {y} rows, got {}",
+                    rows.len()
+                )));
+            }
+            let in_row = |j: usize| match layer {
+                Some(k) => format!("layer {k}, row {j}"),
+                None => format!("row {j}"),
+            };
+            match rows.iter().enumerate().find(|(_, row)| row.len() != x) {
+                Some((j, row)) => Err(PyValueError::new_err(format!(
+                    "each row of values must have a value for each x: {x}, got {} in {}",
+                    row.len(),
+                    in_row(j)
+                ))),
+                None => Ok(()),
+            }
+        };
+        match self {
+            HeatmapData::Flat { x, y, values } => check_rows(values, x.len(), y.len(), None),
+            HeatmapData::Space { x, y, z, values } => {
+                if values.len() != z.len() {
+                    return Err(PyValueError::new_err(format!(
+                        "values must have a layer for each z: {} layers, got {}",
+                        z.len(),
+                        values.len()
+                    )));
+                }
+                values
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(k, layer)| check_rows(layer, x.len(), y.len(), Some(k)))
+            }
+        }
     }
 }
 
@@ -556,6 +660,145 @@ impl PyAxes {
             Ok(PyBar3D {
                 at: self.last_artist(py, axes),
             })
+        })
+    }
+
+    /// A heatmap: `heatmap(values)` or `heatmap(x, y, values)` colors the
+    /// cell at `(x[i], y[j])` by `values[j][i]`, so `values` has a row for
+    /// each y; `x` and `y` default to the indices of the columns and rows.
+    /// `heatmap(x, y, z, values)` is a 3D heatmap, of boxes colored by
+    /// `values[k][j][i]` at `(x[i], y[j], z[k])`. `x`, `y` and `z` are the
+    /// centers of the cells: numbers, or names of categories as for `bar`.
+    ///
+    /// `colormap` colors the cells, on `color_scale` within `color_range`;
+    /// cells with NaN are left empty. `edgecolor` and `linewidth` draw
+    /// lines around them.
+    ///
+    /// For a heatmap, `annotate` writes each value in its cell, with
+    /// `decimals` decimals in `fontsize` points, and `rasterize` draws the
+    /// cells as an image in SVG and PDF output too. For a 3D heatmap, `size`
+    /// is how much of its cell each box takes, `shade` darkens their sides,
+    /// and `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        *args, colormap=None, color_scale=None, color_range=None, edgecolor=None,
+        linewidth=None, alpha=None, annotate=None, decimals=None, fontsize=None, rasterize=None,
+        size=None, shade=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn heatmap(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        annotate: Option<bool>,
+        decimals: Option<usize>,
+        fontsize: Option<f64>,
+        rasterize: Option<bool>,
+        size: Option<f64>,
+        shade: Option<bool>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<Py<PyAny>> {
+        let data = HeatmapData::from_args(args)?;
+        let only = |kind: &str, given: &[(&str, bool)]| -> PyResult<()> {
+            match given.iter().find(|(_, given)| *given) {
+                Some((name, _)) => Err(PyValueError::new_err(format!(
+                    "'{name}' only applies to {kind}"
+                ))),
+                None => Ok(()),
+            }
+        };
+        match &data {
+            HeatmapData::Flat { .. } => only(
+                "3D heatmaps; give x, y, z and values",
+                &[
+                    ("size", size.is_some()),
+                    ("shade", shade.is_some()),
+                    ("animate", animate.is_some()),
+                ],
+            )?,
+            HeatmapData::Space { .. } => only(
+                "2D heatmaps",
+                &[
+                    ("annotate", annotate.is_some()),
+                    ("decimals", decimals.is_some()),
+                    ("fontsize", fontsize.is_some()),
+                    ("rasterize", rasterize.is_some()),
+                ],
+            )?,
+        }
+        if annotate != Some(true) {
+            only(
+                "values written in cells; give annotate=True",
+                &[
+                    ("decimals", decimals.is_some()),
+                    ("fontsize", fontsize.is_some()),
+                ],
+            )?;
+        }
+        if size.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
+            return Err(PyValueError::new_err(format!(
+                "size must be within 0..1, got {}",
+                size.unwrap_or_default()
+            )));
+        }
+        check_not_negative("linewidth", linewidth)?;
+        check_not_negative("fontsize", fontsize)?;
+        check_alpha(alpha)?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| match data {
+            HeatmapData::Flat { x, y, values } => {
+                let x = x.on(axes.axis(AxisName::X));
+                let y = y.on(axes.axis(AxisName::Y));
+                let heatmap = axes.heatmap(x, y, values);
+                apply(heatmap, colormap, Heatmap::colormap);
+                apply(heatmap, color_scale, Heatmap::color_scale);
+                apply(heatmap, color_range, |h, (min, max)| {
+                    h.color_range(min, max)
+                });
+                apply(heatmap, edgecolor, Heatmap::edgecolor);
+                apply(heatmap, linewidth, Heatmap::linewidth);
+                apply(heatmap, alpha, Heatmap::alpha);
+                apply(heatmap, annotate, Heatmap::annotate);
+                apply(heatmap, decimals, Heatmap::decimals);
+                apply(heatmap, fontsize, Heatmap::fontsize);
+                apply(heatmap, rasterize, Heatmap::rasterize);
+                apply(heatmap, zorder, Heatmap::zorder);
+                let handle = PyHeatmap {
+                    at: self.last_artist(py, axes),
+                };
+                Ok(Bound::new(py, handle)?.into_any().unbind())
+            }
+            HeatmapData::Space { x, y, z, values } => {
+                set_animation(axes, animate);
+                let x = x.on(axes.axis(AxisName::X));
+                let y = y.on(axes.axis(AxisName::Y));
+                let z = z.on(axes.axis(AxisName::Z));
+                let heatmap = axes.heatmap3d(x, y, z, values);
+                apply(heatmap, size, Heatmap3D::size);
+                apply(heatmap, colormap, Heatmap3D::colormap);
+                apply(heatmap, color_scale, Heatmap3D::color_scale);
+                apply(heatmap, color_range, |h, (min, max)| {
+                    h.color_range(min, max)
+                });
+                apply(heatmap, shade, Heatmap3D::shade);
+                apply(heatmap, edgecolor, Heatmap3D::edgecolor);
+                apply(heatmap, linewidth, Heatmap3D::linewidth);
+                apply(heatmap, alpha, Heatmap3D::alpha);
+                apply(heatmap, zorder, Heatmap3D::zorder);
+                let handle = PyHeatmap3D {
+                    at: self.last_artist(py, axes),
+                };
+                Ok(Bound::new(py, handle)?.into_any().unbind())
+            }
         })
     }
 
