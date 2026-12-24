@@ -1,5 +1,6 @@
-//! Boxes in 3D axes, such as the bars of [`Bar3D`](super::Bar3D) and the
-//! cells of [`Heatmap3D`](super::Heatmap3D), drawn from back to front.
+//! Faces in 3D axes drawn from back to front: boxes, such as the bars of
+//! [`Bar3D`](super::Bar3D) and the cells of [`Heatmap3D`](super::Heatmap3D),
+//! and the faces of a [`Surface`](super::Surface).
 
 use std::cmp::Ordering;
 
@@ -44,10 +45,40 @@ pub(crate) fn render(
     shade: bool,
     group: Group,
 ) -> Group {
+    render_faces(
+        ctx,
+        projection,
+        &|facing| faces(blocks, facing, shade),
+        group,
+    )
+}
+
+/// Draw the faces `seen` from each [`Facing`], in order, through
+/// `projection` into `group`, turning with the view in vector output.
+///
+/// The faces seen, and their order, may change only with the facing.
+pub(crate) fn render_faces(
+    ctx: &RenderContext,
+    projection: &Projection3D,
+    seen: &dyn Fn(Facing) -> Vec<Face>,
+    group: Group,
+) -> Group {
     match (ctx.target, projection.turn()) {
-        (Target::Vector, Some(turn)) => render_turning(projection, &turn, blocks, shade, group),
-        _ => render_still(projection, blocks, shade, group),
+        (Target::Vector, Some(turn)) => render_turning(projection, &turn, seen, group),
+        _ => render_still(projection, seen, group),
     }
+}
+
+/// A face in the unit space.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Face {
+    /// A run of corners, which ends where it starts if its edges are drawn.
+    pub corners: Vec<Point3>,
+    pub color: Color,
+    /// Whether its outline is also drawn in its color, to close the faint
+    /// gaps that anti-aliasing leaves where faces meet. Only for opaque
+    /// faces, in a group that sets the width of the outline.
+    pub sealed: bool,
 }
 
 /// A group that draws the edges of the faces in it in `edge`, `linewidth`
@@ -62,26 +93,29 @@ pub(crate) fn edge_group(ctx: &RenderContext, edge: Option<Color>, linewidth: f6
     }
 }
 
-/// The boxes as seen in the first frame.
-fn render_still(projection: &Projection3D, blocks: &[Block], shade: bool, group: Group) -> Group {
+/// The faces as seen in the first frame.
+fn render_still(
+    projection: &Projection3D,
+    seen: &dyn Fn(Facing) -> Vec<Face>,
+    group: Group,
+) -> Group {
     let facing = Facing::at(projection.view.azimuth, projection.view.elevation);
     let camera = projection.camera();
     let mut out = String::new();
-    for (corners, color) in faces(blocks, facing, shade) {
-        write_face(&mut out, &camera, &corners, color, |_| {});
+    for face in seen(facing) {
+        write_face(&mut out, &camera, &face, |_| {});
     }
     group.add(Blob::new(out))
 }
 
-/// The boxes turning with the view. Which faces are seen, and the order they
+/// The faces turning with the view. Which faces are seen, and the order they
 /// are drawn in, change only when the view turns past an axis, so there is a
 /// group of faces for each of the four quarters of the turn, shown only while
 /// the view is in it.
 fn render_turning(
     projection: &Projection3D,
     turn: &Turn,
-    blocks: &[Block],
-    shade: bool,
+    seen: &dyn Fn(Facing) -> Vec<Face>,
     mut group: Group,
 ) -> Group {
     let frames = turn.frames();
@@ -107,9 +141,9 @@ fn render_turning(
             })
             .collect();
         let mut out = String::new();
-        for (corners, color) in faces(blocks, facing, shade) {
-            write_face(&mut out, &camera, &corners, color, |out| {
-                turn.write_polyline(out, &[&corners], Some(&keyframes));
+        for face in seen(facing) {
+            write_face(&mut out, &camera, &face, |out| {
+                turn.write_polyline(out, &[&face.corners], Some(&keyframes));
             });
         }
         group = group.add(
@@ -124,7 +158,7 @@ fn render_turning(
 
 /// The visible faces of every block from `facing`, from back to front, as
 /// closed runs of corners in the unit space, with their colors.
-fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<(Vec<Point3>, Color)> {
+fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
     let mut order: Vec<&Block> = blocks.iter().collect();
     order.sort_by(|a, b| facing.compare(a, b));
     order
@@ -141,23 +175,25 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<(Vec<Point3>, Col
                 .faces(block)
                 .into_iter()
                 .zip([shade(SHADE_X), shade(SHADE_Y), block.color])
+                .map(|(corners, color)| Face {
+                    corners,
+                    color,
+                    sealed: false,
+                })
         })
         .collect()
 }
 
-/// Write the face through the `corners` seen by `camera`, filled with
-/// `color`, as markup; `animation` writes the elements animating it.
-fn write_face(
-    out: &mut String,
-    camera: &Camera,
-    corners: &[Point3],
-    color: Color,
-    animation: impl FnOnce(&mut String),
-) {
+/// Write `face` as seen by `camera`, as markup; `animation` writes the
+/// elements animating it.
+fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl FnOnce(&mut String)) {
     out.push_str(r#"<path d=""#);
-    write_polyline_d(out, [corners.iter().map(|u| camera.project(*u))]);
+    write_polyline_d(out, [face.corners.iter().map(|u| camera.project(*u))]);
     out.push('"');
-    write_paint(out, "fill", color);
+    write_paint(out, "fill", face.color);
+    if face.sealed {
+        write_paint(out, "stroke", face.color);
+    }
     out.push('>');
     animation(out);
     out.push_str("</path>");
@@ -166,10 +202,10 @@ fn write_face(
 /// Which side of the unit box the viewer is on along each axis: `true` for
 /// the high side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Facing {
-    x: bool,
-    y: bool,
-    z: bool,
+pub(crate) struct Facing {
+    pub(crate) x: bool,
+    pub(crate) y: bool,
+    pub(crate) z: bool,
 }
 
 impl Facing {
@@ -235,7 +271,7 @@ impl Facing {
 }
 
 /// `color` with its red, green and blue scaled by `factor`.
-fn shaded(color: Color, factor: f64) -> Color {
+pub(crate) fn shaded(color: Color, factor: f64) -> Color {
     Color::rgba(
         color.r * factor,
         color.g * factor,

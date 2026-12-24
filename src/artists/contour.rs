@@ -137,7 +137,7 @@ pub struct Contour {
     /// Rows of values, one for each y, with one value for each x.
     values: Vec<Vec<f64>>,
     levels: Levels,
-    style: ContourStyle,
+    pub(super) style: ContourStyle,
     color: ContourColor,
     color_range: (Option<f64>, Option<f64>),
     linewidth: f64,
@@ -288,6 +288,20 @@ impl Contour {
             self.level_values().into_iter(),
             self.color_range,
         ))
+    }
+
+    /// The color of `level`, as mapped by `mapping`, with alpha if `alpha`.
+    pub(super) fn color_at(
+        &self,
+        mapping: Option<&ColorMapping>,
+        level: f64,
+        alpha: bool,
+    ) -> Option<Color> {
+        let color = self.base_color(mapping, level)?;
+        Some(match (self.alpha, alpha) {
+            (Some(a), true) => color.with_alpha(a),
+            _ => color,
+        })
     }
 
     /// The color of `level`, as mapped by `mapping`, without alpha.

@@ -265,13 +265,29 @@ impl Grid<'_> {
             flush(&mut whole, &mut polygons);
             for above in self.cut(&corners, low, Keep::AtLeast, center) {
                 for piece in self.cut(&above.vertices, high, Keep::AtMost, center) {
-                    polygons.push(piece.vertices.iter().map(|v| v.point).collect());
+                    let polygon: Vec<(f64, f64)> = piece.vertices.iter().map(|v| v.point).collect();
+                    // NOTE: Values that only touch a level, at a corner or
+                    // along a side, leave a polygon without area
+                    if twice_area(&polygon) != 0.0 {
+                        polygons.push(polygon);
+                    }
                 }
             }
         }
         flush(&mut whole, &mut polygons);
         polygons
     }
+}
+
+/// Twice the signed area of `polygon`, positive if it runs counterclockwise
+/// with y up.
+fn twice_area(polygon: &[(f64, f64)]) -> f64 {
+    (0..polygon.len())
+        .map(|k| {
+            let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum()
 }
 
 /// Join segments that share ends into runs of points.
@@ -322,16 +338,6 @@ mod tests {
 
     fn usable(_: Node) -> bool {
         true
-    }
-
-    /// Twice the signed area of a polygon.
-    fn area(polygon: &[(f64, f64)]) -> f64 {
-        (0..polygon.len())
-            .map(|k| {
-                let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
-                a.0 * b.1 - b.0 * a.1
-            })
-            .sum()
     }
 
     fn close(a: (f64, f64), b: (f64, f64)) -> bool {
@@ -395,7 +401,7 @@ mod tests {
         let triangles = grid.region(-1.0, 3.0, &usable);
         assert_eq!(triangles.len(), 2);
         assert!(triangles.iter().all(|t| t.len() == 3));
-        let total: f64 = triangles.iter().map(|t| area(t) / 2.0).sum();
+        let total: f64 = triangles.iter().map(|t| twice_area(t) / 2.0).sum();
         assert!((total - 1.0).abs() < 1e-12, "{total}");
     }
 
@@ -455,7 +461,7 @@ mod tests {
             .windows(2)
             .flat_map(|pair| grid.region(pair[0], pair[1], &usable))
             .map(|polygon| {
-                let twice = area(&polygon);
+                let twice = twice_area(&polygon);
                 assert!(twice >= -1e-12, "{polygon:?}");
                 twice / 2.0
             })

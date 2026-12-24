@@ -13,7 +13,7 @@ use crate::text::Label;
 use crate::transform::Scale;
 use crate::{
     Bar, Bar3D, BarOrientation, Bins, Contour, Contour3D, ContourStyle, Heatmap, Heatmap3D,
-    Histogram, Histogram3D, HistogramStyle, Levels, Line, Scatter, Statistic,
+    Histogram, Histogram3D, HistogramStyle, Levels, Line, Scatter, Statistic, Surface,
 };
 
 use super::args::{
@@ -23,7 +23,7 @@ use super::args::{
 };
 use super::artists::{
     ArtistRef, PyBar, PyBar3D, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram,
-    PyHistogram3D, PyLine, PyScatter,
+    PyHistogram3D, PyLine, PyScatter, PySurface,
 };
 use super::figure::PyFigure;
 
@@ -248,7 +248,7 @@ impl PyAxes {
 
 /// Values on a grid, given as `(values)` or `(x, y, values)`, with their
 /// shape checked: `values[j][i]` at `(x[i], y[j])`. `x` and `y` default to
-/// the indices of the columns and rows.
+/// the indices of the columns and rows. A surface calls the values `z`.
 struct GridData {
     x: PositionsArg,
     y: PositionsArg,
@@ -256,9 +256,9 @@ struct GridData {
 }
 
 impl GridData {
-    /// The grid of `args`, or a TypeError that says `usage` for other
-    /// counts of arrays.
-    fn from_args(args: &[Bound<'_, PyAny>], usage: &str) -> PyResult<Self> {
+    /// The grid of `args`, with the values called `name` in errors, or a
+    /// TypeError that says `usage` for other counts of arrays.
+    fn from_args(args: &[Bound<'_, PyAny>], name: &str, usage: &str) -> PyResult<Self> {
         let data = match args {
             [values] => {
                 let values = rows(values)?;
@@ -283,7 +283,7 @@ impl GridData {
                 )))
             }
         };
-        check_rows(&data.values, data.x.len(), data.y.len(), None)?;
+        check_rows(name, &data.values, data.x.len(), data.y.len(), None)?;
         Ok(data)
     }
 }
@@ -294,13 +294,20 @@ fn rows(arg: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
     Ok(rows.into_iter().map(|row| row.0).collect())
 }
 
-/// Check that `rows` has a row for each of `y` rows, each with a value for
-/// each of `x`; `layer` says which layer they are of 3D values.
-fn check_rows(rows: &[Vec<f64>], x: usize, y: usize, layer: Option<usize>) -> PyResult<()> {
+/// Check that `rows`, called `name`, has a row for each of `y` rows, each
+/// with a value for each of `x`; `layer` says which layer they are of 3D
+/// values.
+fn check_rows(
+    name: &str,
+    rows: &[Vec<f64>],
+    x: usize,
+    y: usize,
+    layer: Option<usize>,
+) -> PyResult<()> {
     let in_layer = layer.map_or(String::new(), |k| format!(" in layer {k}"));
     if rows.len() != y {
         return Err(PyValueError::new_err(format!(
-            "values must have a row for each y{in_layer}: {y} rows, got {}",
+            "{name} must have a row for each y{in_layer}: {y} rows, got {}",
             rows.len()
         )));
     }
@@ -310,7 +317,7 @@ fn check_rows(rows: &[Vec<f64>], x: usize, y: usize, layer: Option<usize>) -> Py
     };
     match rows.iter().enumerate().find(|(_, row)| row.len() != x) {
         Some((j, row)) => Err(PyValueError::new_err(format!(
-            "each row of values must have a value for each x: {x}, got {} in {}",
+            "each row of {name} must have a value for each x: {x}, got {} in {}",
             row.len(),
             in_row(j)
         ))),
@@ -336,6 +343,7 @@ impl HeatmapData {
         let [x, y, z, values] = args.as_slice() else {
             return GridData::from_args(
                 &args,
+                "values",
                 "heatmap takes (values), (x, y, values) or (x, y, z, values)",
             )
             .map(HeatmapData::Flat);
@@ -357,7 +365,7 @@ impl HeatmapData {
         values
             .iter()
             .enumerate()
-            .try_for_each(|(k, layer)| check_rows(layer, x.len(), y.len(), Some(k)))?;
+            .try_for_each(|(k, layer)| check_rows("values", layer, x.len(), y.len(), Some(k)))?;
         Ok(HeatmapData::Space { x, y, z, values })
     }
 }
@@ -1028,7 +1036,8 @@ impl PyAxes {
         zorder: Option<f64>,
     ) -> PyResult<PyContour> {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
-        let data = GridData::from_args(&args, "contour takes (values) or (x, y, values)")?;
+        let data =
+            GridData::from_args(&args, "values", "contour takes (values) or (x, y, values)")?;
         let style = style.map(parse::<ContourStyle>).transpose()?;
         let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
         self.with(py, |axes| {
@@ -1053,11 +1062,12 @@ impl PyAxes {
     }
 
     /// A 3D contour plot: the lines of `contour`, each lifted to its level
-    /// on z. It takes the arguments of `contour` but `style`, and
+    /// on z, or with `style="filled"` its bands, each laid flat halfway
+    /// between its levels. It takes the arguments of `contour`, and
     /// `animate`, as for `scatter`.
     #[pyo3(signature = (
-        *args, levels=None, color=None, colormap=None, color_range=None, linewidth=None,
-        linestyle=None, alpha=None, zorder=None, animate=None,
+        *args, levels=None, style=None, color=None, colormap=None, color_range=None,
+        linewidth=None, linestyle=None, alpha=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn contour3d(
@@ -1065,6 +1075,7 @@ impl PyAxes {
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
         levels: Option<LevelsArg>,
+        style: Option<&str>,
         color: Option<ColorArg>,
         colormap: Option<&str>,
         color_range: Option<Limits>,
@@ -1075,13 +1086,19 @@ impl PyAxes {
         animate: Option<bool>,
     ) -> PyResult<PyContour3D> {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
-        let data = GridData::from_args(&args, "contour3d takes (values) or (x, y, values)")?;
+        let data = GridData::from_args(
+            &args,
+            "values",
+            "contour3d takes (values) or (x, y, values)",
+        )?;
+        let style = style.map(parse::<ContourStyle>).transpose()?;
         let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
         self.with(py, |axes| {
             set_animation(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let contour = axes.contour3d(x, y, data.values);
+            apply(contour, style, Contour3D::style);
             apply(contour, look.levels, Contour3D::levels);
             apply(contour, look.color, Contour3D::color);
             apply(contour, look.colormap, Contour3D::colormap);
@@ -1093,6 +1110,73 @@ impl PyAxes {
             apply(contour, look.alpha, Contour3D::alpha);
             apply(contour, zorder, Contour3D::zorder);
             Ok(PyContour3D {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+
+    /// A surface: `surface(z)` or `surface(x, y, z)` draws a face between
+    /// each four neighboring points of the heights `z[j][i]` at
+    /// `(x[i], y[j])`, so `z` has a row for each y; `x` and `y` default to
+    /// the indices of the columns and rows.
+    ///
+    /// `color` colors every face, and `colormap` each by its height, on
+    /// `color_scale` within `color_range`. `shade` darkens faces turned away
+    /// from the light; it is on in one color and off through a colormap
+    /// unless given. `edgecolor` and `linewidth` draw the edges of the
+    /// faces. Faces with a corner that is NaN are left out. `animate` is as
+    /// for `scatter`.
+    #[pyo3(signature = (
+        *args, color=None, colormap=None, color_scale=None, color_range=None, shade=None,
+        edgecolor=None, linewidth=None, alpha=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn surface(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        color: Option<ColorArg>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        shade: Option<bool>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PySurface> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let data = GridData::from_args(&args, "z", "surface takes (z) or (x, y, z)")?;
+        if color.is_some() && colormap.is_some() {
+            return Err(PyValueError::new_err(
+                "give 'color' or 'colormap', not both",
+            ));
+        }
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let colormap = colormap.map(Colormap::named).transpose()?;
+        let color_scale = color_scale.map(parse::<Scale>).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let x = data.x.on(axes.axis(AxisName::X));
+            let y = data.y.on(axes.axis(AxisName::Y));
+            let surface = axes.surface(x, y, data.values);
+            apply(surface, color, Surface::color);
+            apply(surface, colormap, Surface::colormap);
+            apply(surface, color_scale, Surface::color_scale);
+            apply(surface, color_range, |s, (min, max)| {
+                s.color_range(min, max)
+            });
+            apply(surface, shade, Surface::shade);
+            apply(surface, edgecolor, Surface::edgecolor);
+            apply(surface, linewidth, Surface::linewidth);
+            apply(surface, alpha, Surface::alpha);
+            apply(surface, zorder, Surface::zorder);
+            Ok(PySurface {
                 at: self.last_artist(py, axes),
             })
         })

@@ -7,7 +7,7 @@ use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle
 
 use crate::artists::{
     px, Artist, Bar, Bar3D, BarOrientation, Contour, Contour3D, Heatmap, Heatmap3D, Histogram,
-    Histogram3D, Line, RenderContext, Scatter, Target,
+    Histogram3D, Line, RenderContext, Scatter, Surface, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -264,6 +264,26 @@ impl Axes {
         values: impl Into<Vec<Vec<f64>>>,
     ) -> &mut Contour3D {
         self.add_artist(Contour3D::new(x, y, values))
+    }
+
+    /// Add a surface through the heights `z[j][i]` at `(x[i], y[j])`, in
+    /// the next color of the default cycle unless set. The axes are then
+    /// drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `z` has a row for each y, and each row a height for
+    /// each x.
+    pub fn surface(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Surface {
+        let color = self.next_color();
+        let mut surface = Surface::new(x, y, z);
+        surface.color(color);
+        self.add_artist(surface)
     }
 
     /// Add a histogram of `values`, in 10 bins of the same width over their

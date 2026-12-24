@@ -19,6 +19,7 @@ mod histogram3d;
 mod line;
 mod points;
 mod scatter;
+mod surface;
 
 use std::any::Any;
 
@@ -40,6 +41,7 @@ pub use histogram::{Bins, Histogram, HistogramStyle, Statistic};
 pub use histogram3d::Histogram3D;
 pub use line::Line;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
+pub use surface::{Surface, SurfaceColor};
 
 /// What a figure is drawn for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

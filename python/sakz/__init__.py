@@ -25,6 +25,7 @@ from ._sakz import (
     Histogram3D,
     Line,
     Scatter,
+    Surface,
     preview_format,
 )
 
@@ -45,6 +46,7 @@ __all__ = [
     "Histogram3D",
     "Line",
     "Scatter",
+    "Surface",
     "figure",
     "preview_format",
     "subplots",

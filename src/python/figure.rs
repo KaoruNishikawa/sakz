@@ -16,7 +16,7 @@ use crate::saver::ImageFormat;
 use super::args::{parse, style_label, ColorArg, TextArg};
 use super::artists::{
     ArtistRef, PyBar3D, PyColorbar, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram3D,
-    PyScatter,
+    PyScatter, PySurface,
 };
 use super::axes::PyAxes;
 
@@ -30,6 +30,7 @@ enum Mappable<'py> {
     Heatmap(PyRef<'py, PyHeatmap>),
     Heatmap3D(PyRef<'py, PyHeatmap3D>),
     Histogram3D(PyRef<'py, PyHistogram3D>),
+    Surface(PyRef<'py, PySurface>),
 }
 
 impl Mappable<'_> {
@@ -42,6 +43,7 @@ impl Mappable<'_> {
             Mappable::Heatmap(heatmap) => &heatmap.at,
             Mappable::Heatmap3D(heatmap) => &heatmap.at,
             Mappable::Histogram3D(histogram) => &histogram.at,
+            Mappable::Surface(surface) => &surface.at,
         }
     }
 }
@@ -245,6 +247,7 @@ impl PyFigure {
                 Mappable::Bar3D(_) | Mappable::Histogram3D(_) => {
                     "the bars are not colored by height; give them a 'colormap'"
                 }
+                Mappable::Surface(_) => "the faces are in one color; give them a 'colormap'",
                 Mappable::Contour(_) | Mappable::Contour3D(_) => {
                     "the levels are in one color; give them a 'colormap'"
                 }

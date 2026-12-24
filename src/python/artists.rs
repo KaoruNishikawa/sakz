@@ -1,6 +1,6 @@
 //! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`,
-//! `Heatmap`, `Heatmap3D`, `Histogram`, `Histogram3D`, `Contour`, `Contour3D`
-//! and `Colorbar`.
+//! `Heatmap`, `Heatmap3D`, `Histogram`, `Histogram3D`, `Contour`, `Contour3D`,
+//! `Surface` and `Colorbar`.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -9,7 +9,7 @@ use crate::style::Colormap;
 use crate::style::Dash;
 use crate::{
     Artist, Bar, Bar3D, Contour, Contour3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line,
-    Scatter,
+    Scatter, Surface,
 };
 
 use super::args::{
@@ -712,6 +712,66 @@ impl PyContour3D {
         self.with(py, |c| {
             format!("<Contour3D of {} levels>", c.level_values().len())
         })
+    }
+}
+
+/// A surface, returned by `Axes.surface`.
+#[pyclass(name = "Surface", module = "sakz")]
+pub struct PySurface {
+    pub(super) at: ArtistRef,
+}
+
+impl PySurface {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Surface) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PySurface {
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |s| {
+            s.color(color);
+        })
+    }
+
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |s| {
+            s.colormap(colormap);
+        })
+    }
+
+    /// The heights mapped to the ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest height.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |s| {
+            s.color_range(min, max);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |s| {
+            s.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |s| {
+            s.zorder(level);
+        })
+    }
+
+    /// The number of faces.
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |s| s.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |s| format!("<Surface of {} faces>", s.len()))
     }
 }
 

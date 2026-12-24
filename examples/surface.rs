@@ -1,0 +1,82 @@
+//! Surfaces and filled 3D contour plots: a shaded surface, one colored by
+//! height, one with edges, and bands of a field laid flat in 3D. They turn
+//! slowly when the SVG output is opened in a browser. Run with
+//! `cargo run --example surface`.
+
+use sakz::prelude::*;
+
+/// Points from -3 to 3.
+fn grid(n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|i| -3.0 + 6.0 * i as f64 / (n - 1) as f64)
+        .collect()
+}
+
+/// `f` at each point of the grid of `x` and `y`: a row for each y, with a
+/// value for each x.
+fn heights(x: &[f64], y: &[f64], f: impl Fn(f64, f64) -> f64) -> Vec<Vec<f64>> {
+    y.iter()
+        .map(|&y| x.iter().map(|&x| f(x, y)).collect())
+        .collect()
+}
+
+fn main() -> sakz::Result<()> {
+    let ripple = |x: f64, y: f64| {
+        let r = (x * x + y * y).sqrt();
+        (2.0 * r).cos() * (-r * r / 8.0).exp()
+    };
+    let hills = |x: f64, y: f64| {
+        (-((x + 1.0).powi(2) + (y - 0.5).powi(2)) / 1.5).exp()
+            - 0.6 * (-((x - 1.2).powi(2) + (y + 0.8).powi(2)) / 1.0).exp()
+    };
+
+    let mut fig = Figure::new();
+    fig.set_size_inches(12.0, 9.0);
+    fig.set_title("sakz surfaces").fontsize(16.0);
+    let axes = fig.subplots(2, 2);
+
+    // NOTE: Shaded by how much each face turns away from the light
+    let x = grid(30);
+    let ax = &mut axes[0];
+    ax.surface(x.clone(), x.clone(), heights(&x, &x, ripple));
+    ax.set_title("A shaded surface");
+
+    let ax = &mut axes[1];
+    ax.surface(x.clone(), x.clone(), heights(&x, &x, hills))
+        .colormap("coolwarm");
+    ax.colorbar(0).set_label("height");
+    ax.set_title("Colored by height");
+
+    let coarse = grid(13);
+    let ax = &mut axes[2];
+    ax.surface(
+        coarse.clone(),
+        coarse.clone(),
+        heights(&coarse, &coarse, hills),
+    )
+    .colormap("viridis")
+    .edgecolor("black")
+    .linewidth(0.4);
+    ax.set_title("With edges");
+
+    // NOTE: Each band lies flat halfway between its levels
+    let fine = grid(60);
+    let ax = &mut axes[3];
+    ax.contour3d(fine.clone(), fine.clone(), heights(&fine, &fine, hills))
+        .levels(10)
+        .style(ContourStyle::Filled)
+        .colormap("magma");
+    ax.colorbar(0).set_label("height");
+    ax.set_title("A filled 3D contour plot");
+
+    for ax in axes.iter_mut() {
+        ax.axis(AxisName::X).set_label("x");
+        ax.axis(AxisName::Y).set_label("y");
+        ax.axis(AxisName::Z).set_label("z");
+    }
+
+    std::fs::create_dir_all("examples/output")?;
+    fig.save("examples/output/surface.svg")?;
+    fig.save("examples/output/surface.png")?;
+    Ok(())
+}
