@@ -65,6 +65,14 @@ def check_axes() -> None:
     assert_type(joint.get_heights(), list[list[float]])
     assert_type(fig.colorbar(joint), sakz.Colorbar)
 
+    contour = ax.contour([[1, 2], [3, 4]], levels=[1.5, 2.5], style="filled", colormap="magma")
+    assert_type(contour, sakz.Contour)
+    assert_type(contour.get_levels(), list[float])
+    assert_type(fig.colorbar(contour), sakz.Colorbar)
+    assert_type(ax.contour(["a", "b"], [0, 1], [[1, 2], [3, 4]], levels=4), sakz.Contour)
+    lifted = ax.contour3d([0, 1], [0, 1], [[1, 2], [3, 4]], linestyle="--", animate=False)
+    assert_type(lifted, sakz.Contour3D)
+    assert_type(fig.colorbar(lifted), sakz.Colorbar)
 
 def check_rejected() -> None:
     fig, ax = sakz.subplots()
@@ -78,6 +86,8 @@ def check_rejected() -> None:
     ax.line(x=[1, 2], y=[3, 4])  # type: ignore[call-overload]
     ax.histogram([1, 2], style="bar")  # type: ignore[call-overload]
     ax.histogram([1, 2], [3, 4], cumulative=True)  # type: ignore[call-overload]
+    ax.contour([[1, 2], [3, 4]], style="dots")  # type: ignore[call-overload]
+    ax.contour3d([[1, 2], [3, 4]], style="filled")  # type: ignore[call-overload]
 
 
 def check_preview() -> None:

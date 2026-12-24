@@ -8,12 +8,12 @@ use crate::axes::{Aspect, Axes};
 use crate::axis::AxisName;
 use crate::legend::LegendLocation;
 use crate::projection::Rotation;
-use crate::style::{Colormap, LineFormat, Marker};
+use crate::style::{Color, Colormap, Dash, LineFormat, Marker};
 use crate::text::Label;
 use crate::transform::Scale;
 use crate::{
-    Bar, Bar3D, BarOrientation, Bins, Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle,
-    Line, Scatter, Statistic,
+    Bar, Bar3D, BarOrientation, Bins, Contour, Contour3D, ContourStyle, Heatmap, Heatmap3D,
+    Histogram, Histogram3D, HistogramStyle, Levels, Line, Scatter, Statistic,
 };
 
 use super::args::{
@@ -22,8 +22,8 @@ use super::args::{
     ColorArg, ColorsArg, Floats, Limits, NumberArg, PositionsArg, TextArg,
 };
 use super::artists::{
-    ArtistRef, PyBar, PyBar3D, PyHeatmap, PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine,
-    PyScatter,
+    ArtistRef, PyBar, PyBar3D, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram,
+    PyHistogram3D, PyLine, PyScatter,
 };
 use super::figure::PyFigure;
 
@@ -246,14 +246,82 @@ impl PyAxes {
     }
 }
 
+/// Values on a grid, given as `(values)` or `(x, y, values)`, with their
+/// shape checked: `values[j][i]` at `(x[i], y[j])`. `x` and `y` default to
+/// the indices of the columns and rows.
+struct GridData {
+    x: PositionsArg,
+    y: PositionsArg,
+    values: Vec<Vec<f64>>,
+}
+
+impl GridData {
+    /// The grid of `args`, or a TypeError that says `usage` for other
+    /// counts of arrays.
+    fn from_args(args: &[Bound<'_, PyAny>], usage: &str) -> PyResult<Self> {
+        let data = match args {
+            [values] => {
+                let values = rows(values)?;
+                let indices =
+                    |n: usize| PositionsArg::Values(Floats((0..n).map(|i| i as f64).collect()));
+                let columns = values.first().map_or(0, Vec::len);
+                GridData {
+                    x: indices(columns),
+                    y: indices(values.len()),
+                    values,
+                }
+            }
+            [x, y, values] => GridData {
+                x: x.extract()?,
+                y: y.extract()?,
+                values: rows(values)?,
+            },
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "{usage}, got {} arrays",
+                    args.len()
+                )))
+            }
+        };
+        check_rows(&data.values, data.x.len(), data.y.len(), None)?;
+        Ok(data)
+    }
+}
+
+/// The rows of an array of values, as nested lists or a 2D array.
+fn rows(arg: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
+    let rows: Vec<Floats> = arg.extract()?;
+    Ok(rows.into_iter().map(|row| row.0).collect())
+}
+
+/// Check that `rows` has a row for each of `y` rows, each with a value for
+/// each of `x`; `layer` says which layer they are of 3D values.
+fn check_rows(rows: &[Vec<f64>], x: usize, y: usize, layer: Option<usize>) -> PyResult<()> {
+    let in_layer = layer.map_or(String::new(), |k| format!(" in layer {k}"));
+    if rows.len() != y {
+        return Err(PyValueError::new_err(format!(
+            "values must have a row for each y{in_layer}: {y} rows, got {}",
+            rows.len()
+        )));
+    }
+    let in_row = |j: usize| match layer {
+        Some(k) => format!("layer {k}, row {j}"),
+        None => format!("row {j}"),
+    };
+    match rows.iter().enumerate().find(|(_, row)| row.len() != x) {
+        Some((j, row)) => Err(PyValueError::new_err(format!(
+            "each row of values must have a value for each x: {x}, got {} in {}",
+            row.len(),
+            in_row(j)
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// The data of `heatmap`: `(values)` or `(x, y, values)` for a heatmap, and
 /// `(x, y, z, values)` for a 3D one, with their shapes checked.
 enum HeatmapData {
-    Flat {
-        x: PositionsArg,
-        y: PositionsArg,
-        values: Vec<Vec<f64>>,
-    },
+    Flat(GridData),
     Space {
         x: PositionsArg,
         y: PositionsArg,
@@ -265,88 +333,102 @@ enum HeatmapData {
 impl HeatmapData {
     fn from_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
-        let rows = |arg: &Bound<'_, PyAny>| -> PyResult<Vec<Vec<f64>>> {
-            let rows: Vec<Floats> = arg.extract()?;
-            Ok(rows.into_iter().map(|row| row.0).collect())
+        let [x, y, z, values] = args.as_slice() else {
+            return GridData::from_args(
+                &args,
+                "heatmap takes (values), (x, y, values) or (x, y, z, values)",
+            )
+            .map(HeatmapData::Flat);
         };
-        let data = match args.as_slice() {
-            [values] => {
-                let values = rows(values)?;
-                let indices =
-                    |n: usize| PositionsArg::Values(Floats((0..n).map(|i| i as f64).collect()));
-                let columns = values.first().map_or(0, Vec::len);
-                HeatmapData::Flat {
-                    x: indices(columns),
-                    y: indices(values.len()),
-                    values,
-                }
-            }
-            [x, y, values] => HeatmapData::Flat {
-                x: x.extract()?,
-                y: y.extract()?,
-                values: rows(values)?,
-            },
-            [x, y, z, values] => {
-                let layers: Vec<Vec<Floats>> = values.extract()?;
-                HeatmapData::Space {
-                    x: x.extract()?,
-                    y: y.extract()?,
-                    z: z.extract()?,
-                    values: layers
-                        .into_iter()
-                        .map(|layer| layer.into_iter().map(|row| row.0).collect())
-                        .collect(),
-                }
-            }
-            _ => {
-                return Err(PyTypeError::new_err(format!(
-                    "heatmap takes (values), (x, y, values) or (x, y, z, values), got {} arrays",
-                    args.len()
-                )))
-            }
-        };
-        data.check_shape()?;
-        Ok(data)
+        let layers: Vec<Vec<Floats>> = values.extract()?;
+        let (x, y, z): (PositionsArg, PositionsArg, PositionsArg) =
+            (x.extract()?, y.extract()?, z.extract()?);
+        let values: Vec<Vec<Vec<f64>>> = layers
+            .into_iter()
+            .map(|layer| layer.into_iter().map(|row| row.0).collect())
+            .collect();
+        if values.len() != z.len() {
+            return Err(PyValueError::new_err(format!(
+                "values must have a layer for each z: {} layers, got {}",
+                z.len(),
+                values.len()
+            )));
+        }
+        values
+            .iter()
+            .enumerate()
+            .try_for_each(|(k, layer)| check_rows(layer, x.len(), y.len(), Some(k)))?;
+        Ok(HeatmapData::Space { x, y, z, values })
     }
+}
 
-    fn check_shape(&self) -> PyResult<()> {
-        let check_rows = |rows: &[Vec<f64>], x: usize, y: usize, layer: Option<usize>| {
-            let in_layer = layer.map_or(String::new(), |k| format!(" in layer {k}"));
-            if rows.len() != y {
-                return Err(PyValueError::new_err(format!(
-                    "values must have a row for each y{in_layer}: {y} rows, got {}",
-                    rows.len()
-                )));
-            }
-            let in_row = |j: usize| match layer {
-                Some(k) => format!("layer {k}, row {j}"),
-                None => format!("row {j}"),
-            };
-            match rows.iter().enumerate().find(|(_, row)| row.len() != x) {
-                Some((j, row)) => Err(PyValueError::new_err(format!(
-                    "each row of values must have a value for each x: {x}, got {} in {}",
-                    row.len(),
-                    in_row(j)
-                ))),
-                None => Ok(()),
-            }
-        };
+/// The `levels` of `contour`: a number of levels, or the levels.
+#[derive(FromPyObject)]
+enum LevelsArg {
+    Count(i64),
+    Values(Floats),
+}
+
+impl LevelsArg {
+    fn to_levels(&self) -> PyResult<Levels> {
         match self {
-            HeatmapData::Flat { x, y, values } => check_rows(values, x.len(), y.len(), None),
-            HeatmapData::Space { x, y, z, values } => {
-                if values.len() != z.len() {
+            LevelsArg::Count(count) => match usize::try_from(*count) {
+                Ok(count) if count > 0 => Ok(Levels::Count(count)),
+                _ => Err(PyValueError::new_err(format!(
+                    "levels must be at least 1, got {count}"
+                ))),
+            },
+            LevelsArg::Values(values) => {
+                let values = &values.0;
+                if values.is_empty() {
+                    return Err(PyValueError::new_err("levels must have at least 1 level"));
+                }
+                if !values.iter().all(|v| v.is_finite()) || !values.windows(2).all(|w| w[0] < w[1])
+                {
                     return Err(PyValueError::new_err(format!(
-                        "values must have a layer for each z: {} layers, got {}",
-                        z.len(),
-                        values.len()
+                        "levels must be finite and increase, got {values:?}"
                     )));
                 }
-                values
-                    .iter()
-                    .enumerate()
-                    .try_for_each(|(k, layer)| check_rows(layer, x.len(), y.len(), Some(k)))
+                Ok(Levels::Values(values.clone()))
             }
         }
+    }
+}
+
+/// The keyword arguments `contour` and `contour3d` share, checked.
+struct ContourLook {
+    levels: Option<Levels>,
+    color: Option<Color>,
+    colormap: Option<Colormap>,
+    linewidth: Option<f64>,
+    linestyle: Option<Dash>,
+    alpha: Option<f64>,
+}
+
+impl ContourLook {
+    fn new(
+        levels: Option<LevelsArg>,
+        color: Option<ColorArg>,
+        colormap: Option<&str>,
+        linewidth: Option<f64>,
+        linestyle: Option<&str>,
+        alpha: Option<f64>,
+    ) -> PyResult<Self> {
+        if color.is_some() && colormap.is_some() {
+            return Err(PyValueError::new_err(
+                "give 'color' or 'colormap', not both",
+            ));
+        }
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        Ok(Self {
+            levels: levels.map(|l| l.to_levels()).transpose()?,
+            color: color.map(|c| c.to_color()).transpose()?,
+            colormap: colormap.map(Colormap::named).transpose()?,
+            linewidth,
+            linestyle: linestyle.map(parse::<Dash>).transpose()?,
+            alpha,
+        })
     }
 }
 
@@ -828,7 +910,7 @@ impl PyAxes {
     ) -> PyResult<Py<PyAny>> {
         let data = HeatmapData::from_args(args)?;
         match &data {
-            HeatmapData::Flat { .. } => reject_given(
+            HeatmapData::Flat(_) => reject_given(
                 "3D heatmaps; give x, y, z and values",
                 &[
                     ("size", size.is_some()),
@@ -869,7 +951,7 @@ impl PyAxes {
         let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| match data {
-            HeatmapData::Flat { x, y, values } => {
+            HeatmapData::Flat(GridData { x, y, values }) => {
                 let x = x.on(axes.axis(AxisName::X));
                 let y = y.on(axes.axis(AxisName::Y));
                 let heatmap = axes.heatmap(x, y, values);
@@ -913,6 +995,106 @@ impl PyAxes {
                 };
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
+        })
+    }
+
+    /// A contour plot: `contour(values)` or `contour(x, y, values)` draws
+    /// lines where `values[j][i]`, at `(x[i], y[j])`, crosses each level, so
+    /// `values` has a row for each y; `x` and `y` default to the indices of
+    /// the columns and rows.
+    ///
+    /// `levels` is the levels, or a number: up to about that many levels at
+    /// round values. `style` is "lines", or "filled" for bands of color
+    /// between consecutive levels. `color` colors every level, and
+    /// `colormap` each by its value within `color_range`. `linewidth` and
+    /// `linestyle` are those of the lines. Values that are NaN leave a hole.
+    #[pyo3(signature = (
+        *args, levels=None, style=None, color=None, colormap=None, color_range=None,
+        linewidth=None, linestyle=None, alpha=None, zorder=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn contour(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        levels: Option<LevelsArg>,
+        style: Option<&str>,
+        color: Option<ColorArg>,
+        colormap: Option<&str>,
+        color_range: Option<Limits>,
+        linewidth: Option<f64>,
+        linestyle: Option<&str>,
+        alpha: Option<f64>,
+        zorder: Option<f64>,
+    ) -> PyResult<PyContour> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let data = GridData::from_args(&args, "contour takes (values) or (x, y, values)")?;
+        let style = style.map(parse::<ContourStyle>).transpose()?;
+        let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
+        self.with(py, |axes| {
+            let x = data.x.on(axes.axis(AxisName::X));
+            let y = data.y.on(axes.axis(AxisName::Y));
+            let contour = axes.contour(x, y, data.values);
+            apply(contour, style, Contour::style);
+            apply(contour, look.levels, Contour::levels);
+            apply(contour, look.color, Contour::color);
+            apply(contour, look.colormap, Contour::colormap);
+            apply(contour, color_range, |c, (min, max)| {
+                c.color_range(min, max)
+            });
+            apply(contour, look.linewidth, Contour::linewidth);
+            apply(contour, look.linestyle, Contour::linestyle);
+            apply(contour, look.alpha, Contour::alpha);
+            apply(contour, zorder, Contour::zorder);
+            Ok(PyContour {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+
+    /// A 3D contour plot: the lines of `contour`, each lifted to its level
+    /// on z. It takes the arguments of `contour` but `style`, and
+    /// `animate`, as for `scatter`.
+    #[pyo3(signature = (
+        *args, levels=None, color=None, colormap=None, color_range=None, linewidth=None,
+        linestyle=None, alpha=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn contour3d(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        levels: Option<LevelsArg>,
+        color: Option<ColorArg>,
+        colormap: Option<&str>,
+        color_range: Option<Limits>,
+        linewidth: Option<f64>,
+        linestyle: Option<&str>,
+        alpha: Option<f64>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyContour3D> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let data = GridData::from_args(&args, "contour3d takes (values) or (x, y, values)")?;
+        let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let x = data.x.on(axes.axis(AxisName::X));
+            let y = data.y.on(axes.axis(AxisName::Y));
+            let contour = axes.contour3d(x, y, data.values);
+            apply(contour, look.levels, Contour3D::levels);
+            apply(contour, look.color, Contour3D::color);
+            apply(contour, look.colormap, Contour3D::colormap);
+            apply(contour, color_range, |c, (min, max)| {
+                c.color_range(min, max)
+            });
+            apply(contour, look.linewidth, Contour3D::linewidth);
+            apply(contour, look.linestyle, Contour3D::linestyle);
+            apply(contour, look.alpha, Contour3D::alpha);
+            apply(contour, zorder, Contour3D::zorder);
+            Ok(PyContour3D {
+                at: self.last_artist(py, axes),
+            })
         })
     }
 

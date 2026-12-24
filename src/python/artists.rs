@@ -1,14 +1,20 @@
 //! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`,
-//! `Heatmap`, `Heatmap3D`, `Histogram`, `Histogram3D` and `Colorbar`.
+//! `Heatmap`, `Heatmap3D`, `Histogram`, `Histogram3D`, `Contour`, `Contour3D`
+//! and `Colorbar`.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::style::Colormap;
-use crate::{Artist, Bar, Bar3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line, Scatter};
+use crate::style::Dash;
+use crate::{
+    Artist, Bar, Bar3D, Contour, Contour3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line,
+    Scatter,
+};
 
 use super::args::{
-    check_alpha, check_not_negative, parse_linestyle, parse_marker, style_label, ColorArg, TextArg,
+    check_alpha, check_not_negative, parse, parse_linestyle, parse_marker, style_label, ColorArg,
+    TextArg,
 };
 use super::figure::PyFigure;
 
@@ -554,6 +560,158 @@ impl PyHeatmap3D {
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |h| format!("<Heatmap3D of {} cells>", h.len()))
+    }
+}
+
+/// A contour plot, returned by `Axes.contour`.
+#[pyclass(name = "Contour", module = "sakz")]
+pub struct PyContour {
+    pub(super) at: ArtistRef,
+}
+
+impl PyContour {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Contour) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyContour {
+    /// The levels lines are drawn at and bands fill between, in order.
+    fn get_levels(&self, py: Python<'_>) -> PyResult<Vec<f64>> {
+        self.with(py, |c| c.level_values())
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |c| {
+            c.color(color);
+        })
+    }
+
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |c| {
+            c.colormap(colormap);
+        })
+    }
+
+    /// The values mapped to the ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest level.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |c| {
+            c.color_range(min, max);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |c| {
+            c.linewidth(width);
+        })
+    }
+
+    fn set_linestyle(&self, py: Python<'_>, style: &str) -> PyResult<()> {
+        let dash = parse::<Dash>(style)?;
+        self.with(py, |c| {
+            c.linestyle(dash);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |c| {
+            c.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |c| {
+            Contour::zorder(c, level);
+        })
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |c| {
+            format!("<Contour of {} levels>", c.level_values().len())
+        })
+    }
+}
+
+/// A 3D contour plot, returned by `Axes.contour3d`.
+#[pyclass(name = "Contour3D", module = "sakz")]
+pub struct PyContour3D {
+    pub(super) at: ArtistRef,
+}
+
+impl PyContour3D {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Contour3D) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyContour3D {
+    /// The levels lines are drawn at, in order.
+    fn get_levels(&self, py: Python<'_>) -> PyResult<Vec<f64>> {
+        self.with(py, |c| c.level_values())
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |c| {
+            c.color(color);
+        })
+    }
+
+    fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+        let colormap = Colormap::named(colormap)?;
+        self.with(py, |c| {
+            c.colormap(colormap);
+        })
+    }
+
+    /// The values mapped to the ends of the colormap; `None` for an end
+    /// keeps it at the lowest or highest level.
+    #[pyo3(signature = (min=None, max=None))]
+    fn set_color_range(&self, py: Python<'_>, min: Option<f64>, max: Option<f64>) -> PyResult<()> {
+        self.with(py, |c| {
+            c.color_range(min, max);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |c| {
+            c.linewidth(width);
+        })
+    }
+
+    fn set_linestyle(&self, py: Python<'_>, style: &str) -> PyResult<()> {
+        let dash = parse::<Dash>(style)?;
+        self.with(py, |c| {
+            c.linestyle(dash);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |c| {
+            c.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |c| {
+            Contour3D::zorder(c, level);
+        })
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |c| {
+            format!("<Contour3D of {} levels>", c.level_values().len())
+        })
     }
 }
 

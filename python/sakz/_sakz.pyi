@@ -46,6 +46,7 @@ LegendLocation: TypeAlias = Literal[
 ]
 Statistic: TypeAlias = Literal["count", "fraction", "density"]
 HistogramStyle: TypeAlias = Literal["bars", "filled", "step"]
+ContourStyle: TypeAlias = Literal["lines", "filled"]
 Orientation: TypeAlias = Literal["vertical", "horizontal"]
 ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
 
@@ -130,7 +131,7 @@ class Figure:
     ) -> None: ...
     def colorbar(
         self,
-        mappable: Scatter | Bar3D | Heatmap | Heatmap3D | Histogram3D,
+        mappable: Scatter | Bar3D | Contour | Contour3D | Heatmap | Heatmap3D | Histogram3D,
         *,
         label: str | None = None,
     ) -> Colorbar:
@@ -344,6 +345,90 @@ class Axes:
         `color_range`.
         `shade` darkens the sides. `animate` is as for `scatter`.
         """
+    @overload
+    def contour(
+        self,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        style: ContourStyle | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+    ) -> Contour:
+        """A contour plot: `contour(values)` or `contour(x, y, values)` draws
+        lines where `values[j][i]`, at `(x[i], y[j])`, crosses each level, so
+        `values` has a row for each y, as a 2D array of shape
+        `(len(y), len(x))`; `x` and `y` default to the indices of the columns
+        and rows.
+
+        `levels` is the levels, or a number: up to about that many levels at
+        round values. `style` is "lines", or "filled" for bands of color
+        between consecutive levels. `color` colors every level, and `colormap`
+        each by its value within `color_range`. `linewidth` and `linestyle`
+        are those of the lines. Values that are NaN leave a hole.
+        """
+    @overload
+    def contour(
+        self,
+        x: Positions,
+        y: Positions,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        style: ContourStyle | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+    ) -> Contour: ...
+    @overload
+    def contour3d(
+        self,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Contour3D:
+        """A 3D contour plot: the lines of `contour`, each lifted to its level
+        on z. It takes the arguments of `contour` but `style`, and `animate`,
+        as for `scatter`.
+        """
+    @overload
+    def contour3d(
+        self,
+        x: Positions,
+        y: Positions,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Contour3D: ...
     @overload
     def heatmap(
         self,
@@ -617,6 +702,32 @@ class Bar3D:
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...
+
+class Contour:
+    """A contour plot, returned by `Axes.contour`."""
+
+    def get_levels(self) -> list[float]:
+        """The levels lines are drawn at and bands fill between, in order."""
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_linestyle(self, style: str) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+
+class Contour3D:
+    """A 3D contour plot, returned by `Axes.contour3d`."""
+
+    def get_levels(self) -> list[float]:
+        """The levels lines are drawn at, in order."""
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_linestyle(self, style: str) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
 
 class Heatmap:
     """A heatmap, returned by `Axes.heatmap`."""

@@ -6,8 +6,8 @@ use std::str::FromStr;
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
 use crate::artists::{
-    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Histogram, Histogram3D, Line,
-    RenderContext, Scatter, Target,
+    px, Artist, Bar, Bar3D, BarOrientation, Contour, Contour3D, Heatmap, Heatmap3D, Histogram,
+    Histogram3D, Line, RenderContext, Scatter, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -230,6 +230,40 @@ impl Axes {
         values: impl Into<Vec<Vec<Vec<f64>>>>,
     ) -> &mut Heatmap3D {
         self.add_artist(Heatmap3D::new(x, y, z, values))
+    }
+
+    /// Add a contour plot of `values[j][i]` at `(x[i], y[j])`: lines where
+    /// the values cross about 7 levels at round values, colored by level,
+    /// unless set.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` has a row for each y, and each row a value for
+    /// each x.
+    pub fn contour(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        values: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Contour {
+        self.add_artist(Contour::new(x, y, values))
+    }
+
+    /// Add a 3D contour plot of `values[j][i]` at `(x[i], y[j])`: the lines
+    /// of [`Axes::contour`], each lifted to its level on z. The axes are then
+    /// drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` has a row for each y, and each row a value for
+    /// each x.
+    pub fn contour3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        values: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Contour3D {
+        self.add_artist(Contour3D::new(x, y, values))
     }
 
     /// Add a histogram of `values`, in 10 bins of the same width over their

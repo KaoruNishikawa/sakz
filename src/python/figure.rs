@@ -15,7 +15,8 @@ use crate::saver::ImageFormat;
 
 use super::args::{parse, style_label, ColorArg, TextArg};
 use super::artists::{
-    ArtistRef, PyBar3D, PyColorbar, PyHeatmap, PyHeatmap3D, PyHistogram3D, PyScatter,
+    ArtistRef, PyBar3D, PyColorbar, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram3D,
+    PyScatter,
 };
 use super::axes::PyAxes;
 
@@ -24,6 +25,8 @@ use super::axes::PyAxes;
 enum Mappable<'py> {
     Scatter(PyRef<'py, PyScatter>),
     Bar3D(PyRef<'py, PyBar3D>),
+    Contour(PyRef<'py, PyContour>),
+    Contour3D(PyRef<'py, PyContour3D>),
     Heatmap(PyRef<'py, PyHeatmap>),
     Heatmap3D(PyRef<'py, PyHeatmap3D>),
     Histogram3D(PyRef<'py, PyHistogram3D>),
@@ -34,6 +37,8 @@ impl Mappable<'_> {
         match self {
             Mappable::Scatter(scatter) => &scatter.at,
             Mappable::Bar3D(bars) => &bars.at,
+            Mappable::Contour(contour) => &contour.at,
+            Mappable::Contour3D(contour) => &contour.at,
             Mappable::Heatmap(heatmap) => &heatmap.at,
             Mappable::Heatmap3D(heatmap) => &heatmap.at,
             Mappable::Histogram3D(histogram) => &histogram.at,
@@ -239,6 +244,9 @@ impl PyFigure {
                 }
                 Mappable::Bar3D(_) | Mappable::Histogram3D(_) => {
                     "the bars are not colored by height; give them a 'colormap'"
+                }
+                Mappable::Contour(_) | Mappable::Contour3D(_) => {
+                    "the levels are in one color; give them a 'colormap'"
                 }
                 Mappable::Heatmap(_) | Mappable::Heatmap3D(_) => {
                     unreachable!("heatmaps always map their values to colors")

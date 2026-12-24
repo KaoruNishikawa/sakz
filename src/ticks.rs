@@ -57,19 +57,24 @@ pub fn fixed(values: &[f64], labels: Option<&[String]>, lim: Interval) -> Ticks 
     }
 }
 
+/// The smallest step of 1, 2, 2.5 or 5 times a power of ten that splits a
+/// positive `span` into at most `nbins` intervals.
+pub(crate) fn nice_step(span: f64, nbins: usize) -> f64 {
+    let raw = span / nbins.max(1) as f64;
+    let magnitude = 10f64.powf(raw.log10().floor());
+    NICE_STEPS
+        .iter()
+        .map(|s| s * magnitude)
+        .find(|s| *s >= raw * (1.0 - 1e-9))
+        .unwrap_or(10.0 * magnitude)
+}
+
 fn linear(lo: f64, hi: f64, nbins: usize) -> Ticks {
     let span = hi - lo;
     if !span.is_finite() || span <= 0.0 {
         return Ticks::default();
     }
-    let raw = span / nbins as f64;
-    let magnitude = 10f64.powf(raw.log10().floor());
-    let step = NICE_STEPS
-        .iter()
-        .map(|s| s * magnitude)
-        .find(|s| *s >= raw * (1.0 - 1e-9))
-        .unwrap_or(10.0 * magnitude);
-
+    let step = nice_step(span, nbins);
     let first = (lo / step - 1e-9).ceil() as i64;
     let last = (hi / step + 1e-9).floor() as i64;
     let values: Vec<f64> = (first..=last).map(|k| k as f64 * step).collect();

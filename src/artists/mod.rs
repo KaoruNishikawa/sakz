@@ -8,6 +8,9 @@
 mod bar;
 mod bar3d;
 mod blocks;
+mod contour;
+mod contour3d;
+mod contouring;
 pub mod drawing;
 mod heatmap;
 mod heatmap3d;
@@ -28,6 +31,8 @@ use crate::transform::{DataLimits, Interval, Scale, Transform};
 
 pub use bar::{Bar, BarOrientation};
 pub use bar3d::{Bar3D, BarColor};
+pub use contour::{Contour, ContourColor, ContourStyle, Levels};
+pub use contour3d::Contour3D;
 pub use drawing::Drawing;
 pub use heatmap::Heatmap;
 pub use heatmap3d::Heatmap3D;
