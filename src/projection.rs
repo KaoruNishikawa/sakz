@@ -376,11 +376,17 @@ impl Turn {
 
     /// The `keyTimes` of `keyframes`, as fractions of the turn.
     fn key_times(&self, keyframes: &[usize]) -> String {
-        let frames = self.frames() as f64;
+        let frames = self.frames();
+        // NOTE: Two more decimals than frames have digits keep the times
+        // apart and within a thousandth of a frame, and SVG output smaller
+        // than writing them in full
+        let decimals = frames.to_string().len() + 2;
         let mut times = String::new();
         for (i, &k) in keyframes.iter().enumerate() {
             let separator = if i == 0 { "" } else { ";" };
-            write!(times, "{separator}{}", k as f64 / frames).expect("writing to a String");
+            let time = format!("{:.decimals$}", k as f64 / frames as f64);
+            let time = time.trim_end_matches('0').trim_end_matches('.');
+            write!(times, "{separator}{time}").expect("writing to a String");
         }
         times
     }
@@ -437,5 +443,16 @@ mod tests {
         assert!(projection(None)
             .animate_translate((0.0, 0.0, 0.0))
             .is_none());
+    }
+
+    #[test]
+    fn writes_key_times_short() {
+        let turn = projection(Some(Rotation {
+            period: 12.0,
+            frames: 72,
+        }))
+        .turn()
+        .unwrap();
+        assert_eq!(turn.key_times(&[0, 1, 36, 72]), "0;0.0139;0.5;1");
     }
 }
