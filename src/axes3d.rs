@@ -545,11 +545,7 @@ fn render_spinning_frame(
         }
     }
     for (quarters, markup) in sets {
-        let mut quarter = Group::new();
-        if let Some(style) = Spin::shown_in(&quarters) {
-            quarter = quarter.set("style", style);
-        }
-        group = group.add(quarter.add(Blob::new(markup)));
+        group = group.add(spin.shown_in(&quarters, &markup));
     }
     group
 }

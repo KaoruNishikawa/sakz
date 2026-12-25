@@ -55,7 +55,14 @@ pub(crate) const AXES_CLASS: &str = "szv";
 ///
 /// The axes animate `--szu` from 0 to 1 over a turn, from which they work
 /// out the sine `--szs` and cosine `--szc` of the azimuth, as registered
-/// numbers, so that every shape inherits them worked out. A shape on a
+/// numbers, so that every shape inherits them worked out. Browsers work out
+/// again the style of every shape whose inherited values change, which
+/// takes most of the time of a frame, so a group shown in some quarter
+/// turns only, of class `szq`, holds its angle still outside them: it runs
+/// the same animation, with `--szu` not inherited, from where the view
+/// enters its quarters, `--szg` of a turn, for `--szh` of a turn, and its
+/// shapes are worked out again only while it is shown. Shared shapes in
+/// `<defs>` hold still, as only their copies are seen. A shape on a
 /// plane across x, y or z has class `szx`, `szy` or `szz`; its plane is
 /// where that coordinate is `--zk + --za * u + --zb * v`, in pixels, for
 /// the coordinates `(u, v)` of its path, the two others in order. A point
@@ -64,26 +71,39 @@ pub(crate) const AXES_CLASS: &str = "szv";
 /// `--sze` and `--szf`, the sine and cosine of the elevation.
 ///
 /// Shapes are scaled unevenly, so their outlines are not scaled with them,
-/// and are `--zl` pixels of the picture wide instead, through `--szw`.
+/// and are `--zl` pixels of the picture wide instead, through `--szw`,
+/// worked out once by the axes, as a registered length, from `--szr` of the
+/// root.
 /// Outlines so drawn need their transform undone, which browsers fail at as
 /// it nearly flattens a shape, seen edge on, so a shape has no outline while
-/// the determinant `--zd` of its transform is that small: for a few
-/// milliseconds as it turns past, while it has no area to show. A
+/// the determinant of its transform is that small: for a few milliseconds
+/// as it turns past, while it has no area to show. A
 /// shape of class `szs` is filled and outlined in its color `--zc`, which
 /// seals faces together.
 pub(crate) const STYLE: &str = concat!(
-    r#"@property --szu{syntax:"<number>";inherits:true;initial-value:0}"#,
+    r#"@property --szu{syntax:"<number>";inherits:false;initial-value:0}"#,
     r#"@property --szs{syntax:"<number>";inherits:true;initial-value:0}"#,
     r#"@property --szc{syntax:"<number>";inherits:true;initial-value:1}"#,
+    r#"@property --szw{syntax:"<length>";inherits:true;initial-value:1px}"#,
     "@keyframes szturn{to{--szu:1}}",
-    ".szv{animation:szturn var(--szt) linear infinite;",
+    ".szv,.szq{animation:szturn var(--szt) linear infinite}",
+    ".szv{--szw:var(--szr,1px);",
     "--szs:sin(var(--sz0) + var(--szu)*var(--szd));",
     "--szc:cos(var(--sz0) + var(--szu)*var(--szd))}",
-    ".szx,.szy,.szz{vector-effect:non-scaling-stroke;",
-    "stroke-width:calc(var(--zl,1)*var(--szw,1px)*clamp(0,(var(--zd)*var(--zd) - 1e-6)*1e12,1))}",
-    ".szx{--zd:calc(var(--sze)*var(--zb,0) - var(--szf)*(var(--szc) - var(--szs)*var(--za,0)))}",
-    ".szy{--zd:calc(var(--szf)*(var(--szs) - var(--szc)*var(--za,0)) - var(--sze)*var(--zb,0))}",
-    ".szz{--zd:calc(var(--szf)*(var(--szs)*var(--zb,0) + var(--szc)*var(--za,0)) - var(--sze))}",
+    ".szq{--szs:sin(var(--sz0) + (var(--szg) + clamp(0,mod(var(--szu) - var(--szg),1),var(--szh)))*var(--szd));",
+    "--szc:cos(var(--sz0) + (var(--szg) + clamp(0,mod(var(--szu) - var(--szg),1),var(--szh)))*var(--szd));",
+    "opacity:clamp(0,(var(--szh) - mod(var(--szu) - var(--szg),1))*1e9,1)}",
+    ".szv defs{--szs:0;--szc:1}",
+    ".szx,.szy,.szz{vector-effect:non-scaling-stroke}",
+    ".szx{stroke-width:calc(var(--zl,1)*var(--szw)*clamp(0,(abs(",
+    "var(--sze)*var(--zb,0) - var(--szf)*(var(--szc) - var(--szs)*var(--za,0))",
+    ") - 1e-3)*1e9,1))}",
+    ".szy{stroke-width:calc(var(--zl,1)*var(--szw)*clamp(0,(abs(",
+    "var(--szf)*(var(--szs) - var(--szc)*var(--za,0)) - var(--sze)*var(--zb,0)",
+    ") - 1e-3)*1e9,1))}",
+    ".szz{stroke-width:calc(var(--zl,1)*var(--szw)*clamp(0,(abs(",
+    "var(--szf)*(var(--szs)*var(--zb,0) + var(--szc)*var(--za,0)) - var(--sze)",
+    ") - 1e-3)*1e9,1))}",
     ".szs{fill:var(--zc);stroke:var(--zc)}",
     ".szx{transform:matrix(",
     "calc(var(--szc) - var(--szs)*var(--za,0)),",
@@ -116,7 +136,7 @@ pub(crate) const STYLE: &str = concat!(
 /// turning with CSS: its width is what a pixel of it is measured against,
 /// wherever it is shown and however large.
 pub(crate) fn root_style(width: f64) -> String {
-    format!("container-type:size;--szw:calc(100cqw/{})", short(width, 2))
+    format!("container-type:size;--szr:calc(100cqw/{})", short(width, 2))
 }
 
 /// The start of the ids of the axes of a figure while it is drawn, which
@@ -206,35 +226,59 @@ impl Spin {
         [45.0, 135.0, 225.0, 315.0]
     }
 
-    /// The style showing an element only while the view is in the quarter
-    /// turns numbered `quarters`, as in [`Spin::quarters`], or `None` if it
-    /// is in all of them.
-    pub(crate) fn shown_in(quarters: &[usize]) -> Option<String> {
-        if (0..4).all(|q| quarters.contains(&q)) {
-            return None;
+    /// `markup` in a group shown only while the view is in the quarter
+    /// turns numbered `quarters`, as in [`Spin::quarters`]: a group of class
+    /// `szq` for each run of them next to each other.
+    pub(crate) fn shown_in(&self, quarters: &[usize], markup: &str) -> Group {
+        let mut groups: Vec<Group> = self
+            .windows(quarters)
+            .into_iter()
+            .map(|(start, turns)| {
+                let shown = Group::new().add(svg::node::Blob::new(markup));
+                match turns {
+                    None => shown,
+                    Some(turns) => shown.set("class", "szq").set(
+                        "style",
+                        format!("--szg:{};--szh:{}", short(start, 6), short(turns, 6)),
+                    ),
+                }
+            })
+            .collect();
+        match groups.len() {
+            1 => groups.remove(0),
+            _ => groups.into_iter().fold(Group::new(), Group::add),
         }
-        // NOTE: The view is in the quarter around azimuth m while the
-        // cosine of the angle from m is above that of 45 degrees. Each
-        // quarter is moved on by SHIFT and widened by OVERLAP on each side,
-        // so that the view on an axis is in the quarter before it only, as
-        // `Facing::at` has it, and always in one, however the cosine is
+    }
+
+    /// Where the view enters each run of the quarter turns `quarters` next to
+    /// each other, as the part of the turn from the first frame, and the
+    /// part of the turn it stays in them for, or `None` if that is all of it.
+    fn windows(&self, quarters: &[usize]) -> Vec<(f64, Option<f64>)> {
+        // NOTE: Each quarter is moved on by SHIFT and widened by OVERLAP on
+        // each side, so that the view on an axis is in the quarter before
+        // it, as `Facing::at` has it, and always in one, however the time is
         // rounded.
         const SHIFT: f64 = 0.01;
         const OVERLAP: f64 = 0.005;
-        let limit = (45.0 + OVERLAP).to_radians().cos();
-        let terms: Vec<String> = quarters
-            .iter()
-            .map(|&q| {
-                let (sin, cos) = (Self::quarters()[q] + SHIFT).to_radians().sin_cos();
-                format!(
-                    "clamp(0,({}*var(--szc) + {}*var(--szs) - {})*1e9,1)",
-                    short(cos, 7),
-                    short(sin, 7),
-                    short(limit, 7)
-                )
-            })
-            .collect();
-        Some(format!("opacity:calc({})", terms.join(" + ")))
+        if (0..4).all(|q| quarters.contains(&q)) {
+            return vec![(0.0, None)];
+        }
+        let mut windows = Vec::new();
+        for &first in quarters {
+            if quarters.contains(&((first + 3) % 4)) {
+                continue;
+            }
+            let count = (1..4)
+                .take_while(|n| quarters.contains(&((first + n) % 4)))
+                .count()
+                + 1;
+            let low = Self::quarters()[first] - 45.0 - OVERLAP + SHIFT;
+            let high = low + 90.0 * count as f64 + 2.0 * OVERLAP;
+            let enter = if self.degrees > 0.0 { low } else { high };
+            let start = ((enter - self.azimuth) / self.degrees).rem_euclid(1.0);
+            windows.push((start, Some((high - low) / self.degrees.abs())));
+        }
+        windows
     }
 
     /// Pixels on screen per box unit.
@@ -395,7 +439,7 @@ pub(crate) fn stroke_style(width: f64, dasharray: Option<&str>) -> String {
         let lengths: Vec<String> = dasharray
             .split([',', ' '])
             .filter(|length| !length.is_empty())
-            .map(|length| format!("calc({length}*var(--szw,1px))"))
+            .map(|length| format!("calc({length}*var(--szw))"))
             .collect();
         write!(style, ";stroke-dasharray:{}", lengths.join(" ")).expect("writing to a String");
     }
@@ -668,27 +712,42 @@ mod tests {
 
     #[test]
     fn shows_groups_in_their_quarters_only() {
-        assert_eq!(Spin::shown_in(&[0, 1, 2, 3]), None);
-        let style = Spin::shown_in(&[1]).unwrap();
-        assert!(style.starts_with("opacity:calc(clamp(0,(-.70"), "{style}");
-        // NOTE: On an axis, the view is in the quarter before it, as the
-        // faces seen from there have it
-        let shown = |q: usize, azimuth: f64| {
-            let (sin, cos) = (Spin::quarters()[q] + 0.01).to_radians().sin_cos();
-            let (s, c) = azimuth.to_radians().sin_cos();
-            cos * c + sin * s > 45.005_f64.to_radians().cos()
-        };
-        assert!(shown(3, 0.0) && !shown(0, 0.0));
-        assert!(shown(0, 90.0) && !shown(1, 90.0));
-        assert!(shown(0, 90.012) && shown(1, 90.012));
-        assert!(!shown(0, 90.02) && shown(1, 90.02));
+        let forward = spin();
+        let backward = Spin::new(forward.camera, forward.azimuth, -360.0, 12.0);
+        for spin in [&forward, &backward] {
+            // NOTE: Whether the view at `azimuth` is in the windows of
+            // `quarters`, as the style sheet works it out
+            let shown = |quarters: &[usize], azimuth: f64| {
+                let at = ((azimuth - spin.azimuth) / spin.degrees).rem_euclid(1.0);
+                spin.windows(quarters).iter().any(|&(start, turns)| {
+                    turns.is_none_or(|turns| (at - start).rem_euclid(1.0) < turns)
+                })
+            };
+            assert!(shown(&[0, 1, 2, 3], 10.0));
+            assert!(shown(&[1], 135.0) && !shown(&[1], 315.0));
+            // NOTE: On an axis, the view is in the quarter before it, as the
+            // faces seen from there have it
+            assert!(shown(&[3], 0.0) && !shown(&[0], 0.0));
+            assert!(shown(&[0], 90.0) && !shown(&[1], 90.0));
+            assert!(shown(&[0], 90.012) && shown(&[1], 90.012));
+            assert!(!shown(&[0], 90.02) && shown(&[1], 90.02));
+            // NOTE: Quarters next to each other share a window, also across
+            // the first frame
+            assert!(shown(&[3, 0], 0.0) && shown(&[3, 0], 300.0) && !shown(&[3, 0], 180.0));
+            assert_eq!(spin.windows(&[3, 0]).len(), 1);
+            assert_eq!(spin.windows(&[0, 2]).len(), 2);
+        }
+        let markup = forward.shown_in(&[1], "<path/>").to_string();
+        assert!(markup.contains(r#"class="szq""#), "{markup}");
+        let markup = forward.shown_in(&[0, 1, 2, 3], "<path/>").to_string();
+        assert!(!markup.contains("szq"), "{markup}");
     }
 
     #[test]
     fn scales_dashes_with_the_picture() {
         assert_eq!(
             stroke_style(1.5, Some("5.55,2.4")),
-            "--zl:1.5;stroke-dasharray:calc(5.55*var(--szw,1px)) calc(2.4*var(--szw,1px))"
+            "--zl:1.5;stroke-dasharray:calc(5.55*var(--szw)) calc(2.4*var(--szw))"
         );
     }
 }

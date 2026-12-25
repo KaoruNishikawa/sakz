@@ -239,11 +239,7 @@ fn render_spinning(
                 None => out.push_str(markup),
             }
         }
-        let mut quarter = Group::new();
-        if let Some(style) = Spin::shown_in(quarters) {
-            quarter = quarter.set("style", style);
-        }
-        group = group.add(quarter.add(Blob::new(out)));
+        group = group.add(spin.shown_in(quarters, &out));
     }
     group
 }

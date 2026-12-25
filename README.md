@@ -115,7 +115,7 @@ ax3d.set_rotation(None)                   # a still view
 fig.set_animation("css")                  # turn by CSS: a fraction of the size, for Chromium and Firefox
 ```
 
-By default, SVG output turns by SMIL animation: it places everything drawn in every frame, which plays in every browser, and other viewers show the first frame. `fig.set_animation("css")` turns by CSS animation instead: each shape is written once, and works out its place from the angle the axes turn to, so files are a fraction of the size, and the turn is smooth. It needs CSS `@property` and `sin()`, which Chromium and Firefox browsers have; Safari may not play it, and viewers without CSS, such as Inkscape, draw shapes out of place.
+By default, SVG output turns by SMIL animation: it places everything drawn in every frame, which plays in every browser, and other viewers show the first frame. `fig.set_animation("css")` turns by CSS animation instead: each shape is written once, and works out its place from the angle the axes turn to, so files are a fraction of the size, and the turn is smooth. It needs CSS `@property` and the functions `sin()`, `mod()` and `abs()`, which Chromium browsers have from version 138 and Firefox from version 128; Safari may not play it, and viewers without CSS, such as Inkscape, draw shapes out of place.
 
 `surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Turning by SMIL, each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points, `ax.set_rotation(frames=36)`, or `fig.set_animation("css")`.
 
