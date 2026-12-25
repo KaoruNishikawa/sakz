@@ -1062,12 +1062,12 @@ impl PyAxes {
     }
 
     /// A 3D contour plot: the lines of `contour`, each lifted to its level
-    /// on z, or with `style="filled"` its bands, each laid flat halfway
-    /// between its levels. It takes the arguments of `contour`, and
-    /// `animate`, as for `scatter`.
+    /// on z. It takes the arguments of `contour` but `style`, and
+    /// `animate`, as for `scatter`. Over a `surface` of the same values, the
+    /// lines lie on it, and the surface hides those behind it.
     #[pyo3(signature = (
-        *args, levels=None, style=None, color=None, colormap=None, color_range=None,
-        linewidth=None, linestyle=None, alpha=None, zorder=None, animate=None,
+        *args, levels=None, color=None, colormap=None, color_range=None, linewidth=None,
+        linestyle=None, alpha=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn contour3d(
@@ -1075,7 +1075,6 @@ impl PyAxes {
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
         levels: Option<LevelsArg>,
-        style: Option<&str>,
         color: Option<ColorArg>,
         colormap: Option<&str>,
         color_range: Option<Limits>,
@@ -1091,14 +1090,12 @@ impl PyAxes {
             "values",
             "contour3d takes (values) or (x, y, values)",
         )?;
-        let style = style.map(parse::<ContourStyle>).transpose()?;
         let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
         self.with(py, |axes| {
             set_animation(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let contour = axes.contour3d(x, y, data.values);
-            apply(contour, style, Contour3D::style);
             apply(contour, look.levels, Contour3D::levels);
             apply(contour, look.color, Contour3D::color);
             apply(contour, look.colormap, Contour3D::colormap);

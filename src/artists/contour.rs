@@ -137,11 +137,11 @@ pub struct Contour {
     /// Rows of values, one for each y, with one value for each x.
     values: Vec<Vec<f64>>,
     levels: Levels,
-    pub(super) style: ContourStyle,
+    style: ContourStyle,
     color: ContourColor,
     color_range: (Option<f64>, Option<f64>),
-    linewidth: f64,
-    linestyle: Dash,
+    pub(super) linewidth: f64,
+    pub(super) linestyle: Dash,
     alpha: Option<f64>,
     zorder: Option<f64>,
 }

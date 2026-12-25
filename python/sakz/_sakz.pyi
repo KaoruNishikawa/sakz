@@ -398,7 +398,6 @@ class Axes:
         /,
         *,
         levels: int | Floats | None = None,
-        style: ContourStyle | None = None,
         color: ColorLike | None = None,
         colormap: str | None = None,
         color_range: Limits | None = None,
@@ -409,9 +408,9 @@ class Axes:
         animate: bool | None = None,
     ) -> Contour3D:
         """A 3D contour plot: the lines of `contour`, each lifted to its level
-        on z, or with `style="filled"` its bands, each laid flat halfway
-        between its levels. It takes the arguments of `contour`, and
-        `animate`, as for `scatter`.
+        on z. It takes the arguments of `contour` but `style`, and `animate`,
+        as for `scatter`. Over a `surface` of the same values, the lines lie
+        on it, and the surface hides those behind it.
         """
     @overload
     def contour3d(
@@ -422,7 +421,6 @@ class Axes:
         /,
         *,
         levels: int | Floats | None = None,
-        style: ContourStyle | None = None,
         color: ColorLike | None = None,
         colormap: str | None = None,
         color_range: Limits | None = None,
@@ -803,7 +801,7 @@ class Contour3D:
     """A 3D contour plot, returned by `Axes.contour3d`."""
 
     def get_levels(self) -> list[float]:
-        """The levels lines are drawn at and bands fill between, in order."""
+        """The levels lines are drawn at, in order."""
     def set_color(self, color: ColorLike) -> None: ...
     def set_colormap(self, colormap: str) -> None: ...
     def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...

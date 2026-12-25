@@ -1,13 +1,15 @@
-//! Artists over a grid in 3D axes, [`Surface`] and [`Mesh`], drawn together
-//! in one order from back to front, so that the lines of a mesh over a
-//! surface show only where the surface does not hide them.
+//! Artists over a grid in 3D axes, [`Surface`] and [`Mesh`], and the lines
+//! of a [`Contour3D`] over a surface, drawn together in one order from back
+//! to front, so that lines over a surface show only where the surface does
+//! not hide them.
 //!
 //! Seen from any direction, a line of sight passes over the cells of a grid
 //! in order along x and along y, so a cell farther along x, or as far along
 //! x and farther along y, is never in front. Each part of these artists is
 //! placed at the center of a cell, and drawn in that order: the lines of a
 //! mesh after the face of the cell they border nearer the viewer, which they
-//! lie on, and before the faces in front of them.
+//! lie on, and before the faces in front of them, and the pieces of contour
+//! lines after the face of the cell they cross.
 
 use std::any::Any;
 use std::cmp::Ordering;
@@ -15,7 +17,7 @@ use std::cmp::Ordering;
 use svg::node::element::Group;
 
 use super::blocks::{self, Face, Facing};
-use super::{px, Artist, Mesh, RenderContext, Surface};
+use super::{px, Artist, Contour3D, Mesh, RenderContext, Surface};
 use crate::projection::Projection3D;
 
 /// Width in pixels of the outlines that seal the faces of a surface together.
@@ -35,11 +37,14 @@ pub(crate) trait GridParts {
     fn parts(&self, facing: Facing) -> Vec<Part>;
 }
 
-/// The parts of `artist`, if it is drawn over a grid.
+/// The parts of `artist`, if it is drawn over a grid: a surface or a mesh,
+/// or the lines of a 3D contour plot if `with_surface`, when the axes hold
+/// a surface for them to lie on.
 pub(crate) fn prepare(
     artist: &dyn Artist,
     ctx: &RenderContext,
     projection: &Projection3D,
+    with_surface: bool,
 ) -> Option<Box<dyn GridParts>> {
     let artist: &dyn Any = artist;
     if let Some(surface) = artist.downcast_ref::<Surface>() {
@@ -48,7 +53,17 @@ pub(crate) fn prepare(
     if let Some(mesh) = artist.downcast_ref::<Mesh>() {
         return Some(Box::new(mesh.prepare(ctx, projection)));
     }
+    // NOTE: Otherwise drawn whole, so that dash patterns run along them
+    if let Some(contour) = artist.downcast_ref::<Contour3D>().filter(|_| with_surface) {
+        return Some(Box::new(contour.prepare(ctx, projection)));
+    }
     None
+}
+
+/// Whether `artist` is a surface.
+pub(crate) fn is_surface(artist: &dyn Artist) -> bool {
+    let artist: &dyn Any = artist;
+    artist.is::<Surface>()
 }
 
 /// Draw the parts of `prepared`, given in the order of their artists, from

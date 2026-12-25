@@ -91,6 +91,14 @@ struct Cell {
     center: f64,
 }
 
+/// A piece of a line at a level, across one cell of the grid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Segment {
+    /// The node at the lowest corner of the cell.
+    pub(super) cell: Node,
+    pub(super) ends: [(f64, f64); 2],
+}
+
 /// A grid of values: `values[j][i]` at `(x[i], y[j])`.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Grid<'a> {
@@ -213,14 +221,39 @@ impl Grid<'_> {
     /// inside the grid ends where it starts.
     pub(super) fn lines(&self, level: f64, usable: &dyn Fn(Node) -> bool) -> Vec<Vec<(f64, f64)>> {
         let segments: Vec<(Vertex, Vertex)> = self
-            .cells(usable)
+            .crossings(level, usable)
+            .into_iter()
+            .map(|(_, segment)| segment)
+            .collect();
+        join(&segments)
+    }
+
+    /// The pieces of the lines where the values cross `level`, each across
+    /// one cell, through the cells whose corners are all `usable`.
+    pub(super) fn segments(&self, level: f64, usable: &dyn Fn(Node) -> bool) -> Vec<Segment> {
+        self.crossings(level, usable)
+            .into_iter()
+            .map(|(cell, (a, b))| Segment {
+                cell,
+                ends: [a.point, b.point],
+            })
+            .collect()
+    }
+
+    /// The segments where the values cross `level`, with the node at the
+    /// lowest corner of the cell each crosses.
+    fn crossings(
+        &self,
+        level: f64,
+        usable: &dyn Fn(Node) -> bool,
+    ) -> Vec<(Node, (Vertex, Vertex))> {
+        self.cells(usable)
             .flat_map(|cell| {
                 self.cut(&cell.corners, level, Keep::AtLeast, cell.center)
                     .into_iter()
-                    .flat_map(|piece| piece.cuts)
+                    .flat_map(move |piece| piece.cuts.into_iter().map(move |cut| (cell.node, cut)))
             })
-            .collect();
-        join(&segments)
+            .collect()
     }
 
     /// The region where the values are from `low` to `high`, through the

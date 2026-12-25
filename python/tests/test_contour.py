@@ -126,13 +126,19 @@ class TestContour3D:
         ax.contour3d(PEAK, animate=False)
         assert "<animate" not in fig.to_svg()
 
-    def test_lays_bands_flat(self, fig_ax):
+    def test_lies_among_the_faces_of_a_surface(self, fig_ax):
         fig, ax = fig_ax
-        contour = ax.contour3d(PEAK, levels=[0, 2, 4], style="filled", alpha=0.5)
-        assert contour.get_levels() == [0, 2, 4]
-        svg = fig.to_svg()
-        bands = re.findall(r'<path d="[^"]*" fill="[^"]*" fill-opacity="0.5">\s*<animate', svg)
-        assert len(bands) == 2
+        ax.surface(PEAK, colormap="viridis", animate=False)
+        ax.contour3d(PEAK, levels=[2], color="black", linestyle="--", animate=False)
+        tags = re.findall(r"<path [^>]*>", fig.to_svg())
+        # A face, then the piece of line across it, for each of the 4 cells
+        lines = ['fill="none"' in tag for tag in tags[-8:]]
+        assert lines == [False, True] * 4
+        assert all("stroke-dasharray" in tag for tag in tags[-8:][1::2])
+
+    def test_has_no_bands(self, ax):
+        with pytest.raises(TypeError, match="style"):
+            ax.contour3d(PEAK, style="filled")
 
     def test_checks_arguments(self, ax):
         with pytest.raises(ValueError, match="levels must be finite and increase"):

@@ -652,8 +652,9 @@ impl Axes {
     }
 
     /// The box with its axes, then the artists over it. Artists over a grid,
-    /// such as surfaces and meshes, are drawn together where the first of
-    /// them would be, in one order from back to front.
+    /// surfaces, meshes and the lines of 3D contour plots with a surface,
+    /// are drawn together where the first of them would be, in one order
+    /// from back to front.
     fn render_3d(
         &self,
         artists: &[&dyn Artist],
@@ -668,11 +669,12 @@ impl Axes {
                 ctx.dpi,
             ));
         }
+        let with_surface = artists.iter().any(|a| grid3d::is_surface(*a));
         let mut grid: Vec<Box<dyn GridParts>> = Vec::new();
         let mut grid_at = None;
         let mut drawn = Vec::new();
         for (k, artist) in artists.iter().enumerate() {
-            match grid3d::prepare(*artist, ctx, projection) {
+            match grid3d::prepare(*artist, ctx, projection, with_surface) {
                 Some(parts) => {
                     grid.push(parts);
                     grid_at.get_or_insert(drawn.len());

@@ -10,7 +10,7 @@ use svg::node::Blob;
 
 use super::{paint, px, write_paint, write_polyline_d, RenderContext, Target};
 use crate::projection::{Camera, Point3, Projection3D, Turn};
-use crate::style::Color;
+use crate::style::{Color, Dash};
 
 /// Brightness of the sides of boxes facing along x and y, relative to their
 /// tops, so that the faces of a box stand apart.
@@ -88,8 +88,12 @@ pub(crate) enum Paint {
     /// the group it is in, which closes the faint gaps anti-aliasing leaves
     /// where faces meet. Only for opaque faces.
     Sealed,
-    /// The runs drawn as lines this many pixels wide, not filled.
-    Line(f64),
+    /// The runs drawn as lines, not filled.
+    Line {
+        /// In pixels.
+        width: f64,
+        dash: Dash,
+    },
 }
 
 /// A group that draws the edges of the faces in it in `edge`, `linewidth`
@@ -212,10 +216,13 @@ fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl Fn
             write_paint(out, "fill", face.color);
             write_paint(out, "stroke", face.color);
         }
-        Paint::Line(width) => {
+        Paint::Line { width, dash } => {
             out.push_str(r#" fill="none""#);
             write_paint(out, "stroke", face.color);
             write!(out, r#" stroke-width="{}""#, px(width)).expect("writing to a String");
+            if let Some(dasharray) = dash.dasharray(width) {
+                write!(out, r#" stroke-dasharray="{dasharray}""#).expect("writing to a String");
+            }
         }
     }
     out.push('>');

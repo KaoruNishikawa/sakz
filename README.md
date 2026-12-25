@@ -85,12 +85,12 @@ print(ax.histogram(values).get_heights())  # the height of each bin
 ax3d.histogram(x, y, bins=12, colormap="viridis")  # or x_bins=..., y_bins=... for each axis
 ```
 
-`contour` draws lines where values on a grid, given as rows as for `heatmap`, cross each level: a number of levels at round values, or the levels themselves. `style="filled"` fills bands of color between them instead. `contour3d` lifts each line to its level in 3D, or lays each band flat halfway between its levels:
+`contour` draws lines where values on a grid, given as rows as for `heatmap`, cross each level: a number of levels at round values, or the levels themselves. `style="filled"` fills bands of color between them instead. `contour3d` lifts each line to its level in 3D:
 
 ```python
 ax.contour(x, y, values, levels=10, colormap="viridis")
 ax.contour(x, y, values, levels=[0, 0.5, 1], style="filled")
-ax3d.contour3d(x, y, values, levels=12, style="filled")
+ax3d.contour3d(x, y, values, levels=12)
 ```
 
 `surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points or `ax.set_rotation(frames=36)`:
@@ -100,6 +100,13 @@ ax3d.contour3d(x, y, values, levels=12, style="filled")
 ```python
 ax3d.surface(x, y, z, colormap="viridis")
 ax3d.mesh(x, y, z, color="black", linewidth=0.3)
+```
+
+Contour lines of the same heights lie on a surface in the same way, which hides those behind it:
+
+```python
+ax3d.surface(x, y, z, colormap="magma")
+ax3d.contour3d(x, y, z, levels=10, color="white")
 ```
 
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.

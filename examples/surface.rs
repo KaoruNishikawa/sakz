@@ -1,7 +1,6 @@
-//! Surfaces and filled 3D contour plots: a shaded surface, one colored by
-//! height, one with edges, and bands of a field laid flat in 3D. They turn
-//! slowly when the SVG output is opened in a browser. Run with
-//! `cargo run --example surface`.
+//! Surfaces: a shaded surface, one colored by height, one with a mesh over
+//! it, and one with contour lines on it. They turn slowly when the SVG
+//! output is opened in a browser. Run with `cargo run --example surface`.
 
 use sakz::prelude::*;
 
@@ -58,15 +57,18 @@ fn main() -> sakz::Result<()> {
         .linewidth(0.4);
     ax.set_title("With a mesh over it");
 
-    // NOTE: Each band lies flat halfway between its levels
-    let fine = grid(60);
+    // NOTE: Contour lines of the same heights lie on the surface, which
+    // hides those behind it
+    let z = heights(&x, &x, hills);
     let ax = &mut axes[3];
-    ax.contour3d(fine.clone(), fine.clone(), heights(&fine, &fine, hills))
-        .levels(10)
-        .style(ContourStyle::Filled)
+    ax.surface(x.clone(), x.clone(), z.clone())
         .colormap("magma");
+    ax.contour3d(x.clone(), x, z)
+        .levels(10)
+        .color("white")
+        .linewidth(1.0);
     ax.colorbar(0).set_label("height");
-    ax.set_title("A filled 3D contour plot");
+    ax.set_title("With contour lines on it");
 
     for ax in axes.iter_mut() {
         ax.axis(AxisName::X).set_label("x");

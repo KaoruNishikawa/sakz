@@ -29,7 +29,7 @@ def hills(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     fig, axs = sakz.subplots(2, 2, size=(12, 9))
-    (shaded, colored), (edged, bands) = axs
+    (shaded, colored), (edged, contoured) = axs
     fig.set_title("sakz surfaces", fontsize=16)
 
     # Shaded by how much each face turns away from the light; z has a row
@@ -49,14 +49,15 @@ def main() -> None:
     edged.mesh(coarse, coarse, z, color="black", linewidth=0.4)
     edged.set_title("With a mesh over it")
 
-    # Each band lies flat halfway between its levels
-    fine = np.linspace(-3, 3, 60)
-    filled = bands.contour3d(fine, fine, hills(*np.meshgrid(fine, fine)), levels=10,
-                             style="filled", colormap="magma")
-    fig.colorbar(filled, label="height")
-    bands.set_title("A filled 3D contour plot")
+    # Contour lines of the same heights lie on the surface, which hides those
+    # behind it
+    z = hills(*np.meshgrid(x, x))
+    lined = contoured.surface(x, x, z, colormap="magma")
+    contoured.contour3d(x, x, z, levels=10, color="white", linewidth=1)
+    fig.colorbar(lined, label="height")
+    contoured.set_title("With contour lines on it")
 
-    for ax in (shaded, colored, edged, bands):
+    for ax in (shaded, colored, edged, contoured):
         ax.set_label(x="x", y="y", z="z")
 
     OUTPUT.mkdir(exist_ok=True)

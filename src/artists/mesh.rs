@@ -7,7 +7,7 @@ use super::grid3d::{self, cell_at, farther_first, GridParts, Part};
 use super::heatmap::check_rows;
 use super::{span, Artist, RenderContext};
 use crate::projection::{Point3, Projection3D};
-use crate::style::{Color, TAB10};
+use crate::style::{Color, Dash, TAB10};
 use crate::transform::{DataLimits, Scale};
 
 /// A mesh over a grid: lines between neighboring points of the heights
@@ -203,7 +203,10 @@ impl GridParts for MeshParts {
                     face: Face {
                         runs: Vec::new(),
                         color: self.color,
-                        paint: Paint::Line(self.width),
+                        paint: Paint::Line {
+                            width: self.width,
+                            dash: Dash::Solid,
+                        },
                     },
                 })
                 .face
@@ -341,7 +344,13 @@ mod tests {
             .max_by(|a, b| grid3d::farther_first(FACING, a.at, b.at))
             .unwrap();
         assert_eq!(nearest.face.runs.len(), 4);
-        assert_eq!(nearest.face.paint, Paint::Line(1.0));
+        assert_eq!(
+            nearest.face.paint,
+            Paint::Line {
+                width: 1.0,
+                dash: Dash::Solid
+            }
+        );
     }
 
     #[test]
