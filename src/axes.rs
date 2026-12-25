@@ -7,8 +7,8 @@ use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle
 
 use crate::artists::grid3d::{self, GridParts};
 use crate::artists::{
-    px, Artist, Bar, Bar3D, BarOrientation, Contour, Contour3D, Heatmap, Heatmap3D, Histogram,
-    Histogram3D, Line, Mesh, RenderContext, Scatter, Surface, Target,
+    px, Artist, Bar, Bar3D, BarOrientation, BoxPlot, BoxPlot3D, Contour, Contour3D, Heatmap,
+    Heatmap3D, Histogram, Histogram3D, Line, Mesh, RenderContext, Scatter, Surface, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -197,6 +197,60 @@ impl Axes {
         let mut bars = Bar3D::new(x, y, z);
         bars.color(color);
         self.add_artist(bars)
+    }
+
+    /// Add a box plot: a box for each set of values in `datasets`, at
+    /// `positions` on x, in the next color of the default cycle unless set.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `positions` and `datasets` have different lengths.
+    pub fn boxplot(
+        &mut self,
+        positions: impl Into<Vec<f64>>,
+        datasets: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut BoxPlot {
+        let color = self.next_color();
+        let mut boxes = BoxPlot::new(positions, datasets, BarOrientation::Vertical);
+        boxes.color(color);
+        self.add_artist(boxes)
+    }
+
+    /// Add a box plot lying along x, with `positions` on y. See
+    /// [`Axes::boxplot`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `positions` and `datasets` have different lengths.
+    pub fn boxploth(
+        &mut self,
+        positions: impl Into<Vec<f64>>,
+        datasets: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut BoxPlot {
+        let color = self.next_color();
+        let mut boxes = BoxPlot::new(positions, datasets, BarOrientation::Horizontal);
+        boxes.color(color);
+        self.add_artist(boxes)
+    }
+
+    /// Add a 3D box plot over the grid of `x` and `y`: a box for the set of
+    /// values `datasets[j][i]` at `(x[i], y[j])`, in the next color of the
+    /// default cycle unless set. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `datasets` has a row for each y, and each row a set for
+    /// each x.
+    pub fn boxplot3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        datasets: impl Into<Vec<Vec<Vec<f64>>>>,
+    ) -> &mut BoxPlot3D {
+        let color = self.next_color();
+        let mut boxes = BoxPlot3D::new(x, y, datasets);
+        boxes.color(color);
+        self.add_artist(boxes)
     }
 
     /// Add a heatmap: cells over the grid of `x` and `y`, colored by
