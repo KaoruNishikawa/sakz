@@ -276,7 +276,7 @@ impl Artist for Line {
                         .map(|run| run.iter().map(|u| camera.project(*u))),
                 );
                 self.line_path(ctx, d)
-                    .map(|path| path.add(turn.polyline(&units, None)))
+                    .map(|path| path.add(turn.polyline(&units)))
             }
             None => {
                 let d = polyline_d(
@@ -684,6 +684,7 @@ mod tests {
         let values = svg.split(r#"values=""#).nth(1).unwrap();
         let values = &values[..values.find('"').unwrap()];
         assert_eq!(values.split(';').count(), 5);
-        assert!(values.split(';').all(|d| d.matches('L').count() == 2));
+        // NOTE: One run, a move and lines to the two other points
+        assert!(values.split(';').all(|d| d.matches('m').count() == 1));
     }
 }

@@ -188,6 +188,184 @@ where
     }
 }
 
+/// How finely positions in compact path data are written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Precision {
+    /// To a tenth of a pixel, for positions that move, where finer steps do
+    /// not show.
+    Tenths,
+    /// To a hundredth of a pixel.
+    Hundredths,
+}
+
+impl Precision {
+    /// Steps per pixel.
+    fn steps(self) -> f64 {
+        match self {
+            Precision::Tenths => 10.0,
+            Precision::Hundredths => 100.0,
+        }
+    }
+
+    /// `v` in steps of this precision.
+    pub(crate) fn steps_of(self, v: f64) -> i64 {
+        (v * self.steps()).round() as i64
+    }
+
+    pub(crate) fn decimals(self) -> usize {
+        match self {
+            Precision::Tenths => 1,
+            Precision::Hundredths => 2,
+        }
+    }
+}
+
+/// A run of points of a path, with whether it ends where it starts; its
+/// last point is then left out, and the path closed back to the first.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Run<T> {
+    pub points: Vec<T>,
+    pub closed: bool,
+}
+
+/// `runs` as [`Run`]s, each closed if it ends where it starts. With `join`,
+/// a run that starts where the one before ends goes on from it, which is
+/// right for lines but changes what a fill covers.
+///
+/// Decided on the points themselves, not on where they are drawn, so that
+/// paths of the same runs have the same commands in every frame.
+pub(crate) fn tidy_runs<T, R>(runs: &[R], join: bool) -> Vec<Run<T>>
+where
+    T: PartialEq + Copy,
+    R: AsRef<[T]>,
+{
+    let mut out: Vec<Run<T>> = Vec::new();
+    for run in runs {
+        let run = run.as_ref();
+        let Some(first) = run.first() else {
+            continue;
+        };
+        match out.last_mut() {
+            Some(last) if join && last.points.last() == Some(first) => {
+                last.points.extend_from_slice(&run[1..]);
+            }
+            _ => out.push(Run {
+                points: run.to_vec(),
+                closed: false,
+            }),
+        }
+    }
+    for run in &mut out {
+        if run.points.len() > 2 && run.points.first() == run.points.last() {
+            run.points.pop();
+            run.closed = true;
+        }
+    }
+    out
+}
+
+/// Write the path data of [`polyline_d`] to `out` as compactly as SVG
+/// allows, rounded to `precision`: each run is a relative move followed by
+/// implicit relative lines, closed if the run says so, and numbers are apart
+/// only where they would run together, as in `m10.5 20 3-1.5.5.2z`.
+///
+/// The steps are taken between rounded positions, so that rounding does not
+/// add up along a run. Paths written so from the same runs have the same
+/// commands, so SMIL can animate from one to another.
+pub(crate) fn write_compact_d<R, P>(out: &mut String, runs: R, precision: Precision)
+where
+    R: IntoIterator<Item = (bool, P)>,
+    P: IntoIterator<Item = (f64, f64)>,
+{
+    let mut numbers = CompactNumbers::new(out, precision.decimals());
+    // NOTE: The first move is from the origin, as a relative move at the
+    // start of path data is taken as absolute
+    let mut at = (0_i64, 0_i64);
+    for (closed, run) in runs {
+        let mut start = at;
+        for (i, (x, y)) in run.into_iter().enumerate() {
+            let rounded = (precision.steps_of(x), precision.steps_of(y));
+            if i == 0 {
+                numbers.command('m');
+                start = rounded;
+            }
+            numbers.number(rounded.0 - at.0);
+            numbers.number(rounded.1 - at.1);
+            at = rounded;
+        }
+        if closed {
+            // NOTE: Closing goes back to where the run started
+            numbers.command('z');
+            at = start;
+        }
+    }
+}
+
+/// Writes numbers, counted in steps of `10^-decimals`, with separators only
+/// where needed.
+pub(crate) struct CompactNumbers<'a> {
+    out: &'a mut String,
+    decimals: usize,
+    /// Whether the last thing written was a number, and if so, whether it has
+    /// a decimal point.
+    last: Option<bool>,
+}
+
+impl<'a> CompactNumbers<'a> {
+    pub(crate) fn new(out: &'a mut String, decimals: usize) -> Self {
+        Self {
+            out,
+            decimals,
+            last: None,
+        }
+    }
+
+    pub(crate) fn command(&mut self, command: char) {
+        self.out.push(command);
+        self.last = None;
+    }
+
+    /// Start a new list of numbers, as after `;` in animation values.
+    pub(crate) fn separator(&mut self, separator: char) {
+        self.out.push(separator);
+        self.last = None;
+    }
+
+    /// Write `steps` steps, as `-1.5`, `.25` or `3`.
+    pub(crate) fn number(&mut self, steps: i64) {
+        let scale = 10_i64.pow(self.decimals as u32);
+        let (whole, mut fraction) = (steps.abs() / scale, steps.abs() % scale);
+        let mut digits = self.decimals;
+        while fraction != 0 && fraction % 10 == 0 {
+            fraction /= 10;
+            digits -= 1;
+        }
+        let has_dot = fraction != 0;
+        let starts_with_dot = has_dot && whole == 0 && steps >= 0;
+        // NOTE: A minus sign ends the number before it, and so does a second
+        // decimal point
+        let apart = match self.last {
+            None => false,
+            Some(_) if steps < 0 => false,
+            Some(last_has_dot) => !(last_has_dot && starts_with_dot),
+        };
+        if apart {
+            self.out.push(' ');
+        }
+        if steps < 0 {
+            self.out.push('-');
+        }
+        use std::fmt::Write;
+        if whole != 0 || !has_dot {
+            write!(self.out, "{whole}").expect("writing to a String");
+        }
+        if has_dot {
+            write!(self.out, ".{fraction:0digits$}").expect("writing to a String");
+        }
+        self.last = Some(has_dot);
+    }
+}
+
 /// Round a pixel value to hundredths, to keep SVG output small.
 pub(crate) fn px(v: f64) -> Pixels {
     Pixels(v)
@@ -228,6 +406,77 @@ impl From<Pixels> for svg::node::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_compact_path_data() {
+        let mut d = String::new();
+        let runs = [
+            vec![(10.5, 20.0), (13.5, 18.5), (14.0, 18.7)],
+            vec![(14.04, 18.66), (4.0, 0.0)],
+        ];
+        write_compact_d(&mut d, runs.map(|run| (false, run)), Precision::Tenths);
+        // NOTE: Each run a relative move, then lines from point to point,
+        // the second run from the end of the first
+        assert_eq!(d, "m10.5 20 3-1.5.5.2m0 0-10-18.7");
+        let mut d = String::new();
+        write_compact_d(
+            &mut d,
+            [(false, [(0.25, -0.5), (0.3, 0.0)])],
+            Precision::Hundredths,
+        );
+        assert_eq!(d, "m.25-.5.05.5");
+        // NOTE: After a close, the next run moves from where the last started
+        let mut d = String::new();
+        let runs = [
+            (true, vec![(1.0, 1.0), (2.0, 1.0), (2.0, 2.0)]),
+            (false, vec![(3.0, 3.0), (4.0, 3.0)]),
+        ];
+        write_compact_d(&mut d, runs, Precision::Tenths);
+        assert_eq!(d, "m1 1 1 0 0 1zm2 2 1 0");
+    }
+
+    #[test]
+    fn does_not_add_up_rounding_along_a_run() {
+        let mut d = String::new();
+        let run: Vec<(f64, f64)> = (0..1000).map(|i| (i as f64 * 0.04, 0.0)).collect();
+        write_compact_d(&mut d, [(false, run)], Precision::Tenths);
+        let mut x = 0.0;
+        for number in d.trim_start_matches('m').split([' ', 'm']).step_by(2) {
+            x += number.parse::<f64>().unwrap();
+        }
+        assert!((x - 39.96).abs() < 0.06, "{x}");
+    }
+
+    #[test]
+    fn tidies_runs() {
+        let square = vec![(0, 0), (1, 0), (1, 1), (0, 0)];
+        let tidied = tidy_runs(&[square.clone(), vec![(0, 0), (5, 5)]], false);
+        assert_eq!(
+            tidied,
+            [
+                Run {
+                    points: vec![(0, 0), (1, 0), (1, 1)],
+                    closed: true
+                },
+                Run {
+                    points: vec![(0, 0), (5, 5)],
+                    closed: false
+                }
+            ]
+        );
+        // NOTE: Joined into one run, which then does not end where it starts
+        let joined = tidy_runs(&[square, vec![(0, 0), (5, 5)]], true);
+        assert_eq!(
+            joined,
+            [Run {
+                points: vec![(0, 0), (1, 0), (1, 1), (0, 0), (5, 5)],
+                closed: false
+            }]
+        );
+        // NOTE: A line there and back is not closed
+        let back = tidy_runs(&[vec![(0, 0), (0, 0)]], false);
+        assert!(!back[0].closed);
+    }
 
     #[test]
     fn writes_pixels_as_rounded_values() {

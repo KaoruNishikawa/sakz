@@ -490,6 +490,21 @@ mod tests {
         assert_eq!(svg.matches(r#"attributeName="visibility""#).count(), 4);
         assert_eq!(svg.matches("<path").count(), 4 * 9);
         assert_eq!(svg.matches(r#"visibility="visible""#).count(), 1);
+        // NOTE: Only the faces of the group seen first have a place before
+        // their animations start, and each moves through its quarter only,
+        // 2 of the 8 frames
+        assert_eq!(svg.matches(r#"<path d=""#).count(), 9);
+        let moves: Vec<&str> = svg
+            .split(r#"<animate attributeName="d" "#)
+            .skip(1)
+            .map(|rest| &rest[..rest.find("/>").unwrap()])
+            .collect();
+        assert_eq!(moves.len(), 4 * 9);
+        for animation in moves {
+            let values = animation.split('"').nth(1).unwrap();
+            assert_eq!(values.split(';').count(), 3);
+            assert!(animation.contains(r#"dur="1s""#) && !animation.contains("keyTimes"));
+        }
         // NOTE: Raster output shows the first frame only
         let still = render(&grid(), &projection(Some(rotation)), Target::Raster);
         assert_eq!(still.matches("<path").count(), 9);

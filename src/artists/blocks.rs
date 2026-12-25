@@ -8,7 +8,9 @@ use std::fmt::Write;
 use svg::node::element::Group;
 use svg::node::Blob;
 
-use super::{paint, px, write_paint, write_polyline_d, RenderContext, Target};
+use super::{
+    paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext, Run, Target,
+};
 use crate::projection::{Camera, Point3, Projection3D, Turn};
 use crate::style::{Color, Dash};
 
@@ -118,7 +120,7 @@ fn render_still(
     let camera = projection.camera();
     let mut out = String::new();
     for face in seen(facing) {
-        write_face(&mut out, &camera, &face, |_| {});
+        write_face(&mut out, Some(&camera), &face, |_, _| {});
     }
     group.add(Blob::new(out))
 }
@@ -149,16 +151,14 @@ fn render_turning(
 
     for facing in distinct {
         let visible: Vec<bool> = facings.iter().map(|f| *f == facing).collect();
-        // NOTE: The faces only need to move right while they are seen
-        let keyframes: Vec<usize> = (0..=frames)
-            .filter(|&k| {
-                k == 0 || k == frames || visible[k - 1] || visible.get(k).copied().unwrap_or(false)
-            })
-            .collect();
+        // NOTE: The faces only need to move right while they are seen, and
+        // need no place before the first frame they are seen in
+        let moving = turn.frames_seen(&visible);
         let mut out = String::new();
         for face in seen(facing) {
-            write_face(&mut out, &camera, &face, |out| {
-                turn.write_polyline(out, &face.runs, Some(&keyframes));
+            let still = visible[0].then_some(&camera);
+            write_face(&mut out, still, &face, |out, runs| {
+                turn.write_polyline(out, runs, &moving);
             });
         }
         group = group.add(
@@ -199,17 +199,28 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
         .collect()
 }
 
-/// Write `face` as seen by `camera`, as markup; `animation` writes the
-/// elements animating it.
-fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl FnOnce(&mut String)) {
-    out.push_str(r#"<path d=""#);
-    write_polyline_d(
-        out,
-        face.runs
-            .iter()
-            .map(|run| run.iter().map(|u| camera.project(*u))),
-    );
-    out.push('"');
+/// Write `face` as seen by `camera`, as markup, or with no place without
+/// one; `animation` writes the elements animating it, given its runs.
+fn write_face(
+    out: &mut String,
+    camera: Option<&Camera>,
+    face: &Face,
+    animation: impl FnOnce(&mut String, &[Run<Point3>]),
+) {
+    // NOTE: Runs of lines may go on from one another, but runs of a fill
+    // are each closed on their own
+    let runs = tidy_runs(&face.runs, matches!(face.paint, Paint::Line { .. }));
+    out.push_str("<path");
+    if let Some(camera) = camera {
+        out.push_str(r#" d=""#);
+        write_compact_d(
+            out,
+            runs.iter()
+                .map(|run| (run.closed, run.points.iter().map(|u| camera.project(*u)))),
+            Precision::Hundredths,
+        );
+        out.push('"');
+    }
     match face.paint {
         Paint::Fill => write_paint(out, "fill", face.color),
         Paint::Sealed => {
@@ -226,7 +237,7 @@ fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl Fn
         }
     }
     out.push('>');
-    animation(out);
+    animation(out, &runs);
     out.push_str("</path>");
 }
 

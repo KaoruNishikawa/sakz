@@ -1,9 +1,9 @@
 //! The frame of 3D axes: the box, ticks and labels, turning with the view.
 
-use svg::node::element::{Group, Line};
+use svg::node::element::{Group, Path};
 use svg::Node as _;
 
-use crate::artists::px;
+use crate::artists::{px, write_compact_d, Precision};
 use crate::axis::{Axis, Orientation};
 use crate::projection::{Camera, Point3, Projection3D, Turn};
 use crate::text::{self, HorizontalAlignment, Placement, RichText, TextStyle, VerticalAlignment};
@@ -26,13 +26,16 @@ pub(crate) fn render_frame(projection: &Projection3D, axes: [&Axis; 3], dpi: f64
     };
     let mut group = Group::new();
 
-    let mut edges = Group::new()
-        .set("stroke", BOX_COLOR)
-        .set("stroke-width", px(to_pixels(0.8)));
-    for (a, b) in box_edges() {
-        edges = edges.add(scene.line(a, b));
-    }
-    group = group.add(edges);
+    let edges: Vec<Ends> = box_edges()
+        .into_iter()
+        .map(|(a, b)| -> Ends { Box::new(move |camera| (camera.project(a), camera.project(b))) })
+        .collect();
+    group = group.add(
+        scene
+            .lines(&edges)
+            .set("stroke", BOX_COLOR)
+            .set("stroke-width", px(to_pixels(0.8))),
+    );
 
     for (i, axis) in axes.iter().enumerate() {
         if axis.is_visible() {
@@ -201,6 +204,9 @@ fn text_size(content: &RichText, size: f64, bold: bool) -> (f64, f64) {
     }
 }
 
+/// The two ends of a line for a camera, in pixels.
+type Ends<'a> = Box<dyn Fn(&Camera) -> ((f64, f64), (f64, f64)) + 'a>;
+
 /// The frame's projection, with the cameras it is seen through worked out once.
 struct Scene<'a> {
     projection: &'a Projection3D,
@@ -237,9 +243,7 @@ impl Scene<'_> {
         };
         let ticks = axis.ticks(lim, length, dpi, orientation);
 
-        let mut marks = Group::new()
-            .set("stroke", params.color.to_hex_rgb())
-            .set("stroke-width", px(to_pixels(params.major_width)));
+        let mut marks: Vec<Ends> = Vec::new();
         let label_style = TextStyle {
             fontsize: params.label_size * 0.9,
             color: params.label_color,
@@ -256,7 +260,7 @@ impl Scene<'_> {
             let Some(t) = unit(*value) else {
                 continue;
             };
-            marks = marks.add(self.line_at(|camera| {
+            marks.push(Box::new(move |camera| {
                 let edge = edge(camera);
                 (
                     camera.project(edge.at(t, 0.0)),
@@ -283,7 +287,11 @@ impl Scene<'_> {
             };
             group = group.add(self.label_at(at, label, label_style, dpi));
         }
-        group = group.add(marks);
+        group = group.add(
+            self.lines(&marks)
+                .set("stroke", params.color.to_hex_rgb())
+                .set("stroke-width", px(to_pixels(params.major_width))),
+        );
 
         if let Some(label) = axis.label() {
             let size = label.style.fontsize * dpi / 72.0;
@@ -300,28 +308,30 @@ impl Scene<'_> {
         group
     }
 
-    /// A line between two points of the unit box, turning with the view.
-    fn line(&self, a: Point3, b: Point3) -> Line {
-        self.line_at(|camera| (camera.project(a), camera.project(b)))
-    }
-
-    /// A line between the two points `ends` gives for the camera, in
-    /// pixels, turning with the view.
-    fn line_at(&self, ends: impl Fn(&Camera) -> ((f64, f64), (f64, f64))) -> Line {
-        let (start, end) = ends(&self.camera);
-        let mut line = Line::new()
-            .set("x1", px(start.0))
-            .set("y1", px(start.1))
-            .set("x2", px(end.0))
-            .set("y2", px(end.1));
+    /// One path of the lines between the ends each of `lines` gives for
+    /// the camera, turning with the view: the lines of a group look alike,
+    /// so they share one animation.
+    fn lines(&self, lines: &[Ends]) -> Path {
+        let runs = |camera: &Camera| -> Vec<Vec<(f64, f64)>> {
+            lines
+                .iter()
+                .map(|ends| {
+                    let (start, end) = ends(camera);
+                    vec![start, end]
+                })
+                .collect()
+        };
+        let mut d = String::new();
+        write_compact_d(
+            &mut d,
+            runs(&self.camera).into_iter().map(|run| (false, run)),
+            Precision::Hundredths,
+        );
+        let mut path = Path::new().set("d", d);
         if let Some(turn) = &self.turn {
-            let starts = turn.place(("x1", "y1"), |camera| ends(camera).0);
-            let ends = turn.place(("x2", "y2"), |camera| ends(camera).1);
-            for animation in starts.into_iter().chain(ends) {
-                line = line.add(animation);
-            }
+            path.append(turn.runs(runs));
         }
-        line
+        path
     }
 
     /// Text centered at `at` the camera, in pixels, turning with the view.
@@ -387,8 +397,12 @@ mod tests {
         axis.set_label("depth");
         let default = Axis::default();
         let svg = render_frame(&projection, [&axis, &default, &default], 72.0).to_string();
-        // NOTE: Four animated coordinates for each of the 12 edges at least
-        assert!(svg.matches("<animate ").count() > 48);
+        // NOTE: The 12 edges in one path, with 12 runs in each frame
+        let edges = svg.split(r#"attributeName="d""#).nth(1).unwrap();
+        let values = edges.split(r#"values=""#).nth(1).unwrap();
+        let values = &values[..values.find('"').unwrap()];
+        assert_eq!(values.split(';').count(), 73);
+        assert!(values.split(';').all(|d| d.matches('m').count() == 12));
         assert!(svg.contains("depth"));
     }
 

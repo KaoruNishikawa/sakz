@@ -17,7 +17,9 @@ def ax(fig_ax):
 
 
 def faces(svg: str) -> list[str]:
-    return re.findall(r'<path d="[^"]*" fill="[^"]*"[^>]*>', svg)
+    # NOTE: Faces of the quarters of the turn not seen first have no place
+    # before their animations start
+    return re.findall(r'<path(?: d="[^"]*")? fill="[^"]*"[^>]*>', svg)
 
 
 #: A peak of 4 in the middle of a 3 by 3 grid.

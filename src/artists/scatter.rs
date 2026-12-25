@@ -6,6 +6,7 @@ use svg::node::Blob;
 
 use super::points::{Placed, Points};
 use super::{paint, px, write_paint, Artist, RenderContext, Target};
+use crate::projection::{Orbit, Turn};
 use crate::raster::{self, Layer, Stamp};
 use crate::style::{Color, ColorMapping, Colormap, Marker, TAB10};
 use crate::transform::{DataLimits, Rectangle, Scale};
@@ -378,20 +379,35 @@ impl Scatter {
             Target::Vector => ctx.projection.and_then(|p| p.turn()),
             Target::Raster => None,
         };
+        let motion = match &turn {
+            None => Motion::Still,
+            Some(turn) => turn.orbit().map_or(Motion::Frames(turn), Motion::Orbit),
+        };
         let mapping = self.mapping();
         let uniform = self.uniform_colors();
         let shared_id = format!("{}-marker", ctx.id);
 
         let mut out = String::new();
         if let Some(d) = &shared_d {
-            write!(out, r#"<defs><path id="{shared_id}" d="{d}"/></defs>"#)
-                .expect("writing to a String");
+            write!(out, r#"<defs><path id="{shared_id}" d="{d}""#).expect("writing to a String");
+            if let Motion::Orbit(orbit) = &motion {
+                write!(out, r#" transform="{}""#, orbit.unsquash()).expect("writing to a String");
+            }
+            out.push_str("/></defs>");
+        }
+        if let Motion::Orbit(orbit) = &motion {
+            orbit.write_start(&mut out);
         }
         for placed in self.placed(ctx) {
             let Some((face, edge)) = self.colors_of(placed.index, mapping.as_ref()) else {
                 continue;
             };
             let (x, y) = (px(placed.pixel.0), px(placed.pixel.1));
+            let orbiting = match (&motion, placed.unit) {
+                (Motion::Orbit(orbit), Some(u)) => Some((orbit, u)),
+                (Motion::Orbit(_), None) => continue,
+                _ => None,
+            };
             let tag = match &shared_d {
                 Some(_) => {
                     write!(out, r##"<use href="#{shared_id}""##).expect("writing to a String");
@@ -401,17 +417,26 @@ impl Scatter {
                     let Some(d) = self.marker_d(ctx, self.size_of(placed.index)) else {
                         continue;
                     };
+                    if let Some((orbit, u)) = orbiting {
+                        orbit.write_place_start(&mut out, u);
+                    }
                     write!(out, r#"<path d="{d}""#).expect("writing to a String");
                     "path"
                 }
             };
             // NOTE: The animation moves the marker through its transform
-            if shared_d.is_some() && turn.is_none() {
-                write!(out, r#" x="{x}" y="{y}""#)
-            } else {
-                write!(out, r#" transform="translate({x} {y})""#)
+            match (orbiting, &shared_d, &motion) {
+                (Some((orbit, u)), Some(_), _) => orbit.write_use_place(&mut out, u),
+                (Some((orbit, u)), None, _) => {
+                    write!(out, r#" transform="{}""#, orbit.lift(u)).expect("writing to a String")
+                }
+                (None, Some(_), Motion::Still) => {
+                    write!(out, r#" x="{x}" y="{y}""#).expect("writing to a String")
+                }
+                (None, _, _) => {
+                    write!(out, r#" transform="translate({x} {y})""#).expect("writing to a String")
+                }
             }
-            .expect("writing to a String");
             if uniform.is_none() {
                 let (fill, stroke) = self.paint_of(face, edge);
                 if let Some(fill) = fill {
@@ -421,14 +446,23 @@ impl Scatter {
                     write_paint(&mut out, "stroke", stroke);
                 }
             }
-            match (&turn, placed.unit) {
-                (Some(turn), Some(u)) => {
+            match (&motion, placed.unit, &shared_d) {
+                (Motion::Orbit(orbit), Some(_), Some(_)) => {
+                    out.push('>');
+                    orbit.write_turn_back(&mut out);
+                    write!(out, "</{tag}>").expect("writing to a String");
+                }
+                (Motion::Orbit(_), Some(_), None) => out.push_str("/></g>"),
+                (Motion::Frames(turn), Some(u), _) => {
                     out.push('>');
                     turn.write_translate(&mut out, u);
                     write!(out, "</{tag}>").expect("writing to a String");
                 }
                 _ => out.push_str("/>"),
             }
+        }
+        if let Motion::Orbit(_) = &motion {
+            out.push_str("</g>");
         }
 
         let mut group = self.style_group(ctx);
@@ -589,6 +623,15 @@ impl Artist for Scatter {
     }
 }
 
+/// How markers move with a turning view.
+enum Motion<'a> {
+    Still,
+    /// Along exact ellipses, with transforms.
+    Orbit(Orbit),
+    /// Through their place in every frame.
+    Frames(&'a Turn),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -731,6 +774,70 @@ mod tests {
         let svg = scatter.render(&ctx).to_string();
         assert!(svg.find("#0000ff").unwrap() < svg.find("#ff0000").unwrap());
         assert_eq!(svg.matches("<animateTransform").count(), 2);
+    }
+
+    /// The numbers in `text` after the `n`-th `start`, counted from 0, up to
+    /// the next `"`.
+    fn numbers_after(text: &str, start: &str, n: usize) -> Vec<f64> {
+        let (at, _) = text.match_indices(start).nth(n).unwrap();
+        let rest = &text[at + start.len()..];
+        rest[..rest.find('"').unwrap()]
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .filter(|n| !n.is_empty())
+            .map(|n| n.parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn turns_3d_points_on_their_orbits() {
+        let transform = Transform {
+            rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
+            x_limits: (0.0, 1.0),
+            y_limits: (0.0, 1.0),
+            x_scale: Scale::Linear,
+            y_scale: Scale::Linear,
+        };
+        let projection = Projection3D {
+            rectangle: transform.rectangle,
+            limits: [(0.0, 1.0); 3],
+            scales: [Scale::Linear; 3],
+            view: View::default(),
+        };
+        let ctx = RenderContext {
+            transform: &transform,
+            dpi: 72.0,
+            projection: Some(&projection),
+            target: Target::Vector,
+            id: "test",
+        };
+        let point = (0.9, 0.2, 0.7);
+        let (x, y) = projection.project(point).unwrap();
+
+        // NOTE: The group of markers turns and is squashed, and each marker
+        // turns back; at the start, the transforms put it where the
+        // projection does
+        let scatter = Scatter::new_3d(vec![point.0], vec![point.1], vec![point.2]);
+        let svg = scatter.render(&ctx).to_string();
+        assert_eq!(svg.matches(r#"type="rotate""#).count(), 2);
+        assert!(!svg.contains(r#"type="translate""#));
+        let group = numbers_after(&svg, r#"<g transform="translate("#, 0);
+        let (center, squash) = ((group[0], group[1]), group[3]);
+        let unsquash = numbers_after(&svg, r#"transform="scale(1 "#, 0)[0];
+        assert!((squash * unsquash - 1.0).abs() < 1e-5);
+        let place = numbers_after(&svg, r##"<use href="#test-marker" transform=""##, 0);
+        let lift = numbers_after(&svg, r#" y=""#, 0)[0];
+        assert!((center.0 + place[0] - x).abs() < 0.01);
+        assert!((center.1 + squash * (place[1] + lift) - y).abs() < 0.01);
+
+        // NOTE: Markers of their own sizes are each placed by a group
+        let mut sized = Scatter::new_3d(vec![point.0; 2], vec![point.1; 2], vec![point.2; 2]);
+        sized.sizes(vec![10.0, 20.0]);
+        let svg = sized.render(&ctx).to_string();
+        assert_eq!(svg.matches(r#"type="rotate""#).count(), 3);
+        let place = numbers_after(&svg, r#"<g transform="translate("#, 1);
+        let lift = numbers_after(&svg, "translate(0 ", 0)[0];
+        assert!((center.0 + place[0] - x).abs() < 0.01);
+        assert!((center.1 + squash * place[1] + lift - y).abs() < 0.01);
     }
 
     #[test]
