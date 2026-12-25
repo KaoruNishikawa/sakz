@@ -85,6 +85,15 @@ print(ax.histogram(values).get_heights())  # the height of each bin
 ax3d.histogram(x, y, bins=12, colormap="viridis")  # or x_bins=..., y_bins=... for each axis
 ```
 
+`boxplot` draws a box for each set of values, from the first to the third quartile, with a line at the median, whiskers out to the farthest values within 1.5 interquartile ranges, and the outliers past them. `whiskers=` is another number of interquartile ranges, `"extremes"`, or `(low, high)` percentiles. Pass `x, y` and sets in rows for a 3D box plot, of a box at each point of a grid:
+
+```python
+ax.boxplot(["Mon", "Tue", "Wed"], [waits_mon, waits_tue, waits_wed])
+ax.boxplot(samples, orientation="horizontal", whiskers=(5, 95))
+print(ax.boxplot(samples).get_statistics())  # the median, quartiles, whiskers and outliers of each box
+ax3d.boxplot(x, y, datasets)  # datasets[j][i] at (x[i], y[j])
+```
+
 `contour` draws lines where values on a grid, given as rows as for `heatmap`, cross each level: a number of levels at round values, or the levels themselves. `style="filled"` fills bands of color between them instead. `contour3d` lifts each line to its level in 3D:
 
 ```python

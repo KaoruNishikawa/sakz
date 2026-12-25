@@ -12,8 +12,9 @@ use crate::style::{Color, Colormap, Dash, LineFormat, Marker};
 use crate::text::Label;
 use crate::transform::Scale;
 use crate::{
-    Bar, Bar3D, BarOrientation, Bins, Contour, Contour3D, ContourStyle, Heatmap, Heatmap3D,
-    Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter, Statistic, Surface,
+    Bar, Bar3D, BarOrientation, Bins, BoxPlot, BoxPlot3D, Contour, Contour3D, ContourStyle,
+    Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter,
+    Statistic, Surface, Whiskers,
 };
 
 use super::args::{
@@ -22,8 +23,8 @@ use super::args::{
     ColorArg, ColorsArg, Floats, Limits, NumberArg, PositionsArg, TextArg,
 };
 use super::artists::{
-    ArtistRef, PyBar, PyBar3D, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram,
-    PyHistogram3D, PyLine, PyMesh, PyScatter, PySurface,
+    ArtistRef, PyBar, PyBar3D, PyBoxPlot, PyBoxPlot3D, PyContour, PyContour3D, PyHeatmap,
+    PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine, PyMesh, PyScatter, PySurface,
 };
 use super::figure::PyFigure;
 
@@ -75,6 +76,130 @@ impl BinsArg {
                 }
                 Ok(Bins::Edges(edges.clone()))
             }
+        }
+    }
+}
+
+/// How far the whiskers of a box plot reach: a number of interquartile
+/// ranges, `"extremes"`, or two percentiles.
+#[derive(FromPyObject)]
+enum WhiskersArg {
+    InterquartileRange(f64),
+    Name(String),
+    Percentiles((f64, f64)),
+}
+
+impl WhiskersArg {
+    fn to_whiskers(&self) -> PyResult<Whiskers> {
+        match *self {
+            WhiskersArg::InterquartileRange(reach) if reach.is_finite() && reach >= 0.0 => {
+                Ok(Whiskers::InterquartileRange(reach))
+            }
+            WhiskersArg::InterquartileRange(reach) => Err(PyValueError::new_err(format!(
+                "whiskers must reach a number of interquartile ranges of at least 0, got {reach}"
+            ))),
+            WhiskersArg::Name(ref name) if name == "extremes" => Ok(Whiskers::Extremes),
+            WhiskersArg::Name(ref name) => Err(PyValueError::new_err(format!(
+                "'{name}' is not a valid reach of whiskers; use a number of interquartile \
+                 ranges, 'extremes', or (low, high) percentiles"
+            ))),
+            WhiskersArg::Percentiles((low, high))
+                if (0.0..=100.0).contains(&low) && (0.0..=100.0).contains(&high) && low <= high =>
+            {
+                Ok(Whiskers::Percentiles(low, high))
+            }
+            WhiskersArg::Percentiles((low, high)) => Err(PyValueError::new_err(format!(
+                "whisker percentiles must be within 0..100 with low <= high, got ({low}, {high})"
+            ))),
+        }
+    }
+}
+
+/// Sets of values in `data`: a sequence of them, or one set alone.
+fn datasets(data: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
+    if let Ok(sets) = data.extract::<Vec<Floats>>() {
+        return Ok(sets.into_iter().map(|set| set.0).collect());
+    }
+    match data.extract::<Floats>() {
+        Ok(Floats(values)) => Ok(vec![values]),
+        Err(_) => Err(PyTypeError::new_err(
+            "data must be a set of values, or a sequence of sets of values",
+        )),
+    }
+}
+
+/// The data of `boxplot`: `(data)` or `(positions, data)`, or `(x, y, data)`
+/// for a 3D box plot.
+enum BoxPlotData {
+    Flat {
+        positions: PositionsArg,
+        datasets: Vec<Vec<f64>>,
+    },
+    Grid {
+        x: PositionsArg,
+        y: PositionsArg,
+        datasets: Vec<Vec<Vec<f64>>>,
+    },
+}
+
+impl BoxPlotData {
+    fn from_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        match args.as_slice() {
+            [data] => {
+                let datasets = datasets(data)?;
+                let positions = (0..datasets.len()).map(|i| i as f64).collect();
+                Ok(BoxPlotData::Flat {
+                    positions: PositionsArg::Values(Floats(positions)),
+                    datasets,
+                })
+            }
+            [positions, data] => {
+                let positions: PositionsArg = positions.extract()?;
+                let datasets = datasets(data)?;
+                if positions.len() != datasets.len() {
+                    return Err(PyValueError::new_err(format!(
+                        "positions and data must have the same length, got {} and {}",
+                        positions.len(),
+                        datasets.len()
+                    )));
+                }
+                Ok(BoxPlotData::Flat {
+                    positions,
+                    datasets,
+                })
+            }
+            [x, y, data] => {
+                let (x, y): (PositionsArg, PositionsArg) = (x.extract()?, y.extract()?);
+                let rows: Vec<Bound<'_, PyAny>> =
+                    data.try_iter()
+                        .and_then(|rows| rows.collect())
+                        .map_err(|_| PyTypeError::new_err("data must have a row for each y"))?;
+                let datasets = rows.iter().map(datasets).collect::<PyResult<Vec<_>>>()?;
+                if datasets.len() != y.len() {
+                    return Err(PyValueError::new_err(format!(
+                        "data must have a row for each y: {} rows, got {}",
+                        y.len(),
+                        datasets.len()
+                    )));
+                }
+                if let Some((j, row)) = datasets
+                    .iter()
+                    .enumerate()
+                    .find(|(_, r)| r.len() != x.len())
+                {
+                    return Err(PyValueError::new_err(format!(
+                        "each row of data must have a set of values for each x: {}, got {} in row {j}",
+                        x.len(),
+                        row.len()
+                    )));
+                }
+                Ok(BoxPlotData::Grid { x, y, datasets })
+            }
+            _ => Err(PyTypeError::new_err(format!(
+                "boxplot takes (data), (positions, data) or (x, y, data), got {} arrays",
+                args.len()
+            ))),
         }
     }
 }
@@ -1213,6 +1338,127 @@ impl PyAxes {
             Ok(PyMesh {
                 at: self.last_artist(py, axes),
             })
+        })
+    }
+
+    /// A box plot: `boxplot(data)` or `boxplot(positions, data)` draws a box
+    /// for each set of values in `data`, at `positions`: numbers, or names
+    /// of categories as for `bar`, which default to 0, 1, 2, ... `data` is
+    /// a sequence of sets, each a sequence or array of values, or one set
+    /// alone; a 2D array gives a box for each row. `boxplot(x, y, data)` is
+    /// a 3D box plot, of a box for the set `data[j][i]` at `(x[i], y[j])`.
+    ///
+    /// Each box runs from the first to the third quartile, with a line at
+    /// the median. `whiskers` is how far they reach: the farthest values
+    /// within a number of interquartile ranges of the box, 1.5 unless
+    /// given, "extremes", or `(low, high)` percentiles. `outliers` draws the
+    /// values past them. `color` fills the boxes, and `edgecolor`, black
+    /// unless given, colors the lines `linewidth` points wide. Values that
+    /// are not finite are left out.
+    ///
+    /// `width` is the size of the boxes along the positions, and in 3D
+    /// along x, with `depth` along y. `orientation` is "vertical", with the
+    /// positions on x, or "horizontal". In 3D, `shade` darkens the sides of
+    /// the boxes, and `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        *args, whiskers=None, outliers=None, width=None, depth=None, orientation=None,
+        color=None, edgecolor=None, linewidth=None, shade=None, alpha=None, label=None,
+        zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn boxplot(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        whiskers: Option<WhiskersArg>,
+        outliers: Option<bool>,
+        width: Option<f64>,
+        depth: Option<f64>,
+        orientation: Option<&str>,
+        color: Option<ColorArg>,
+        edgecolor: Option<ColorArg>,
+        linewidth: Option<f64>,
+        shade: Option<bool>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<Py<PyAny>> {
+        let data = BoxPlotData::from_args(args)?;
+        match &data {
+            BoxPlotData::Flat { .. } => reject_given(
+                "3D box plots; give x, y and data",
+                &[
+                    ("depth", depth.is_some()),
+                    ("shade", shade.is_some()),
+                    ("animate", animate.is_some()),
+                ],
+            )?,
+            BoxPlotData::Grid { .. } => reject_given(
+                "box plots of positions; in 3D they stand on z",
+                &[("orientation", orientation.is_some())],
+            )?,
+        }
+        let whiskers = whiskers.map(|w| w.to_whiskers()).transpose()?;
+        let orientation = orientation.map(parse::<BarOrientation>).transpose()?;
+        check_not_negative("width", width)?;
+        check_not_negative("depth", depth)?;
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
+        let label = label.map(|l| l.0);
+
+        self.with(py, |axes| match data {
+            BoxPlotData::Flat {
+                positions,
+                datasets,
+            } => {
+                let boxes = match orientation.unwrap_or_default() {
+                    BarOrientation::Vertical => {
+                        let x = positions.on(axes.axis(AxisName::X));
+                        axes.boxplot(x, datasets)
+                    }
+                    BarOrientation::Horizontal => {
+                        let y = positions.on(axes.axis(AxisName::Y));
+                        axes.boxploth(y, datasets)
+                    }
+                };
+                apply(boxes, whiskers, BoxPlot::whiskers);
+                apply(boxes, outliers, BoxPlot::outliers);
+                apply(boxes, width, BoxPlot::width);
+                apply(boxes, color, BoxPlot::color);
+                apply(boxes, edgecolor, BoxPlot::edgecolor);
+                apply(boxes, linewidth, BoxPlot::linewidth);
+                apply(boxes, alpha, BoxPlot::alpha);
+                apply(boxes, label, BoxPlot::label);
+                apply(boxes, zorder, BoxPlot::zorder);
+                let handle = PyBoxPlot {
+                    at: self.last_artist(py, axes),
+                };
+                Ok(Bound::new(py, handle)?.into_any().unbind())
+            }
+            BoxPlotData::Grid { x, y, datasets } => {
+                set_animation(axes, animate);
+                let x = x.on(axes.axis(AxisName::X));
+                let y = y.on(axes.axis(AxisName::Y));
+                let boxes = axes.boxplot3d(x, y, datasets);
+                apply(boxes, whiskers, BoxPlot3D::whiskers);
+                apply(boxes, outliers, BoxPlot3D::outliers);
+                apply(boxes, width, BoxPlot3D::width);
+                apply(boxes, depth, BoxPlot3D::depth);
+                apply(boxes, color, BoxPlot3D::color);
+                apply(boxes, edgecolor, BoxPlot3D::edgecolor);
+                apply(boxes, linewidth, BoxPlot3D::linewidth);
+                apply(boxes, shade, BoxPlot3D::shade);
+                apply(boxes, alpha, BoxPlot3D::alpha);
+                apply(boxes, label, BoxPlot3D::label);
+                apply(boxes, zorder, BoxPlot3D::zorder);
+                let handle = PyBoxPlot3D {
+                    at: self.last_artist(py, axes),
+                };
+                Ok(Bound::new(py, handle)?.into_any().unbind())
+            }
         })
     }
 

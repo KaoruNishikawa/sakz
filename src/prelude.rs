@@ -1,8 +1,9 @@
 //! The commonly used items: `use sakz::prelude::*;`.
 
 pub use crate::artists::{
-    Artist, Bar, Bar3D, BarOrientation, Bins, Contour, Contour3D, ContourStyle, Heatmap, Heatmap3D,
-    Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter, Statistic, Surface,
+    Artist, Bar, Bar3D, BarOrientation, Bins, BoxPlot, BoxPlot3D, Contour, Contour3D, ContourStyle,
+    Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter,
+    Statistic, Surface, Whiskers,
 };
 pub use crate::axes::{Aspect, Axes};
 pub use crate::axis::{AxisName, TickDirection};

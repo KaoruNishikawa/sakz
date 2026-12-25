@@ -8,6 +8,8 @@
 mod bar;
 mod bar3d;
 mod blocks;
+mod boxplot;
+mod boxplot3d;
 mod contour;
 mod contour3d;
 mod contouring;
@@ -34,6 +36,8 @@ use crate::transform::{DataLimits, Interval, Scale, Transform};
 
 pub use bar::{Bar, BarOrientation};
 pub use bar3d::{Bar3D, BarColor};
+pub use boxplot::{BoxPlot, BoxStatistics, Whiskers};
+pub use boxplot3d::BoxPlot3D;
 pub use contour::{Contour, ContourColor, ContourStyle, Levels};
 pub use contour3d::Contour3D;
 pub use drawing::Drawing;

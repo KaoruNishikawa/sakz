@@ -4,12 +4,13 @@
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 use crate::style::Colormap;
 use crate::style::Dash;
 use crate::{
-    Artist, Bar, Bar3D, Contour, Contour3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line, Mesh,
-    Scatter, Surface,
+    Artist, Bar, Bar3D, BoxPlot, BoxPlot3D, BoxStatistics, Contour, Contour3D, Heatmap, Heatmap3D,
+    Histogram, Histogram3D, Line, Mesh, Scatter, Surface,
 };
 
 use super::args::{
@@ -454,6 +455,181 @@ impl PyBar3D {
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |b| format!("<Bar3D of {} bars>", b.len()))
+    }
+}
+
+/// `statistics` as a dictionary, or `None` for a set with no finite values.
+fn statistics_dict<'py>(
+    py: Python<'py>,
+    statistics: Option<BoxStatistics>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(s) = statistics else {
+        return Ok(None);
+    };
+    let dict = PyDict::new(py);
+    dict.set_item("median", s.median)?;
+    dict.set_item("quartiles", s.quartiles)?;
+    dict.set_item("whiskers", s.whiskers)?;
+    dict.set_item("outliers", s.outliers)?;
+    Ok(Some(dict))
+}
+
+/// A box plot, returned by `Axes.boxplot`.
+#[pyclass(name = "BoxPlot", module = "sakz")]
+pub struct PyBoxPlot {
+    pub(super) at: ArtistRef,
+}
+
+impl PyBoxPlot {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut BoxPlot) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyBoxPlot {
+    /// What each box shows: its median, quartiles, whisker ends and
+    /// outliers, or `None` for a set with no finite values.
+    fn get_statistics<'py>(&self, py: Python<'py>) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
+        self.with(py, |b| b.statistics())?
+            .into_iter()
+            .map(|s| statistics_dict(py, s))
+            .collect()
+    }
+
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |b| Artist::label(b).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |b| {
+            b.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.color(color);
+        })
+    }
+
+    fn set_edgecolor(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.edgecolor(color);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |b| {
+            b.linewidth(width);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |b| {
+            b.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |b| {
+            b.zorder(level);
+        })
+    }
+
+    /// The number of boxes, one for each set of values.
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |b| b.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |b| format!("<BoxPlot of {} boxes>", b.len()))
+    }
+}
+
+/// A 3D box plot, returned by `Axes.boxplot`.
+#[pyclass(name = "BoxPlot3D", module = "sakz")]
+pub struct PyBoxPlot3D {
+    pub(super) at: ArtistRef,
+}
+
+impl PyBoxPlot3D {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut BoxPlot3D) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyBoxPlot3D {
+    /// What each box shows, in rows as the sets of values are: its median,
+    /// quartiles, whisker ends and outliers, or `None` for a set with no
+    /// finite values.
+    #[allow(clippy::type_complexity)]
+    fn get_statistics<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Vec<Vec<Option<Bound<'py, PyDict>>>>> {
+        self.with(py, |b| b.statistics())?
+            .into_iter()
+            .map(|row| row.into_iter().map(|s| statistics_dict(py, s)).collect())
+            .collect()
+    }
+
+    fn get_label(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        self.with(py, |b| Artist::label(b).map(str::to_owned))
+    }
+
+    fn set_label(&self, py: Python<'_>, label: TextArg) -> PyResult<()> {
+        self.with(py, |b| {
+            b.label(label.0);
+        })
+    }
+
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.color(color);
+        })
+    }
+
+    fn set_edgecolor(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |b| {
+            b.edgecolor(color);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |b| {
+            b.linewidth(width);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |b| {
+            b.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |b| {
+            b.zorder(level);
+        })
+    }
+
+    /// The number of boxes, one for each point of the grid.
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |b| b.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |b| format!("<BoxPlot3D of {} boxes>", b.len()))
     }
 }
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Container, Sequence
-from typing import Literal, Protocol, TypeAlias, Union, overload
+from typing import Literal, Protocol, TypeAlias, TypedDict, Union, overload
 
 
 class _SupportsWrite(Protocol):
@@ -48,6 +48,9 @@ Statistic: TypeAlias = Literal["count", "fraction", "density"]
 HistogramStyle: TypeAlias = Literal["bars", "filled", "step"]
 ContourStyle: TypeAlias = Literal["lines", "filled"]
 Orientation: TypeAlias = Literal["vertical", "horizontal"]
+#: How far whiskers reach: a number of interquartile ranges, "extremes", or
+#: (low, high) percentiles.
+Whiskers: TypeAlias = Union[float, Literal["extremes"], tuple[float, float]]
 ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
 
 def preview_format(
@@ -588,6 +591,82 @@ class Axes:
         animate: bool | None = None,
     ) -> Heatmap3D: ...
     @overload
+    def boxplot(
+        self,
+        data: Floats | Grid,
+        /,
+        *,
+        whiskers: Whiskers = 1.5,
+        outliers: bool = True,
+        width: float = 0.5,
+        orientation: Orientation = "vertical",
+        color: ColorLike | None = None,
+        edgecolor: ColorLike = "black",
+        linewidth: float = 1.0,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> BoxPlot:
+        """A box plot: `boxplot(data)` or `boxplot(positions, data)` draws a box
+        for each set of values in `data`, at `positions`: numbers, or names of
+        categories as for `bar`, which default to 0, 1, 2, ... `data` is a
+        sequence of sets, each a sequence or array of values, or one set
+        alone; a 2D array gives a box for each row. `boxplot(x, y, data)` is a
+        3D box plot, of a box for the set `data[j][i]` at `(x[i], y[j])`.
+
+        Each box runs from the first to the third quartile, with a line at the
+        median. `whiskers` is how far they reach: the farthest values within a
+        number of interquartile ranges of the box, 1.5 unless given,
+        "extremes", or `(low, high)` percentiles. `outliers` draws the values
+        past them. `color` fills the boxes, and `edgecolor`, black unless
+        given, colors the lines `linewidth` points wide. Values that are not
+        finite are left out.
+
+        `width` is the size of the boxes along the positions, and in 3D along
+        x, with `depth` along y. `orientation` is "vertical", with the
+        positions on x, or "horizontal". In 3D, `shade` darkens the sides of
+        the boxes, and `animate` is as for `scatter`.
+        """
+    @overload
+    def boxplot(
+        self,
+        positions: Positions,
+        data: Floats | Grid,
+        /,
+        *,
+        whiskers: Whiskers = 1.5,
+        outliers: bool = True,
+        width: float = 0.5,
+        orientation: Orientation = "vertical",
+        color: ColorLike | None = None,
+        edgecolor: ColorLike = "black",
+        linewidth: float = 1.0,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> BoxPlot: ...
+    @overload
+    def boxplot(
+        self,
+        x: Positions,
+        y: Positions,
+        data: Grid3D,
+        /,
+        *,
+        whiskers: Whiskers = 1.5,
+        outliers: bool = True,
+        width: float = 0.5,
+        depth: float = 0.5,
+        color: ColorLike | None = None,
+        edgecolor: ColorLike = "black",
+        linewidth: float = 1.0,
+        shade: bool = True,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> BoxPlot3D: ...
+    @overload
     def histogram(
         self,
         values: Floats,
@@ -780,6 +859,46 @@ class Bar3D:
     def set_color(self, color: ColorLike) -> None: ...
     def set_colormap(self, colormap: str) -> None: ...
     def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class BoxStatistics(TypedDict):
+    """What a box shows of a set of values."""
+
+    median: float
+    #: The first and the third quartiles, where the box ends.
+    quartiles: tuple[float, float]
+    #: Where the whiskers end.
+    whiskers: tuple[float, float]
+    #: The values past the whiskers, in order.
+    outliers: list[float]
+
+class BoxPlot:
+    """A box plot, returned by `Axes.boxplot`."""
+
+    def get_statistics(self) -> list[BoxStatistics | None]:
+        """What each box shows, or `None` for a set with no finite values."""
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_edgecolor(self, color: ColorLike) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class BoxPlot3D:
+    """A 3D box plot, returned by `Axes.boxplot`."""
+
+    def get_statistics(self) -> list[list[BoxStatistics | None]]:
+        """What each box shows, in rows as the sets of values are, or `None`
+        for a set with no finite values."""
+    def get_label(self) -> str | None: ...
+    def set_label(self, label: str) -> None: ...
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_edgecolor(self, color: ColorLike) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...

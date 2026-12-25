@@ -81,6 +81,17 @@ def check_axes() -> None:
     assert_type(mesh, sakz.Mesh)
     assert_type(len(ax.mesh([[1, 2], [3, 4]], alpha=0.5)), int)
 
+    boxes = ax.boxplot([[1, 2, 3], [2, 3, 4]], whiskers="extremes", label="sets")
+    assert_type(boxes, sakz.BoxPlot)
+    statistics = boxes.get_statistics()[0]
+    if statistics is not None:
+        assert_type(statistics["whiskers"], tuple[float, float])
+    assert_type(ax.boxplot(["a"], [[1, 2, 3]], whiskers=(5, 95)), sakz.BoxPlot)
+    assert_type(ax.boxplot([1, 2, 3], orientation="horizontal"), sakz.BoxPlot)
+    boxes3d = ax.boxplot([0], [0], [[[1, 2, 3]]], depth=0.4, shade=False, animate=False)
+    assert_type(boxes3d, sakz.BoxPlot3D)
+    assert_type(boxes3d.get_statistics(), list[list[sakz._sakz.BoxStatistics | None]])
+
 def check_rejected() -> None:
     fig, ax = sakz.subplots()
     ax.set_scale(x="symlog")  # type: ignore[arg-type]
@@ -98,6 +109,8 @@ def check_rejected() -> None:
     ax.surface([[1, 2], [3, 4]], levels=3)  # type: ignore[call-overload]
     ax.surface([[1, 2], [3, 4]], edgecolor="k")  # type: ignore[call-overload]
     ax.mesh([[1, 2], [3, 4]], colormap="viridis")  # type: ignore[call-overload]
+    ax.boxplot([[1, 2]], whiskers="range")  # type: ignore[call-overload]
+    ax.boxplot([0], [0], [[[1, 2]]], orientation="horizontal")  # type: ignore[call-overload]
 
 
 def check_preview() -> None:
