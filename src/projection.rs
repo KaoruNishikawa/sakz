@@ -1,12 +1,16 @@
-//! Orthographic projection of 3D data, optionally rotating with SMIL animation.
+//! Orthographic projection of 3D data, optionally rotating with SMIL or CSS
+//! animation.
 
 use std::fmt::Write;
+use std::str::FromStr;
 
 use svg::node::element::{Animate, AnimateTransform};
 
 #[cfg(doc)]
 use crate::artists::polyline_d;
 use crate::artists::{px, write_compact_d, CompactNumbers, Precision, Run};
+use crate::error::{Error, Result};
+use crate::spin::Spin;
 use crate::transform::{Interval, Rectangle, Scale};
 
 /// A point in data coordinates.
@@ -24,13 +28,14 @@ const ROOM_FOR_LABELS: f64 = 0.75;
 
 /// A continuous rotation of the view around the vertical axis.
 ///
-/// It is drawn with SMIL animation, so it plays in SVG output viewed in a
-/// browser. Raster and PDF output show the first frame.
+/// It plays in SVG output viewed in a browser, drawn as the figure's
+/// [`Animation`] says. Raster and PDF output show the first frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rotation {
     /// Seconds per turn. Negative values turn clockwise, seen from above.
     pub period: f64,
     /// Positions computed per turn; the motion between them is linear.
+    /// [`Animation::Css`] turns smoothly, and needs no frames.
     pub frames: usize,
 }
 
@@ -39,6 +44,47 @@ impl Default for Rotation {
         Self {
             period: 12.0,
             frames: 72,
+        }
+    }
+}
+
+/// How SVG output animates the [`Rotation`] of 3D axes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Animation {
+    /// SMIL animation of the place of everything drawn, in every frame. It
+    /// plays in every browser, and other viewers show the first frame, but
+    /// files get large.
+    #[default]
+    Smil,
+    /// CSS animation of one angle, from which every shape works out its own
+    /// place: files are a fraction of the size, and the turn is smooth. It
+    /// needs CSS `@property` and `sin()`, which Chromium and Firefox
+    /// browsers have; Safari may not play it, and viewers without CSS draw
+    /// shapes out of place.
+    Css,
+}
+
+impl FromStr for Animation {
+    type Err = Error;
+
+    /// Parse `"smil"` or `"css"`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "smil" => Ok(Animation::Smil),
+            "css" => Ok(Animation::Css),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not a valid animation; use 'smil' or 'css'"
+            ))),
+        }
+    }
+}
+
+impl Animation {
+    /// The name [`Animation::from_str`] parses.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Animation::Smil => "smil",
+            Animation::Css => "css",
         }
     }
 }
@@ -71,6 +117,7 @@ pub struct Projection3D {
     pub limits: [Interval; 3],
     pub scales: [Scale; 3],
     pub view: View,
+    pub animation: Animation,
 }
 
 impl Projection3D {
@@ -106,7 +153,7 @@ impl Projection3D {
     }
 
     /// The camera looking from `azimuth`, at the view's elevation.
-    fn camera_at(&self, azimuth: f64) -> Camera {
+    pub(crate) fn camera_at(&self, azimuth: f64) -> Camera {
         let (sin_a, cos_a) = azimuth.to_radians().sin_cos();
         let (sin_e, cos_e) = self.view.elevation.to_radians().sin_cos();
         Camera {
@@ -127,8 +174,12 @@ impl Projection3D {
         self.camera_at(self.view.azimuth)
     }
 
-    /// The cameras of one turn, or `None` without rotation.
+    /// The cameras of one turn, or `None` without rotation, or with
+    /// another [`Animation`] than SMIL.
     pub(crate) fn turn(&self) -> Option<Turn> {
+        if self.animation != Animation::Smil {
+            return None;
+        }
         let rotation = self.view.rotation?;
         let frames = rotation.frames.max(1);
         let step = 360.0 * rotation.period.signum() / frames as f64;
@@ -140,6 +191,21 @@ impl Projection3D {
             azimuth: self.view.azimuth,
             period: rotation.period.abs(),
         })
+    }
+
+    /// The turn drawn with CSS, or `None` without rotation, or with another
+    /// [`Animation`] than CSS.
+    pub(crate) fn spin(&self) -> Option<Spin> {
+        if self.animation != Animation::Css {
+            return None;
+        }
+        let rotation = self.view.rotation?;
+        Some(Spin::new(
+            self.camera(),
+            self.view.azimuth,
+            360.0 * rotation.period.signum(),
+            rotation.period.abs(),
+        ))
     }
 
     /// Pixel position of a data point in the first frame.
@@ -176,12 +242,12 @@ impl Projection3D {
 /// maps points of the unit box to pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Camera {
-    sin_a: f64,
-    cos_a: f64,
-    sin_e: f64,
-    cos_e: f64,
+    pub(crate) sin_a: f64,
+    pub(crate) cos_a: f64,
+    pub(crate) sin_e: f64,
+    pub(crate) cos_e: f64,
     zoom: f64,
-    center: (f64, f64),
+    pub(crate) center: (f64, f64),
 }
 
 impl Camera {
@@ -631,6 +697,7 @@ mod tests {
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
         Projection3D {
+            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
             limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],

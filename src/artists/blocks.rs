@@ -3,6 +3,7 @@
 //! and the faces of a [`Surface`](super::Surface).
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fmt::Write;
 
 use svg::node::element::Group;
@@ -12,6 +13,7 @@ use super::{
     paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext, Run, Target,
 };
 use crate::projection::{Camera, Point3, Projection3D, Turn};
+use crate::spin::{self, Cut, Spin};
 use crate::style::{Color, Dash};
 
 /// Brightness of the sides of boxes facing along x and y, relative to their
@@ -66,8 +68,11 @@ pub(crate) fn render_faces(
     seen: &dyn Fn(Facing) -> Vec<Face>,
     group: Group,
 ) -> Group {
-    match (ctx.target, projection.turn()) {
-        (Target::Vector, Some(turn)) => render_turning(projection, &turn, seen, group),
+    match (ctx.target, projection.turn(), projection.spin()) {
+        (Target::Vector, Some(turn), _) => render_turning(projection, &turn, seen, group),
+        (Target::Vector, None, Some(spin)) => {
+            render_spinning(ctx, projection, &spin, seen, spin::restyle(group))
+        }
         _ => render_still(projection, seen, group),
     }
 }
@@ -169,6 +174,110 @@ fn render_turning(
         );
     }
     group
+}
+
+/// The faces turning with the view, drawn with CSS: as with SMIL, there is
+/// a group of faces for each quarter of the turn, shown only while the view
+/// is in it. A face seen in more than one quarter is written once, and
+/// shown in each with `<use>`.
+fn render_spinning(
+    ctx: &RenderContext,
+    projection: &Projection3D,
+    spin: &Spin,
+    seen: &dyn Fn(Facing) -> Vec<Face>,
+    mut group: Group,
+) -> Group {
+    let elevation = projection.view.elevation;
+    let mut facings: Vec<(Facing, Vec<usize>)> = Vec::new();
+    for (q, azimuth) in Spin::quarters().into_iter().enumerate() {
+        let facing = Facing::at(azimuth, elevation);
+        match facings.iter_mut().find(|(f, _)| *f == facing) {
+            Some((_, quarters)) => quarters.push(q),
+            None => facings.push((facing, vec![q])),
+        }
+    }
+    let shown: Vec<Vec<String>> = facings
+        .iter()
+        .map(|(facing, _)| {
+            seen(*facing)
+                .iter()
+                .map(|face| spinning_face(spin, face))
+                .collect()
+        })
+        .collect();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for markup in shown.iter().flatten() {
+        *counts.entry(markup).or_default() += 1;
+    }
+
+    // NOTE: Ids in the order the faces are first seen, so that the output
+    // is the same every time
+    let mut ids: HashMap<&str, String> = HashMap::new();
+    let mut defs = String::new();
+    for markup in shown.iter().flatten() {
+        if counts[markup.as_str()] < 2 || ids.contains_key(markup.as_str()) {
+            continue;
+        }
+        let id = format!("{}-{}", ctx.id, spin::base36(ids.len()));
+        match markup.strip_prefix("<path") {
+            Some(rest) if markup.matches("<path").count() == 1 => {
+                write!(defs, r#"<path id="{id}"{rest}"#)
+            }
+            _ => write!(defs, r#"<g id="{id}">{markup}</g>"#),
+        }
+        .expect("writing to a String");
+        ids.insert(markup, id);
+    }
+    if !defs.is_empty() {
+        group = group.add(Blob::new(format!("<defs>{defs}</defs>")));
+    }
+    for ((_, quarters), markups) in facings.iter().zip(&shown) {
+        let mut out = String::new();
+        for markup in markups {
+            match ids.get(markup.as_str()) {
+                Some(id) => write!(out, r##"<use href="#{id}"/>"##).expect("writing to a String"),
+                None => out.push_str(markup),
+            }
+        }
+        let mut quarter = Group::new();
+        if let Some(style) = Spin::shown_in(quarters) {
+            quarter = quarter.set("style", style);
+        }
+        group = group.add(quarter.add(Blob::new(out)));
+    }
+    group
+}
+
+/// `face` as markup turning with the view through `spin`: a path for each
+/// flat piece of it.
+fn spinning_face(spin: &Spin, face: &Face) -> String {
+    let line = matches!(face.paint, Paint::Line { .. });
+    let runs = tidy_runs(&face.runs, line);
+    let style = match face.paint {
+        Paint::Line { width, dash } => spin::stroke_style(width, dash.dasharray(width).as_deref()),
+        _ => String::new(),
+    };
+    let mut out = String::new();
+    let cut = match face.paint {
+        Paint::Fill => Cut::Fill,
+        Paint::Sealed => Cut::Sealed,
+        Paint::Line { .. } => Cut::Lines,
+    };
+    for (plane, runs) in spin.pieces(&runs, cut) {
+        out.push_str("<path");
+        let seal = (face.paint == Paint::Sealed).then_some(face.color);
+        spin.write_shape(&mut out, &plane, &runs, &style, seal);
+        match face.paint {
+            Paint::Fill => write_paint(&mut out, "fill", face.color),
+            Paint::Sealed => {}
+            Paint::Line { .. } => {
+                out.push_str(r#" fill="none""#);
+                write_paint(&mut out, "stroke", face.color);
+            }
+        }
+        out.push_str("/>");
+    }
+    out
 }
 
 /// The visible faces of every block from `facing`, from back to front, as

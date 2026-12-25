@@ -9,7 +9,9 @@ use crate::artists::{Artist, Drawing, Target};
 use crate::axes::Axes;
 use crate::axis::AxisName;
 use crate::error::{Error, Result};
+use crate::projection::Animation;
 use crate::saver::{self, ImageFormat};
+use crate::spin;
 use crate::style::Color;
 use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
 use crate::transform::{Rectangle, Scale};
@@ -56,6 +58,7 @@ pub struct Figure {
     title: Option<Label>,
     grid: (usize, usize),
     axes: Vec<Axes>,
+    animation: Animation,
 }
 
 impl Default for Figure {
@@ -68,6 +71,7 @@ impl Default for Figure {
             title: None,
             grid: (0, 0),
             axes: Vec::new(),
+            animation: Animation::Smil,
         }
     }
 }
@@ -115,6 +119,19 @@ impl Figure {
     pub fn set_size_inches(&mut self, width: f64, height: f64) -> &mut Self {
         self.size = (width, height);
         self
+    }
+
+    /// How SVG output animates the rotation of 3D axes. Default
+    /// [`Animation::Smil`], which plays in every browser; [`Animation::Css`]
+    /// makes files a fraction of the size, for Chromium and Firefox.
+    pub fn set_animation(&mut self, animation: Animation) -> &mut Self {
+        self.animation = animation;
+        self
+    }
+
+    /// How SVG output animates the rotation of 3D axes.
+    pub fn animation(&self) -> Animation {
+        self.animation
     }
 
     /// Pixels per inch. Changes the image size, but not the layout.
@@ -216,9 +233,13 @@ impl Figure {
                     .set("fill", self.facecolor.to_hex_rgb())
                     .set("fill-opacity", self.facecolor.a),
             );
+        // NOTE: Ids turning with CSS are made unique among the figures on a
+        // page, as in a notebook, once the figure is drawn
+        let spinning = target == Target::Vector && self.animation == Animation::Css;
+        let prefix = if spinning { spin::ID_PREFIX } else { "axes" };
         for (i, axes) in self.axes.iter().enumerate() {
-            let id = format!("axes{i}");
-            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, target, &id));
+            let id = format!("{prefix}{i}");
+            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, target, self.animation, &id));
         }
         if let Some(title) = &self.title {
             let at = Placement::new(
@@ -236,7 +257,12 @@ impl Figure {
                 at,
             ));
         }
-        doc.to_string()
+        let svg = doc.to_string();
+        if spinning {
+            spin::finish(svg, w)
+        } else {
+            svg
+        }
     }
 
     /// The figure as non-premultiplied RGBA pixels, row by row.
@@ -336,6 +362,86 @@ mod tests {
         fig.set_size_inches(2.0, 1.0).set_dpi(50.0);
         fig.subplots(1, 1)[0].scatter(vec![0.0, 1.0], vec![0.0, 1.0]);
         assert_eq!(fig.to_rgba().unwrap().len(), 100 * 50 * 4);
+    }
+
+    /// A figure of 3D axes of every kind of shape that turns, animated as
+    /// `animation`.
+    fn turning(animation: Animation) -> Figure {
+        let mut fig = Figure::new();
+        fig.set_animation(animation);
+        let axes = fig.subplots(1, 2);
+        axes[0].bar3d(
+            vec![0.0, 1.0],
+            vec![0.0, 1.0],
+            vec![vec![1.0, 2.0], vec![3.0, 4.0]],
+        );
+        axes[0].scatter3d(vec![0.0, 1.0], vec![1.0, 0.0], vec![2.0, 3.0]);
+        let grid = vec![-1.0, 0.0, 1.0];
+        let heights: Vec<Vec<f64>> = grid
+            .iter()
+            .map(|y| grid.iter().map(|x| x * x - y * y).collect())
+            .collect();
+        axes[1].surface(grid.clone(), grid, heights);
+        let t: Vec<f64> = (0..40).map(|k| k as f64 * 0.3).collect();
+        axes[1].line3d(
+            t.iter().map(|t| t.cos()).collect::<Vec<_>>(),
+            t.iter().map(|t| t.sin()).collect::<Vec<_>>(),
+            t.clone(),
+        );
+        fig
+    }
+
+    /// The values of every `attribute="..."` in `svg`.
+    fn values<'a>(svg: &'a str, attribute: &str) -> Vec<&'a str> {
+        svg.split(&format!(r#" {attribute}=""#))
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn turns_3d_axes_with_css() {
+        let svg = turning(Animation::Css).to_svg();
+        assert_eq!(svg.matches("<style>").count(), 1);
+        assert!(svg.contains("@property --szu"));
+        assert!(svg.contains("container-type:size"));
+        assert_eq!(svg.matches(r#"class="szv""#).count(), 2);
+        assert!(!svg.contains("<animate"), "no SMIL");
+        assert!(!svg.contains(crate::spin::ID_PREFIX));
+        // NOTE: Points, flat faces, a curved surface and a line in pieces
+        for class in ["szp", "szx", "szy", "szz", "szz szs"] {
+            assert!(svg.contains(&format!(r#"class="{class}""#)), "{class}");
+        }
+        let ids = values(&svg, "id");
+        let uses = values(&svg, "href");
+        assert!(!uses.is_empty());
+        for href in uses {
+            assert!(ids.contains(&&href[1..]), "{href} is not defined");
+        }
+    }
+
+    #[test]
+    fn draws_the_same_still_picture_whatever_the_animation() {
+        let smil = turning(Animation::Smil);
+        let css = turning(Animation::Css);
+        assert_eq!(smil.to_rgba().unwrap(), css.to_rgba().unwrap());
+        // NOTE: Without 3D axes turning, nothing changes
+        let mut flat = Figure::new();
+        flat.subplots(1, 1)[0].line(vec![0.0, 1.0], vec![1.0, 0.0]);
+        let still = flat.to_svg();
+        flat.set_animation(Animation::Css);
+        assert_eq!(flat.to_svg(), still);
+    }
+
+    #[test]
+    fn keeps_ids_apart_between_figures() {
+        let first = turning(Animation::Css);
+        let mut second = turning(Animation::Css);
+        second.set_facecolor(Color::BLACK);
+        let start = |svg: &str| values(svg, "id")[0].split('-').next().unwrap().to_string();
+        let svg = first.to_svg();
+        assert_eq!(first.to_svg(), svg, "the same every time");
+        assert_ne!(start(&svg), start(&second.to_svg()));
     }
 
     #[test]

@@ -294,6 +294,7 @@ mod tests {
 
     fn projection() -> Projection3D {
         Projection3D {
+            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 2.0), (0.0, 2.0), (0.0, 1.0)],
             scales: [Scale::Linear; 3],

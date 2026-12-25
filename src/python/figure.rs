@@ -11,6 +11,7 @@ use pyo3::types::{PyBytes, PyDict};
 use crate::axes::Axes;
 use crate::error::Error;
 use crate::figure::{Figure, SubplotLayout};
+use crate::projection::Animation;
 use crate::saver::ImageFormat;
 
 use super::args::{parse, style_label, ColorArg, TextArg};
@@ -168,6 +169,18 @@ impl PyFigure {
         check_dpi(dpi)?;
         self.inner.set_dpi(dpi);
         Ok(())
+    }
+
+    /// How SVG output animates the rotation of 3D axes: "smil", the
+    /// default, plays in every browser; "css" makes files a fraction of the
+    /// size, for Chromium and Firefox.
+    fn set_animation(&mut self, animation: &str) -> PyResult<()> {
+        self.inner.set_animation(parse::<Animation>(animation)?);
+        Ok(())
+    }
+
+    fn get_animation(&self) -> &'static str {
+        self.inner.animation().name()
     }
 
     fn set_facecolor(&mut self, color: ColorArg) -> PyResult<()> {

@@ -275,6 +275,7 @@ mod tests {
         f: impl FnOnce(&RenderContext, &Projection3D) -> R,
     ) -> R {
         let projection = Projection3D {
+            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 2.0), (0.0, 2.0), (0.0, 4.0)],
             scales: [Scale::Linear; 3],

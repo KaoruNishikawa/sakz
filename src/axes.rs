@@ -15,7 +15,8 @@ use crate::axis::{Axis, AxisName, Orientation};
 use crate::colorbar::{self, Colorbar};
 use crate::error::{Error, Result};
 use crate::legend::Legend;
-use crate::projection::{Projection3D, Rotation, View};
+use crate::projection::{Animation, Projection3D, Rotation, View};
+use crate::spin;
 use crate::style::{Color, TAB10};
 use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
 use crate::transform::{DataLimits, Interval, Rectangle, Scale, Transform};
@@ -556,8 +557,14 @@ impl Axes {
             .reduce(|a, b| a.union(&b))
     }
 
-    fn projection(&self, rectangle: Rectangle, limits: [Interval; 3]) -> Projection3D {
+    fn projection(
+        &self,
+        rectangle: Rectangle,
+        limits: [Interval; 3],
+        animation: Animation,
+    ) -> Projection3D {
         Projection3D {
+            animation,
             rectangle,
             limits,
             scales: self.scales(),
@@ -592,7 +599,14 @@ impl Axes {
     }
 
     /// Draw the axes into `rectangle`. `id` must be unique in the document.
-    pub(crate) fn render(&self, rectangle: Rectangle, dpi: f64, target: Target, id: &str) -> Group {
+    pub(crate) fn render(
+        &self,
+        rectangle: Rectangle,
+        dpi: f64,
+        target: Target,
+        animation: Animation,
+        id: &str,
+    ) -> Group {
         let colorbar = self.colorbar.as_ref().and_then(|c| {
             let mapping = self.artists.get(c.artist())?.color_mapping()?;
             Some((c, mapping))
@@ -610,7 +624,7 @@ impl Axes {
         let transform = self.transform(rectangle, limits);
         let rectangle = transform.rectangle;
         let is_3d = data.is_some_and(|l| l.z.is_some());
-        let projection = is_3d.then(|| self.projection(rectangle, limits));
+        let projection = is_3d.then(|| self.projection(rectangle, limits, animation));
         let ctx = RenderContext {
             transform: &transform,
             dpi,
@@ -715,9 +729,17 @@ impl Axes {
         ctx: &RenderContext,
         projection: &Projection3D,
     ) -> Group {
-        let mut group = Group::new();
+        // NOTE: Turning with CSS, everything drawn works out its place from
+        // the angle the group of the axes animates
+        let mut group = match (ctx.target, projection.spin()) {
+            (Target::Vector, Some(spin)) => Group::new()
+                .set("class", spin::AXES_CLASS)
+                .set("style", spin.style()),
+            _ => Group::new(),
+        };
         if self.frame_on {
             group = group.add(axes3d::render_frame(
+                ctx.target,
                 projection,
                 self.axes.each_ref(),
                 ctx.dpi,

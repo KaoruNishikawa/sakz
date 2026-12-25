@@ -29,6 +29,9 @@ def hills(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     fig, axs = sakz.subplots(2, 2, size=(12, 9))
+    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
+    # Firefox browsers
+    fig.set_animation("css")
     (shaded, colored), (edged, contoured) = axs
     fig.set_title("sakz surfaces", fontsize=16)
 

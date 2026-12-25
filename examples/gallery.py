@@ -76,6 +76,9 @@ def plots_2d() -> sakz.Figure:
 
 def plots_3d() -> sakz.Figure:
     fig, axs = sakz.subplots(2, 3, size=(13.5, 9))
+    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
+    # Firefox browsers
+    fig.set_animation("css")
     (helix, surface, contours), (bars, boxes, heatmap) = axs
     # 3D axes are square, so a grid of them needs little margin
     fig.subplots_adjust(left=0.03, right=0.97, bottom=0.02, top=0.95, column_spacing=0.12,

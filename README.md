@@ -17,7 +17,7 @@ Fast and simple plotting library, for 2D plots and 3D plots that turn.
 
 Each picture links to the example that draws it. The 3D plots turn as they do in SVG output.
 
-3D is supported throughout. Lines, scatter plots, bars, histograms, box plots, heatmaps and contour lines all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly by SMIL animation, which needs no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub.
+3D is supported throughout. Lines, scatter plots, bars, histograms, box plots, heatmaps and contour lines all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly, with no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub. They turn by SMIL animation, which plays in every browser, or by CSS animation, which makes files a fraction of the size and plays in Chromium and Firefox browsers; the pictures here turn by CSS.
 
 ## Installation
 
@@ -112,9 +112,12 @@ Axes become 3D when given 3D data: `x, y, z` for `line` and `scatter`, or the 3D
 ax3d.set_view(elevation=20, azimuth=-45)  # where the view starts, in degrees
 ax3d.set_rotation(20, frames=36)          # seconds per turn, negative to turn clockwise, and positions per turn
 ax3d.set_rotation(None)                   # a still view
+fig.set_animation("css")                  # turn by CSS: a fraction of the size, for Chromium and Firefox
 ```
 
-`surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points or `ax.set_rotation(frames=36)`.
+By default, SVG output turns by SMIL animation: it places everything drawn in every frame, which plays in every browser, and other viewers show the first frame. `fig.set_animation("css")` turns by CSS animation instead: each shape is written once, and works out its place from the angle the axes turn to, so files are a fraction of the size, and the turn is smooth. It needs CSS `@property` and `sin()`, which Chromium and Firefox browsers have; Safari may not play it, and viewers without CSS, such as Inkscape, draw shapes out of place.
+
+`surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Turning by SMIL, each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points, `ax.set_rotation(frames=36)`, or `fig.set_animation("css")`.
 
 `mesh` draws lines between the same points. Over a surface of the same grid, they are the edges of its faces: surfaces and meshes are drawn together from back to front, so the surface hides the lines behind it. `strides=` draws only every so many lines, while each still passes through every point along it, so a fine surface keeps its colors under a sparser mesh:
 

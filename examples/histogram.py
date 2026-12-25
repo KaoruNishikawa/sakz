@@ -23,6 +23,9 @@ def normal(n: int, mean: float, deviation: float) -> list[float]:
 def main() -> None:
     random.seed(0)
     fig, axs = sakz.subplots(2, 3, size=(15, 9))
+    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
+    # Firefox browsers
+    fig.set_animation("css")
     (samples, density, joint), (logarithmic, cumulative, apart) = axs
     fig.set_title("sakz histograms", fontsize=16)
     fig.subplots_adjust(row_spacing=0.35)  # room between the rows for the x labels

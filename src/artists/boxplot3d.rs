@@ -505,6 +505,7 @@ mod tests {
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
         Projection3D {
+            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(-0.5, 1.5), (-0.5, 1.5), (-10.0, 30.0)],
             scales: [Scale::Linear; 3],

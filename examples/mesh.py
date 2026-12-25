@@ -23,6 +23,9 @@ def ripple(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     fig, (wireframe, thin, crossing) = sakz.subplots(1, 3, size=(15, 6))
+    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
+    # Firefox browsers
+    fig.set_animation("css")
     fig.set_title("sakz meshes", fontsize=16)
 
     # In the next color of the cycle, unless given; z has a row for each y

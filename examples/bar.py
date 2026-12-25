@@ -18,6 +18,9 @@ FRUITS = ["apple", "banana", "cherry", "grape"]
 
 def main() -> None:
     fig, axs = sakz.subplots(2, 2, size=(12, 9))
+    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
+    # Firefox browsers
+    fig.set_animation("css")
     (grouped, stacked), (ranked, grid) = axs
     fig.set_title("sakz bar plots", fontsize=16)
 

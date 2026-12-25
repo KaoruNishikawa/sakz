@@ -46,6 +46,7 @@ LegendLocation: TypeAlias = Literal[
 ]
 Statistic: TypeAlias = Literal["count", "fraction", "density"]
 HistogramStyle: TypeAlias = Literal["bars", "filled", "step"]
+Animation: TypeAlias = Literal["smil", "css"]
 ContourStyle: TypeAlias = Literal["lines", "filled"]
 Orientation: TypeAlias = Literal["vertical", "horizontal"]
 #: How far whiskers reach: a number of interquartile ranges, "extremes", or
@@ -114,6 +115,16 @@ class Figure:
     def dpi(self) -> float: ...
     @dpi.setter
     def dpi(self, dpi: float) -> None: ...
+    def set_animation(self, animation: Animation) -> None:
+        """How SVG output animates the rotation of 3D axes.
+
+        "smil", the default, plays in every browser, and other viewers show
+        the first frame. "css" makes files a fraction of the size and turns
+        smoothly, but plays only in browsers with CSS `@property` and
+        `sin()`, as Chromium and Firefox; viewers without CSS draw shapes
+        out of place.
+        """
+    def get_animation(self) -> Animation: ...
     def set_facecolor(self, color: ColorLike) -> None: ...
     def set_title(
         self,
@@ -268,7 +279,7 @@ class Axes:
         smaller and faster to make and to show, but the markers are pixels at
         the figure's dpi, and do not turn with 3D axes.
 
-        `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+        `animate` turns the rotation of 3D axes in SVG output on or off.
         It applies to the whole axes, as everything in them turns together;
         `set_rotation` sets its speed. By default, 3D axes turn.
         """

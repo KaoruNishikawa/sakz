@@ -8,6 +8,7 @@ use super::points::{Placed, Points};
 use super::{paint, px, write_paint, Artist, RenderContext, Target};
 use crate::projection::{Orbit, Turn};
 use crate::raster::{self, Layer, Stamp};
+use crate::spin::Spin;
 use crate::style::{Color, ColorMapping, Colormap, Marker, TAB10};
 use crate::transform::{DataLimits, Rectangle, Scale};
 
@@ -375,13 +376,14 @@ impl Scatter {
             },
             _ => None,
         };
-        let turn = match ctx.target {
-            Target::Vector => ctx.projection.and_then(|p| p.turn()),
-            Target::Raster => None,
+        let (turn, spin) = match (ctx.target, ctx.projection) {
+            (Target::Vector, Some(p)) => (p.turn(), p.spin()),
+            _ => (None, None),
         };
-        let motion = match &turn {
-            None => Motion::Still,
-            Some(turn) => turn.orbit().map_or(Motion::Frames(turn), Motion::Orbit),
+        let motion = match (&turn, spin) {
+            (Some(turn), _) => turn.orbit().map_or(Motion::Frames(turn), Motion::Orbit),
+            (None, Some(spin)) => Motion::Spin(spin),
+            (None, None) => Motion::Still,
         };
         let mapping = self.mapping();
         let uniform = self.uniform_colors();
@@ -405,7 +407,7 @@ impl Scatter {
             let (x, y) = (px(placed.pixel.0), px(placed.pixel.1));
             let orbiting = match (&motion, placed.unit) {
                 (Motion::Orbit(orbit), Some(u)) => Some((orbit, u)),
-                (Motion::Orbit(_), None) => continue,
+                (Motion::Orbit(_) | Motion::Spin(_), None) => continue,
                 _ => None,
             };
             let tag = match &shared_d {
@@ -432,6 +434,11 @@ impl Scatter {
                 }
                 (None, Some(_), Motion::Still) => {
                     write!(out, r#" x="{x}" y="{y}""#).expect("writing to a String")
+                }
+                (None, _, Motion::Spin(spin)) => {
+                    if let Some(u) = placed.unit {
+                        spin.write_point(&mut out, u);
+                    }
                 }
                 (None, _, _) => {
                     write!(out, r#" transform="translate({x} {y})""#).expect("writing to a String")
@@ -630,6 +637,8 @@ enum Motion<'a> {
     Orbit(Orbit),
     /// Through their place in every frame.
     Frames(&'a Turn),
+    /// With CSS.
+    Spin(Spin),
 }
 
 #[cfg(test)]
@@ -752,6 +761,7 @@ mod tests {
             y_scale: Scale::Linear,
         };
         let projection = Projection3D {
+            animation: crate::projection::Animation::Smil,
             rectangle: transform.rectangle,
             limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],
@@ -798,6 +808,7 @@ mod tests {
             y_scale: Scale::Linear,
         };
         let projection = Projection3D {
+            animation: crate::projection::Animation::Smil,
             rectangle: transform.rectangle,
             limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],

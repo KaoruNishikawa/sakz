@@ -3,6 +3,8 @@
 Not run by pytest.
 """
 
+from typing import Literal
+
 import numpy as np
 from typing_extensions import assert_type
 
@@ -29,6 +31,8 @@ def check_subplots(n: int, squeeze: bool) -> None:
     assert_type(fig.subplots(), sakz.Axes)
     assert_type(fig.subplots(1, 4), list[sakz.Axes])
     assert_type(fig.subplots(3, 3), list[list[sakz.Axes]])
+    fig.set_animation("css")
+    assert_type(fig.get_animation(), Literal["smil", "css"])
 
 
 def check_axes() -> None:

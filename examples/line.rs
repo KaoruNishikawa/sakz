@@ -3,6 +3,9 @@ use sakz::prelude::*;
 fn main() -> sakz::Result<()> {
     let mut fig = Figure::new();
     fig.set_size_inches(12.0, 9.0);
+    // NOTE: Turning with CSS makes the SVG a fraction of the size, for
+    // Chromium and Firefox browsers
+    fig.set_animation(Animation::Css);
     fig.set_title("sakz line plots").fontsize(16.0);
     let axes = fig.subplots(2, 2);
 

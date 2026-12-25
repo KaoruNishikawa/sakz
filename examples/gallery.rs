@@ -155,6 +155,9 @@ fn plots_2d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
 fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
     let mut fig = Figure::new();
     fig.set_size_inches(13.5, 9.0);
+    // NOTE: Turning with CSS makes the SVG a fraction of the size, for
+    // Chromium and Firefox browsers
+    fig.set_animation(Animation::Css);
     // NOTE: 3D axes are square, so a grid of them needs little margin
     fig.subplots_adjust(SubplotLayout {
         left: 0.03,

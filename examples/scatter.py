@@ -23,6 +23,9 @@ def uniform(n: int, high: float) -> list[float]:
 def main() -> None:
     random.seed(0)
     fig, axs = sakz.subplots(2, 3, size=(15, 9))
+    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
+    # Firefox browsers
+    fig.set_animation("css")
     (cycle, log, mapped), (markers, helix, clusters) = axs
     fig.set_title("sakz scatter plots", fontsize=16)
     fig.subplots_adjust(row_spacing=0.35)  # room between the rows for the x labels

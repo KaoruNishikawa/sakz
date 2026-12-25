@@ -677,7 +677,7 @@ impl PyAxes {
     /// `rasterize` draws the markers as an image in SVG and PDF output too:
     /// much smaller and faster for many points, but pixels when zoomed in.
     ///
-    /// `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+    /// `animate` turns the rotation of 3D axes in SVG output on or off.
     /// It applies to the whole axes, as everything in them turns together;
     /// `set_rotation` sets its speed.
     #[pyo3(signature = (

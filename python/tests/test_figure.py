@@ -181,3 +181,36 @@ class TestPreview:
     def test_invalid_format(self):
         with pytest.raises(ValueError, match="preview format"):
             sakz.preview_format("gif")
+
+
+class TestAnimation:
+    @staticmethod
+    def turning() -> sakz.Figure:
+        fig, ax = sakz.subplots()
+        ax.bar3d([0, 1], [0, 1], [[1, 2], [3, 4]])
+        return fig
+
+    def test_animates_with_smil_unless_set(self):
+        fig = self.turning()
+        assert fig.get_animation() == "smil"
+        svg = fig.to_svg()
+        assert "<animate" in svg and "<style>" not in svg
+
+    def test_animates_with_css(self):
+        fig = self.turning()
+        fig.set_animation("css")
+        assert fig.get_animation() == "css"
+        svg = fig.to_svg()
+        assert "<animate" not in svg
+        assert svg.count("<style>") == 1 and 'class="szv"' in svg
+
+    def test_is_smaller_with_css(self):
+        fig = self.turning()
+        smil = len(fig.to_svg())
+        fig.set_animation("css")
+        assert len(fig.to_svg()) < smil / 2
+
+    def test_rejects_unknown_animations(self):
+        fig = self.turning()
+        with pytest.raises(ValueError, match="'gif' is not a valid animation"):
+            fig.set_animation("gif")  # type: ignore[arg-type]
