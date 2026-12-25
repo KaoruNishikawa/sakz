@@ -5,9 +5,10 @@ use std::str::FromStr;
 
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
+use crate::artists::grid3d::{self, GridParts};
 use crate::artists::{
     px, Artist, Bar, Bar3D, BarOrientation, Contour, Contour3D, Heatmap, Heatmap3D, Histogram,
-    Histogram3D, Line, RenderContext, Scatter, Surface, Target,
+    Histogram3D, Line, Mesh, RenderContext, Scatter, Surface, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -284,6 +285,27 @@ impl Axes {
         let mut surface = Surface::new(x, y, z);
         surface.color(color);
         self.add_artist(surface)
+    }
+
+    /// Add a mesh: lines between neighboring points of the heights
+    /// `z[j][i]` at `(x[i]`, `y[j])`, in the next color of the default cycle
+    /// unless set. Over a surface of the same grid, they are its edges. The
+    /// axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `z` has a row for each y, and each row a height for
+    /// each x.
+    pub fn mesh(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Mesh {
+        let color = self.next_color();
+        let mut mesh = Mesh::new(x, y, z);
+        mesh.color(color);
+        self.add_artist(mesh)
     }
 
     /// Add a histogram of `values`, in 10 bins of the same width over their
@@ -629,7 +651,9 @@ impl Axes {
             .add(yaxis.render(Orientation::Y, transform, dpi))
     }
 
-    /// The box with its axes, then the artists over it.
+    /// The box with its axes, then the artists over it. Artists over a grid,
+    /// such as surfaces and meshes, are drawn together where the first of
+    /// them would be, in one order from back to front.
     fn render_3d(
         &self,
         artists: &[&dyn Artist],
@@ -644,10 +668,24 @@ impl Axes {
                 ctx.dpi,
             ));
         }
+        let mut grid: Vec<Box<dyn GridParts>> = Vec::new();
+        let mut grid_at = None;
+        let mut drawn = Vec::new();
         for (k, artist) in artists.iter().enumerate() {
-            group = group.add(render_artist(*artist, ctx, k));
+            match grid3d::prepare(*artist, ctx, projection) {
+                Some(parts) => {
+                    grid.push(parts);
+                    grid_at.get_or_insert(drawn.len());
+                }
+                None => drawn.push(render_artist(*artist, ctx, k)),
+            }
         }
-        group
+        if let Some(at) = grid_at {
+            drawn.insert(at, grid3d::render(ctx, projection, &grid));
+        }
+        drawn
+            .into_iter()
+            .fold(group, |group, artist| group.add(artist))
     }
 }
 

@@ -3,6 +3,7 @@
 //! and the faces of a [`Surface`](super::Surface).
 
 use std::cmp::Ordering;
+use std::fmt::Write;
 
 use svg::node::element::Group;
 use svg::node::Blob;
@@ -69,16 +70,26 @@ pub(crate) fn render_faces(
     }
 }
 
-/// A face in the unit space.
+/// A face in the unit space, or lines on one.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Face {
-    /// A run of corners, which ends where it starts if its edges are drawn.
-    pub corners: Vec<Point3>,
+    /// Runs of corners. A run whose edges are drawn ends where it starts.
+    pub runs: Vec<Vec<Point3>>,
     pub color: Color,
-    /// Whether its outline is also drawn in its color, to close the faint
-    /// gaps that anti-aliasing leaves where faces meet. Only for opaque
-    /// faces, in a group that sets the width of the outline.
-    pub sealed: bool,
+    pub paint: Paint,
+}
+
+/// How a [`Face`] is painted with its color.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Paint {
+    /// Filled, with the stroke of the group it is in.
+    Fill,
+    /// Filled, and outlined in its color with the width of the stroke of
+    /// the group it is in, which closes the faint gaps anti-aliasing leaves
+    /// where faces meet. Only for opaque faces.
+    Sealed,
+    /// The runs drawn as lines this many pixels wide, not filled.
+    Line(f64),
 }
 
 /// A group that draws the edges of the faces in it in `edge`, `linewidth`
@@ -143,7 +154,7 @@ fn render_turning(
         let mut out = String::new();
         for face in seen(facing) {
             write_face(&mut out, &camera, &face, |out| {
-                turn.write_polyline(out, &[&face.corners], Some(&keyframes));
+                turn.write_polyline(out, &face.runs, Some(&keyframes));
             });
         }
         group = group.add(
@@ -176,9 +187,9 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
                 .into_iter()
                 .zip([shade(SHADE_X), shade(SHADE_Y), block.color])
                 .map(|(corners, color)| Face {
-                    corners,
+                    runs: vec![corners],
                     color,
-                    sealed: false,
+                    paint: Paint::Fill,
                 })
         })
         .collect()
@@ -188,11 +199,24 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
 /// elements animating it.
 fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl FnOnce(&mut String)) {
     out.push_str(r#"<path d=""#);
-    write_polyline_d(out, [face.corners.iter().map(|u| camera.project(*u))]);
+    write_polyline_d(
+        out,
+        face.runs
+            .iter()
+            .map(|run| run.iter().map(|u| camera.project(*u))),
+    );
     out.push('"');
-    write_paint(out, "fill", face.color);
-    if face.sealed {
-        write_paint(out, "stroke", face.color);
+    match face.paint {
+        Paint::Fill => write_paint(out, "fill", face.color),
+        Paint::Sealed => {
+            write_paint(out, "fill", face.color);
+            write_paint(out, "stroke", face.color);
+        }
+        Paint::Line(width) => {
+            out.push_str(r#" fill="none""#);
+            write_paint(out, "stroke", face.color);
+            write!(out, r#" stroke-width="{}""#, px(width)).expect("writing to a String");
+        }
     }
     out.push('>');
     animation(out);

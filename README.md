@@ -95,8 +95,11 @@ ax3d.contour3d(x, y, values, levels=12, style="filled")
 
 `surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points or `ax.set_rotation(frames=36)`:
 
+`mesh` draws lines between the same points. Over a surface of the same grid, they are the edges of its faces: surfaces and meshes are drawn together from back to front, so the surface hides the lines behind it:
+
 ```python
-ax3d.surface(x, y, z, colormap="viridis", edgecolor="black", linewidth=0.3)
+ax3d.surface(x, y, z, colormap="viridis")
+ax3d.mesh(x, y, z, color="black", linewidth=0.3)
 ```
 
 Text between dollar signs is math, as in matplotlib: `ax.set_label(y=r"$\frac{\Delta V}{V_0}$")` or `label=r"speed $v$ [m/s]"`. Text with math is typeset whole by [LaTeX-Rust](https://github.com/jscarr64/latex-rust), in the STIX Two Math font, and drawn as outlines, so it looks the same in every format. Write `\$` for a dollar sign. Math that cannot be typeset raises `ValueError`.

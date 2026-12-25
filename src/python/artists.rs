@@ -8,7 +8,7 @@ use pyo3::prelude::*;
 use crate::style::Colormap;
 use crate::style::Dash;
 use crate::{
-    Artist, Bar, Bar3D, Contour, Contour3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line,
+    Artist, Bar, Bar3D, Contour, Contour3D, Heatmap, Heatmap3D, Histogram, Histogram3D, Line, Mesh,
     Scatter, Surface,
 };
 
@@ -772,6 +772,57 @@ impl PySurface {
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |s| format!("<Surface of {} faces>", s.len()))
+    }
+}
+
+/// A mesh over a grid, returned by `Axes.mesh`.
+#[pyclass(name = "Mesh", module = "sakz")]
+pub struct PyMesh {
+    pub(super) at: ArtistRef,
+}
+
+impl PyMesh {
+    fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut Mesh) -> R) -> PyResult<R> {
+        self.at.with(py, f)
+    }
+}
+
+#[pymethods]
+impl PyMesh {
+    fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+        let color = color.to_color()?;
+        self.with(py, |m| {
+            m.color(color);
+        })
+    }
+
+    fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+        check_not_negative("linewidth", Some(width))?;
+        self.with(py, |m| {
+            m.linewidth(width);
+        })
+    }
+
+    fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+        check_alpha(Some(alpha))?;
+        self.with(py, |m| {
+            m.alpha(alpha);
+        })
+    }
+
+    fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+        self.with(py, |m| {
+            m.zorder(level);
+        })
+    }
+
+    /// The number of points of the grid.
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.with(py, |m| m.len())
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |m| format!("<Mesh of {} points>", m.len()))
     }
 }
 

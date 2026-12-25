@@ -52,9 +52,8 @@ class TestSurface:
 
     def test_colors_by_height(self, fig_ax):
         fig, ax = fig_ax
-        surface = ax.surface(PEAK, colormap="viridis", edgecolor="black", animate=False)
+        surface = ax.surface(PEAK, colormap="viridis", animate=False)
         assert fig.colorbar(surface) is not None
-        assert 'stroke="#000000"' in fig.to_svg()
 
     def test_one_color_has_no_colorbar(self, fig_ax):
         fig, ax = fig_ax
@@ -75,7 +74,6 @@ class TestSurface:
         [
             ({"color": "red", "colormap": "viridis"}, "give 'color' or 'colormap'"),
             ({"color_scale": "symlog"}, "symlog"),
-            ({"linewidth": -1}, "linewidth"),
             ({"alpha": 2}, "alpha"),
         ],
     )
@@ -88,3 +86,55 @@ class TestSurface:
             ax.surface([0, 1], PEAK)
         with pytest.raises(ValueError, match="z must have a row for each y"):
             ax.surface([0, 1, 2], [0, 1], PEAK)
+
+
+def lines(svg: str) -> list[str]:
+    """The opening tags of the paths of mesh lines."""
+    return [tag for tag in re.findall(r"<path [^>]*>", svg) if 'fill="none"' in tag]
+
+
+class TestMesh:
+    def test_draws_a_line_between_each_two_neighbors(self, fig_ax):
+        fig, ax = fig_ax
+        mesh = ax.mesh(PEAK, color="black", linewidth=2, animate=False)
+        assert len(mesh) == 9
+        assert repr(mesh) == "<Mesh of 9 points>"
+        svg = fig.to_svg()
+        assert lines(svg)
+        assert all('stroke="#000000"' in tag for tag in lines(svg))
+
+    def test_leaves_out_lines_to_nan(self, fig_ax):
+        fig, ax = fig_ax
+        ax.mesh([[0, 1], [1, np.nan]], animate=False)
+        assert len(lines(fig.to_svg())) == 1
+
+    def test_draws_its_lines_among_the_faces_of_a_surface(self, fig_ax):
+        fig, ax = fig_ax
+        ax.surface(PEAK, animate=False)
+        ax.mesh(PEAK, color="black", animate=False)
+        tags = re.findall(r"<path [^>]*>", fig.to_svg())
+        kinds = ["line" if 'fill="none"' in tag else "face" for tag in tags]
+        assert kinds.index("line") < len(kinds) - 1 - kinds[::-1].index("face")
+
+    def test_sets_its_style(self, fig_ax):
+        fig, ax = fig_ax
+        mesh = ax.mesh(PEAK, animate=False)
+        mesh.set_color("red")
+        mesh.set_alpha(0.5)
+        mesh.set_linewidth(0)
+        mesh.set_zorder(3)
+        assert lines(fig.to_svg()) == []
+        with pytest.raises(ValueError, match="linewidth"):
+            mesh.set_linewidth(-1)
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [({"linewidth": -1}, "linewidth"), ({"alpha": 2}, "alpha")],
+    )
+    def test_checks_arguments(self, ax, kwargs, message):
+        with pytest.raises(ValueError, match=message):
+            ax.mesh(PEAK, **kwargs)
+
+    def test_checks_the_data(self, ax):
+        with pytest.raises(TypeError, match=r"mesh takes \(z\) or \(x, y, z\)"):
+            ax.mesh([0, 1], PEAK)

@@ -443,8 +443,6 @@ class Axes:
         color_scale: ScaleName | None = None,
         color_range: Limits | None = None,
         shade: bool | None = None,
-        edgecolor: ColorLike | None = None,
-        linewidth: float | None = None,
         alpha: float | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
@@ -458,8 +456,8 @@ class Axes:
         `color` colors every face, and `colormap` each by its height, on
         `color_scale` within `color_range`. `shade` darkens faces turned away
         from the light; it is on in one color and off through a colormap
-        unless given. `edgecolor` and `linewidth` draw the edges of the faces.
-        Faces with a corner that is NaN are left out. `animate` is as for
+        unless given. Faces with a corner that is NaN are left out. A `mesh`
+        over the same grid draws the edges of the faces. `animate` is as for
         `scatter`.
         """
     @overload
@@ -475,12 +473,45 @@ class Axes:
         color_scale: ScaleName | None = None,
         color_range: Limits | None = None,
         shade: bool | None = None,
-        edgecolor: ColorLike | None = None,
-        linewidth: float | None = None,
         alpha: float | None = None,
         zorder: float | None = None,
         animate: bool | None = None,
     ) -> Surface: ...
+    @overload
+    def mesh(
+        self,
+        z: Grid,
+        /,
+        *,
+        color: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Mesh:
+        """A mesh: `mesh(z)` or `mesh(x, y, z)` draws lines between neighboring
+        points of the heights `z[j][i]` at `(x[i], y[j])`, as for `surface`.
+        Over a surface of the same grid, the lines are the edges of its faces:
+        surfaces and meshes are drawn together from back to front, so the
+        surface hides the lines behind it.
+
+        `color`, `linewidth` in points, and `alpha` style the lines. Lines to a
+        point that is NaN are left out. `animate` is as for `scatter`.
+        """
+    @overload
+    def mesh(
+        self,
+        x: Positions,
+        y: Positions,
+        z: Grid,
+        /,
+        *,
+        color: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Mesh: ...
     @overload
     def heatmap(
         self,
@@ -787,6 +818,15 @@ class Surface:
     def set_color(self, color: ColorLike) -> None: ...
     def set_colormap(self, colormap: str) -> None: ...
     def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Mesh:
+    """A mesh over a grid, returned by `Axes.mesh`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...

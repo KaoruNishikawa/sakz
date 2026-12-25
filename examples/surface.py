@@ -43,9 +43,11 @@ def main() -> None:
     colored.set_title("Colored by height")
 
     coarse = np.linspace(-3, 3, 13)
-    edged.surface(coarse, coarse, hills(*np.meshgrid(coarse, coarse)), colormap="viridis",
-                  edgecolor="black", linewidth=0.4)
-    edged.set_title("With edges")
+    z = hills(*np.meshgrid(coarse, coarse))
+    edged.surface(coarse, coarse, z, colormap="viridis")
+    # A mesh over the same grid draws the edges of the faces
+    edged.mesh(coarse, coarse, z, color="black", linewidth=0.4)
+    edged.set_title("With a mesh over it")
 
     # Each band lies flat halfway between its levels
     fine = np.linspace(-3, 3, 60)

@@ -1,8 +1,9 @@
 use svg::node::element::Group;
 
-use super::blocks::{self, Face, Facing};
+use super::blocks::{self, Face, Facing, Paint};
+use super::grid3d::{self, cell_at, GridParts, Part};
 use super::heatmap::check_rows;
-use super::{px, span, Artist, RenderContext};
+use super::{span, Artist, RenderContext};
 use crate::projection::{Point3, Projection3D};
 use crate::style::{Color, ColorMapping, Colormap, TAB10};
 use crate::transform::{DataLimits, Scale};
@@ -31,13 +32,16 @@ pub enum SurfaceColor {
 /// let mut fig = sakz::Figure::new();
 /// let x = vec![0.0, 1.0, 2.0];
 /// let z = vec![vec![0.0, 1.0, 0.0], vec![1.0, 3.0, 1.0], vec![0.0, 1.0, 0.0]];
-/// fig.subplots(1, 1)[0]
-///     .surface(x.clone(), x, z)
-///     .colormap("viridis")
-///     .edgecolor("black");
+/// let ax = &mut fig.subplots(1, 1)[0];
+/// ax.surface(x.clone(), x.clone(), z.clone()).colormap("viridis");
+/// // NOTE: The lines of a mesh over the same grid are its edges
+/// ax.mesh(x.clone(), x, z).color("black").linewidth(0.5);
 /// ```
 ///
-/// `x` and `y` should be in increasing or decreasing order. Faces with a
+/// Surfaces and [`Mesh`](super::Mesh)es in the same axes are drawn together
+/// from back to front, where the first of them would be drawn, so that a
+/// surface hides the lines of a mesh behind it. `x` and `y` should be in
+/// increasing or decreasing order. Faces with a
 /// corner that cannot be shown, such as NaN, are left out. Every face is a
 /// path in each quarter of a turn, so large grids make large SVG files: 30
 /// by 30 points are about 5 MB with the default rotation of 72 frames, and
@@ -53,8 +57,6 @@ pub struct Surface {
     color_range: (Option<f64>, Option<f64>),
     /// `None` to shade faces in one color only.
     shade: Option<bool>,
-    edgecolor: Option<Color>,
-    linewidth: f64,
     alpha: Option<f64>,
     zorder: f64,
 }
@@ -81,8 +83,6 @@ impl Surface {
             color_scale: Scale::Linear,
             color_range: (None, None),
             shade: None,
-            edgecolor: None,
-            linewidth: 0.5,
             alpha: None,
             zorder: 1.0,
         }
@@ -136,18 +136,6 @@ impl Surface {
         self
     }
 
-    /// Color of the edges of the faces. Default: no edges.
-    pub fn edgecolor(&mut self, color: impl Into<Color>) -> &mut Self {
-        self.edgecolor = Some(color.into());
-        self
-    }
-
-    /// Width of the edges in points, if they have a color. Default `0.5`.
-    pub fn linewidth(&mut self, width: f64) -> &mut Self {
-        self.linewidth = width.max(0.0);
-        self
-    }
-
     /// Opacity of the faces, replacing the alpha of their colors.
     pub fn alpha(&mut self, alpha: f64) -> &mut Self {
         self.alpha = Some(alpha.clamp(0.0, 1.0));
@@ -172,9 +160,8 @@ impl Surface {
         ))
     }
 
-    /// The faces that can be shown, as their corners in the unit space, in
-    /// order around them, with their colors.
-    fn cells(&self, projection: &Projection3D) -> Vec<([Point3; 4], Color)> {
+    /// The faces that can be shown, ready to be drawn.
+    pub(crate) fn prepare(&self, projection: &Projection3D) -> SurfaceParts {
         let mapping = self.mapping();
         let shade = self
             .shade
@@ -187,7 +174,9 @@ impl Surface {
                     .iter()
                     .map(|&(i, j)| projection.unit_point((self.x[i], self.y[j], self.z[j][i])))
                     .collect();
-                let Some(corners) = corners else {
+                let (Some(corners), Some(at)) =
+                    (corners, cell_at(projection, &self.x, &self.y, (i, j)))
+                else {
                     continue;
                 };
                 let corners: [Point3; 4] = corners.try_into().expect("four corners");
@@ -203,67 +192,58 @@ impl Surface {
                 if shade {
                     color = blocks::shaded(color, brightness(&corners));
                 }
-                cells.push((corners, self.alpha.map_or(color, |a| color.with_alpha(a))));
+                let color = self.alpha.map_or(color, |a| color.with_alpha(a));
+                cells.push(SurfaceCell { at, corners, color });
             }
         }
-        cells
+        // NOTE: Outlines of translucent faces would show where they overlap
+        let sealed = cells.iter().all(|cell| cell.color.a >= 1.0);
+        SurfaceParts { cells, sealed }
     }
+}
 
-    /// The faces seen from `facing`, from back to front.
-    ///
-    /// Seen from any direction, a line of sight passes over the cells of the
-    /// grid in order along x and along y, so a cell farther along x, or as
-    /// far along x and farther along y, is never in front.
-    fn faces(cells: &[([Point3; 4], Color)], facing: Facing, style: Edges) -> Vec<Face> {
-        let toward = |v: f64, high: bool| if high { v } else { -v };
-        let center = |corners: &[Point3; 4]| {
-            (
-                corners.iter().map(|c| c.0).sum::<f64>(),
-                corners.iter().map(|c| c.1).sum::<f64>(),
-            )
+/// A face of a [`Surface`] that can be shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SurfaceCell {
+    /// The center of its cell, on the plane of x and y.
+    at: (f64, f64),
+    /// In the unit space, in order around it.
+    corners: [Point3; 4],
+    color: Color,
+}
+
+/// The faces of a [`Surface`], ready to be drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SurfaceParts {
+    cells: Vec<SurfaceCell>,
+    /// Whether the faces are outlined in their colors, to close the gaps
+    /// that anti-aliasing leaves where they meet.
+    sealed: bool,
+}
+
+impl GridParts for SurfaceParts {
+    fn parts(&self, _: Facing) -> Vec<Part> {
+        let paint = if self.sealed {
+            Paint::Sealed
+        } else {
+            Paint::Fill
         };
-        let mut order: Vec<&([Point3; 4], Color)> = cells.iter().collect();
-        order.sort_by(|a, b| {
-            let (a, b) = (center(&a.0), center(&b.0));
-            toward(a.0, facing.x)
-                .total_cmp(&toward(b.0, facing.x))
-                .then(toward(a.1, facing.y).total_cmp(&toward(b.1, facing.y)))
-        });
-        order
-            .into_iter()
-            .map(|(corners, color)| {
-                let mut run = corners.to_vec();
-                // NOTE: Filling closes the run anyway, so the first corner
-                // is repeated only for the edges, which keeps SVG output
-                // smaller. Sealing needs only one of the two faces along an
-                // edge to outline it, and the face before along x does
-                if style == Edges::Lines {
-                    run.push(corners[0]);
-                }
-                Face {
-                    corners: run,
-                    color: *color,
-                    sealed: style == Edges::Sealed,
-                }
+        self.cells
+            .iter()
+            .map(|cell| Part {
+                at: cell.at,
+                // NOTE: Filling closes the run, and sealing needs only one of
+                // the two faces along an edge to outline it, so the first
+                // corner is not repeated, which keeps SVG output smaller
+                face: Face {
+                    runs: vec![cell.corners.to_vec()],
+                    color: cell.color,
+                    paint,
+                },
             })
             .collect()
     }
 }
-
-/// What is drawn along the edges of the faces of a [`Surface`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Edges {
-    /// Nothing, as for faces that are not opaque.
-    None,
-    /// Lines in their own color.
-    Lines,
-    /// Each face's outline in its own color, which closes the gaps that
-    /// anti-aliasing leaves where faces meet.
-    Sealed,
-}
-
-/// Width in pixels of the outlines that seal faces together.
-const SEAL_WIDTH: f64 = 1.0;
 
 /// How bright a face through `corners` is in the light, from `0.3` facing
 /// away from it to `1` facing it, as in matplotlib.
@@ -298,27 +278,7 @@ impl Artist for Surface {
         let Some(projection) = ctx.projection else {
             return Group::new();
         };
-        let cells = self.cells(projection);
-        let edge = self
-            .edgecolor
-            .filter(|_| self.linewidth > 0.0)
-            .map(|e| self.alpha.map_or(e, |a| e.with_alpha(a)));
-        let (group, edges) = match edge {
-            Some(_) => (blocks::edge_group(ctx, edge, self.linewidth), Edges::Lines),
-            None if cells.iter().all(|(_, color)| color.a >= 1.0) => (
-                Group::new()
-                    .set("stroke-width", px(SEAL_WIDTH))
-                    .set("stroke-linejoin", "round"),
-                Edges::Sealed,
-            ),
-            None => (Group::new(), Edges::None),
-        };
-        blocks::render_faces(
-            ctx,
-            projection,
-            &|facing| Self::faces(&cells, facing, edges),
-            group,
-        )
+        grid3d::render(ctx, projection, &[Box::new(self.prepare(projection))])
     }
 
     fn display_points(&self, ctx: &RenderContext) -> Vec<(f64, f64)> {
@@ -326,9 +286,10 @@ impl Artist for Surface {
             return Vec::new();
         };
         let camera = projection.camera();
-        self.cells(projection)
+        self.prepare(projection)
+            .cells
             .iter()
-            .flat_map(|(corners, _)| corners.map(|c| camera.project(c)))
+            .flat_map(|cell| cell.corners.map(|c| camera.project(c)))
             .collect()
     }
 
@@ -413,7 +374,7 @@ mod tests {
 
     #[test]
     fn leaves_out_faces_with_missing_corners() {
-        assert_eq!(peak().cells(&projection(None, 30.0)).len(), 3);
+        assert_eq!(peak().prepare(&projection(None, 30.0)).cells.len(), 3);
     }
 
     #[test]
@@ -423,7 +384,7 @@ mod tests {
             vec![0.0, 1.0, 2.0],
             vec![vec![0.0; 3]; 3],
         );
-        let cells = surface.cells(&projection(None, 30.0));
+        let parts = surface.prepare(&projection(None, 30.0));
         // NOTE: From the default view, the viewer is on the high side of x
         // and the low side of y
         let facing = Facing {
@@ -431,10 +392,9 @@ mod tests {
             y: false,
             z: true,
         };
-        let corners: Vec<Point3> = Surface::faces(&cells, facing, Edges::None)
-            .iter()
-            .map(|face| face.corners[0])
-            .collect();
+        let mut parts = parts.parts(facing);
+        parts.sort_by(|a, b| grid3d::farther_first(facing, a.at, b.at));
+        let corners: Vec<Point3> = parts.iter().map(|part| part.face.runs[0][0]).collect();
         let unit = |v: f64| v / 2.0 - 0.5;
         let first = |x: f64, y: f64| (unit(x), unit(y), -0.5);
         assert_eq!(
@@ -483,9 +443,10 @@ mod tests {
         let mut surface = peak();
         surface.color("red");
         let colors = |s: &Surface| -> Vec<Color> {
-            s.cells(&projection(None, 30.0))
+            s.prepare(&projection(None, 30.0))
+                .cells
                 .iter()
-                .map(|c| c.1)
+                .map(|c| c.color)
                 .collect()
         };
         assert!(colors(&surface).iter().all(|c| c.r < 1.0));
@@ -497,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn seals_opaque_faces_and_draws_edges_on_request() {
+    fn seals_opaque_faces() {
         let projection = projection(None, 30.0);
         let svg = render(&peak(), &projection);
         assert_eq!(svg.matches("<path").count(), 3);
@@ -505,10 +466,7 @@ mod tests {
         assert_eq!(svg.matches(" stroke=").count(), 3, "{svg}");
         let mut surface = peak();
         surface.alpha(0.5);
-        assert!(!render(&surface, &projection).contains("stroke"));
-        surface.edgecolor("black");
-        let svg = render(&surface, &projection);
-        assert_eq!(svg.matches(" stroke=").count(), 1, "{svg}");
+        assert_eq!(render(&surface, &projection).matches(" stroke=").count(), 0);
     }
 
     #[test]

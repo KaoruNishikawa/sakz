@@ -77,7 +77,9 @@ def check_axes() -> None:
     surface = ax.surface([0, 1], [0, 1], [[1, 2], [3, 4]], colormap="viridis", shade=True)
     assert_type(surface, sakz.Surface)
     assert_type(fig.colorbar(surface), sakz.Colorbar)
-    assert_type(ax.surface([[1, 2], [3, 4]], edgecolor="k", linewidth=0.5), sakz.Surface)
+    mesh = ax.mesh([0, 1], [0, 1], [[1, 2], [3, 4]], color="k", linewidth=0.5)
+    assert_type(mesh, sakz.Mesh)
+    assert_type(len(ax.mesh([[1, 2], [3, 4]], alpha=0.5)), int)
 
 def check_rejected() -> None:
     fig, ax = sakz.subplots()
@@ -94,6 +96,8 @@ def check_rejected() -> None:
     ax.contour([[1, 2], [3, 4]], style="dots")  # type: ignore[call-overload]
     ax.contour3d([[1, 2], [3, 4]], style="dots")  # type: ignore[call-overload]
     ax.surface([[1, 2], [3, 4]], levels=3)  # type: ignore[call-overload]
+    ax.surface([[1, 2], [3, 4]], edgecolor="k")  # type: ignore[call-overload]
+    ax.mesh([[1, 2], [3, 4]], colormap="viridis")  # type: ignore[call-overload]
 
 
 def check_preview() -> None:

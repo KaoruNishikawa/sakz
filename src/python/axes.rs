@@ -13,7 +13,7 @@ use crate::text::Label;
 use crate::transform::Scale;
 use crate::{
     Bar, Bar3D, BarOrientation, Bins, Contour, Contour3D, ContourStyle, Heatmap, Heatmap3D,
-    Histogram, Histogram3D, HistogramStyle, Levels, Line, Scatter, Statistic, Surface,
+    Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter, Statistic, Surface,
 };
 
 use super::args::{
@@ -23,7 +23,7 @@ use super::args::{
 };
 use super::artists::{
     ArtistRef, PyBar, PyBar3D, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram,
-    PyHistogram3D, PyLine, PyScatter, PySurface,
+    PyHistogram3D, PyLine, PyMesh, PyScatter, PySurface,
 };
 use super::figure::PyFigure;
 
@@ -1123,12 +1123,12 @@ impl PyAxes {
     /// `color` colors every face, and `colormap` each by its height, on
     /// `color_scale` within `color_range`. `shade` darkens faces turned away
     /// from the light; it is on in one color and off through a colormap
-    /// unless given. `edgecolor` and `linewidth` draw the edges of the
-    /// faces. Faces with a corner that is NaN are left out. `animate` is as
-    /// for `scatter`.
+    /// unless given. Faces with a corner that is NaN are left out. A `mesh`
+    /// over the same grid draws the edges of the faces. `animate` is as for
+    /// `scatter`.
     #[pyo3(signature = (
         *args, color=None, colormap=None, color_scale=None, color_range=None, shade=None,
-        edgecolor=None, linewidth=None, alpha=None, zorder=None, animate=None,
+        alpha=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn surface(
@@ -1140,8 +1140,6 @@ impl PyAxes {
         color_scale: Option<&str>,
         color_range: Option<Limits>,
         shade: Option<bool>,
-        edgecolor: Option<ColorArg>,
-        linewidth: Option<f64>,
         alpha: Option<f64>,
         zorder: Option<f64>,
         animate: Option<bool>,
@@ -1153,12 +1151,10 @@ impl PyAxes {
                 "give 'color' or 'colormap', not both",
             ));
         }
-        check_not_negative("linewidth", linewidth)?;
         check_alpha(alpha)?;
         let color = color.map(|c| c.to_color()).transpose()?;
         let colormap = colormap.map(Colormap::named).transpose()?;
         let color_scale = color_scale.map(parse::<Scale>).transpose()?;
-        let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
             set_animation(axes, animate);
@@ -1172,11 +1168,52 @@ impl PyAxes {
                 s.color_range(min, max)
             });
             apply(surface, shade, Surface::shade);
-            apply(surface, edgecolor, Surface::edgecolor);
-            apply(surface, linewidth, Surface::linewidth);
             apply(surface, alpha, Surface::alpha);
             apply(surface, zorder, Surface::zorder);
             Ok(PySurface {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
+
+    /// A mesh: `mesh(z)` or `mesh(x, y, z)` draws lines between neighboring
+    /// points of the heights `z[j][i]` at `(x[i], y[j])`, as for `surface`.
+    /// Over a surface of the same grid, the lines are the edges of its
+    /// faces: surfaces and meshes are drawn together from back to front, so
+    /// the surface hides the lines behind it.
+    ///
+    /// `color`, `linewidth` in points, and `alpha` style the lines. Lines to
+    /// a point that is NaN are left out. `animate` is as for `scatter`.
+    #[pyo3(signature = (
+        *args, color=None, linewidth=None, alpha=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn mesh(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        color: Option<ColorArg>,
+        linewidth: Option<f64>,
+        alpha: Option<f64>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyMesh> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let data = GridData::from_args(&args, "z", "mesh takes (z) or (x, y, z)")?;
+        check_not_negative("linewidth", linewidth)?;
+        check_alpha(alpha)?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_animation(axes, animate);
+            let x = data.x.on(axes.axis(AxisName::X));
+            let y = data.y.on(axes.axis(AxisName::Y));
+            let mesh = axes.mesh(x, y, data.values);
+            apply(mesh, color, Mesh::color);
+            apply(mesh, linewidth, Mesh::linewidth);
+            apply(mesh, alpha, Mesh::alpha);
+            apply(mesh, zorder, Mesh::zorder);
+            Ok(PyMesh {
                 at: self.last_artist(py, axes),
             })
         })

@@ -49,15 +49,14 @@ fn main() -> sakz::Result<()> {
 
     let coarse = grid(13);
     let ax = &mut axes[2];
-    ax.surface(
-        coarse.clone(),
-        coarse.clone(),
-        heights(&coarse, &coarse, hills),
-    )
-    .colormap("viridis")
-    .edgecolor("black")
-    .linewidth(0.4);
-    ax.set_title("With edges");
+    let z = heights(&coarse, &coarse, hills);
+    ax.surface(coarse.clone(), coarse.clone(), z.clone())
+        .colormap("viridis");
+    // NOTE: A mesh over the same grid draws the edges of the faces
+    ax.mesh(coarse.clone(), coarse, z)
+        .color("black")
+        .linewidth(0.4);
+    ax.set_title("With a mesh over it");
 
     // NOTE: Each band lies flat halfway between its levels
     let fine = grid(60);
