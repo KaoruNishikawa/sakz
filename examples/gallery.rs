@@ -154,17 +154,17 @@ fn plots_2d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
 
 fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
     let mut fig = Figure::new();
-    fig.set_size_inches(16.0, 4.0);
-    // NOTE: 3D axes are square, so a strip of them needs little margin
+    fig.set_size_inches(13.5, 9.0);
+    // NOTE: 3D axes are square, so a grid of them needs little margin
     fig.subplots_adjust(SubplotLayout {
         left: 0.03,
         right: 0.97,
-        bottom: 0.04,
-        top: 0.9,
-        column_spacing: 0.15,
-        ..SubplotLayout::default()
+        bottom: 0.02,
+        top: 0.95,
+        column_spacing: 0.12,
+        row_spacing: 0.12,
     });
-    let axes = fig.subplots(1, 4);
+    let axes = fig.subplots(2, 3);
 
     let ax = &mut axes[0];
     let t: Vec<f64> = (0..=60).map(|i| i as f64 * 6.0 * PI / 60.0).collect();
@@ -179,7 +179,31 @@ fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
         .edgecolor("none");
     ax.set_title("Line and scatter");
 
+    // NOTE: A ripple, on a grid coarse enough to keep the SVG small
     let ax = &mut axes[1];
+    let grid = spaced(-3.0, 3.0, 10);
+    let ripple = on_grid(&grid, |u, v| {
+        (1.5 * u.hypot(v)).cos() * (-(u * u + v * v) / 10.0).exp()
+    });
+    ax.surface(grid.clone(), grid.clone(), ripple.clone())
+        .colormap("viridis");
+    ax.mesh(grid.clone(), grid, ripple)
+        .color("black")
+        .linewidth(0.3);
+    ax.set_title("Surface, with a mesh");
+
+    // NOTE: Two hills and two hollows
+    let ax = &mut axes[2];
+    let fine = spaced(-3.0, 3.0, 30);
+    let hills = on_grid(&fine, |u, v| {
+        u.sin() * v.cos() * (-(u * u + v * v) / 8.0).exp()
+    });
+    ax.contour3d(fine.clone(), fine, hills)
+        .levels(16)
+        .colormap("plasma");
+    ax.set_title("Contour lines");
+
+    let ax = &mut axes[3];
     let x: Vec<f64> = (0..4).map(f64::from).collect();
     let y: Vec<f64> = (0..3).map(f64::from).collect();
     let z: Vec<Vec<f64>> = y
@@ -193,28 +217,28 @@ fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
     ax.bar3d(x, y, z).width(0.7).depth(0.7).colormap("plasma");
     ax.set_title("Bars");
 
-    let ax = &mut axes[2];
-    let x = normal(2000, 0.0, 1.0);
-    let y: Vec<f64> = x
+    let ax = &mut axes[4];
+    let sites: Vec<f64> = (0..3).map(f64::from).collect();
+    let samples: Vec<Vec<Vec<f64>>> = sites
         .iter()
-        .zip(normal(2000, 0.0, 0.6))
-        .map(|(x, noise)| 0.8 * x + noise)
+        .map(|j| {
+            sites
+                .iter()
+                .map(|i| normal(50, 3.0 + 2.0 * i + j, 0.6 + 0.4 * j))
+                .collect()
+        })
         .collect();
-    ax.histogram3d(x, y)
-        .bins(6)
-        .x_range(-3.0, 3.0)
-        .y_range(-3.0, 3.0)
-        .colormap("viridis");
-    ax.set_title("Histogram");
+    ax.boxplot3d(sites.clone(), sites, samples).color("#f28e2b");
+    ax.set_title("Box plots");
 
-    let ax = &mut axes[3];
-    let grid: Vec<f64> = (0..3).map(f64::from).collect();
-    let values: Vec<Vec<Vec<f64>>> = grid
+    let ax = &mut axes[5];
+    let cube: Vec<f64> = (0..3).map(f64::from).collect();
+    let values: Vec<Vec<Vec<f64>>> = cube
         .iter()
         .map(|z| {
-            grid.iter()
+            cube.iter()
                 .map(|y| {
-                    grid.iter()
+                    cube.iter()
                         .map(|x| {
                             let d = |v: f64| (v - 1.0) * (v - 1.0);
                             (-(d(*x) + d(*y) + d(*z)) / 2.0).exp()
@@ -224,7 +248,7 @@ fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
                 .collect()
         })
         .collect();
-    ax.heatmap3d(grid.clone(), grid.clone(), grid, values)
+    ax.heatmap3d(cube.clone(), cube.clone(), cube, values)
         .size(0.6)
         .colormap("viridis");
     ax.set_title("Heatmap");
@@ -239,4 +263,20 @@ fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
         ax.set_rotation(Some(rotation));
     }
     fig
+}
+
+/// `n` values spaced evenly from `low` to `high`.
+fn spaced(low: f64, high: f64, n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|i| low + (high - low) * i as f64 / (n - 1) as f64)
+        .collect()
+}
+
+/// `f(x, y)` at each point of the grid of `values` along both axes: a row
+/// for each y, with a value for each x.
+fn on_grid(values: &[f64], f: impl Fn(f64, f64) -> f64) -> Vec<Vec<f64>> {
+    values
+        .iter()
+        .map(|&y| values.iter().map(|&x| f(x, y)).collect())
+        .collect()
 }
