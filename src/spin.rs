@@ -73,7 +73,10 @@ pub(crate) const AXES_CLASS: &str = "szv";
 /// Shapes are scaled unevenly, so their outlines are not scaled with them,
 /// and are `--zl` pixels of the picture wide instead, through `--szw`,
 /// worked out once by the axes, as a registered length, from `--szr` of the
-/// root.
+/// root. That is measured against the root, of class `szo`, as a size
+/// container in a page; as a document of its own, as an image, the root is
+/// no container, which WebKit would lay out at a default size, and is
+/// measured against its viewport, which is the image.
 /// Outlines so drawn need their transform undone, which browsers fail at as
 /// it nearly flattens a shape, seen edge on, so a shape has no outline while
 /// the determinant of its transform is that small: for a few milliseconds
@@ -85,6 +88,7 @@ pub(crate) const STYLE: &str = concat!(
     r#"@property --szs{syntax:"<number>";inherits:true;initial-value:0}"#,
     r#"@property --szc{syntax:"<number>";inherits:true;initial-value:1}"#,
     r#"@property --szw{syntax:"<length>";inherits:true;initial-value:1px}"#,
+    ".szo:not(:root){container-type:size}",
     "@keyframes szturn{to{--szu:1}}",
     ".szv,.szq{animation:szturn var(--szt) linear infinite}",
     ".szv{--szw:var(--szr,1px);",
@@ -132,11 +136,14 @@ pub(crate) const STYLE: &str = concat!(
     " - var(--szf)*var(--zr,0))*1px)}",
 );
 
+/// The class of the root of a document with axes turning with CSS.
+const ROOT_CLASS: &str = "szo";
+
 /// The style of the root of a document `width` pixels wide with axes
 /// turning with CSS: its width is what a pixel of it is measured against,
 /// wherever it is shown and however large.
 pub(crate) fn root_style(width: f64) -> String {
-    format!("container-type:size;--szr:calc(100cqw/{})", short(width, 2))
+    format!("--szr:calc(100cqw/{})", short(width, 2))
 }
 
 /// The start of the ids of the axes of a figure while it is drawn, which
@@ -171,7 +178,7 @@ pub(crate) fn finish(svg: String, width: f64) -> String {
         return svg;
     };
     format!(
-        r#"{} style="{}"><style><![CDATA[{STYLE}]]></style>{}"#,
+        r#"{} class="{ROOT_CLASS}" style="{}"><style><![CDATA[{STYLE}]]></style>{}"#,
         &svg[..end],
         root_style(width),
         &svg[end + 1..]

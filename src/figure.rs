@@ -404,7 +404,7 @@ mod tests {
         let svg = turning(Animation::Css).to_svg();
         assert_eq!(svg.matches("<style>").count(), 1);
         assert!(svg.contains("@property --szu"));
-        assert!(svg.contains("container-type:size"));
+        assert!(svg.contains(r#"class="szo" style="--szr:calc(100cqw/"#));
         assert_eq!(svg.matches(r#"class="szv""#).count(), 2);
         assert!(!svg.contains("<animate"), "no SMIL");
         assert!(!svg.contains(crate::spin::ID_PREFIX));
