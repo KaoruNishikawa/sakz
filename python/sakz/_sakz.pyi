@@ -46,6 +46,7 @@ LegendLocation: TypeAlias = Literal[
 ]
 Statistic: TypeAlias = Literal["count", "fraction", "density"]
 HistogramStyle: TypeAlias = Literal["bars", "filled", "step"]
+ContourStyle: TypeAlias = Literal["lines", "filled"]
 Orientation: TypeAlias = Literal["vertical", "horizontal"]
 ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
 
@@ -130,7 +131,7 @@ class Figure:
     ) -> None: ...
     def colorbar(
         self,
-        mappable: Scatter | Bar3D | Heatmap | Heatmap3D | Histogram3D,
+        mappable: Scatter | Bar3D | Contour | Contour3D | Heatmap | Heatmap3D | Histogram3D | Surface,
         *,
         label: str | None = None,
     ) -> Colorbar:
@@ -344,6 +345,171 @@ class Axes:
         `color_range`.
         `shade` darkens the sides. `animate` is as for `scatter`.
         """
+    @overload
+    def contour(
+        self,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        style: ContourStyle | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+    ) -> Contour:
+        """A contour plot: `contour(values)` or `contour(x, y, values)` draws
+        lines where `values[j][i]`, at `(x[i], y[j])`, crosses each level, so
+        `values` has a row for each y, as a 2D array of shape
+        `(len(y), len(x))`; `x` and `y` default to the indices of the columns
+        and rows.
+
+        `levels` is the levels, or a number: up to about that many levels at
+        round values. `style` is "lines", or "filled" for bands of color
+        between consecutive levels. `color` colors every level, and `colormap`
+        each by its value within `color_range`. `linewidth` and `linestyle`
+        are those of the lines. Values that are NaN leave a hole.
+        """
+    @overload
+    def contour(
+        self,
+        x: Positions,
+        y: Positions,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        style: ContourStyle | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+    ) -> Contour: ...
+    @overload
+    def contour3d(
+        self,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Contour3D:
+        """A 3D contour plot: the lines of `contour`, each lifted to its level
+        on z. It takes the arguments of `contour` but `style`, and `animate`,
+        as for `scatter`. Over a `surface` of the same values, the lines lie
+        on it, and the surface hides those behind it.
+        """
+    @overload
+    def contour3d(
+        self,
+        x: Positions,
+        y: Positions,
+        values: Grid,
+        /,
+        *,
+        levels: int | Floats | None = None,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        linestyle: str | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Contour3D: ...
+    @overload
+    def surface(
+        self,
+        z: Grid,
+        /,
+        *,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        shade: bool | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Surface:
+        """A surface: `surface(z)` or `surface(x, y, z)` draws a face between
+        each four neighboring points of the heights `z[j][i]` at
+        `(x[i], y[j])`, so `z` has a row for each y, as a 2D array of shape
+        `(len(y), len(x))`; `x` and `y` default to the indices of the columns
+        and rows.
+
+        `color` colors every face, and `colormap` each by its height, on
+        `color_scale` within `color_range`. `shade` darkens faces turned away
+        from the light; it is on in one color and off through a colormap
+        unless given. Faces with a corner that is NaN are left out. A `mesh`
+        over the same grid draws the edges of the faces. `animate` is as for
+        `scatter`.
+        """
+    @overload
+    def surface(
+        self,
+        x: Positions,
+        y: Positions,
+        z: Grid,
+        /,
+        *,
+        color: ColorLike | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        shade: bool | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Surface: ...
+    @overload
+    def mesh(
+        self,
+        z: Grid,
+        /,
+        *,
+        color: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Mesh:
+        """A mesh: `mesh(z)` or `mesh(x, y, z)` draws lines between neighboring
+        points of the heights `z[j][i]` at `(x[i], y[j])`, as for `surface`.
+        Over a surface of the same grid, the lines are the edges of its faces:
+        surfaces and meshes are drawn together from back to front, so the
+        surface hides the lines behind it.
+
+        `color`, `linewidth` in points, and `alpha` style the lines. Lines to a
+        point that is NaN are left out. `animate` is as for `scatter`.
+        """
+    @overload
+    def mesh(
+        self,
+        x: Positions,
+        y: Positions,
+        z: Grid,
+        /,
+        *,
+        color: ColorLike | None = None,
+        linewidth: float | None = None,
+        alpha: float | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Mesh: ...
     @overload
     def heatmap(
         self,
@@ -614,6 +780,51 @@ class Bar3D:
     def set_color(self, color: ColorLike) -> None: ...
     def set_colormap(self, colormap: str) -> None: ...
     def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Contour:
+    """A contour plot, returned by `Axes.contour`."""
+
+    def get_levels(self) -> list[float]:
+        """The levels lines are drawn at and bands fill between, in order."""
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_linestyle(self, style: str) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+
+class Contour3D:
+    """A 3D contour plot, returned by `Axes.contour3d`."""
+
+    def get_levels(self) -> list[float]:
+        """The levels lines are drawn at, in order."""
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_linestyle(self, style: str) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+
+class Surface:
+    """A surface, returned by `Axes.surface`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None: ...
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+    def __len__(self) -> int: ...
+
+class Mesh:
+    """A mesh over a grid, returned by `Axes.mesh`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...

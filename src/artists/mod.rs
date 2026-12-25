@@ -8,14 +8,20 @@
 mod bar;
 mod bar3d;
 mod blocks;
+mod contour;
+mod contour3d;
+mod contouring;
 pub mod drawing;
+pub(crate) mod grid3d;
 mod heatmap;
 mod heatmap3d;
 mod histogram;
 mod histogram3d;
 mod line;
+mod mesh;
 mod points;
 mod scatter;
+mod surface;
 
 use std::any::Any;
 
@@ -28,13 +34,17 @@ use crate::transform::{DataLimits, Interval, Scale, Transform};
 
 pub use bar::{Bar, BarOrientation};
 pub use bar3d::{Bar3D, BarColor};
+pub use contour::{Contour, ContourColor, ContourStyle, Levels};
+pub use contour3d::Contour3D;
 pub use drawing::Drawing;
 pub use heatmap::Heatmap;
 pub use heatmap3d::Heatmap3D;
 pub use histogram::{Bins, Histogram, HistogramStyle, Statistic};
 pub use histogram3d::Histogram3D;
 pub use line::Line;
+pub use mesh::Mesh;
 pub use scatter::{EdgeColor, FaceColor, Scatter};
+pub use surface::{Surface, SurfaceColor};
 
 /// What a figure is drawn for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

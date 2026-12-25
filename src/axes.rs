@@ -5,9 +5,10 @@ use std::str::FromStr;
 
 use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle};
 
+use crate::artists::grid3d::{self, GridParts};
 use crate::artists::{
-    px, Artist, Bar, Bar3D, BarOrientation, Heatmap, Heatmap3D, Histogram, Histogram3D, Line,
-    RenderContext, Scatter, Target,
+    px, Artist, Bar, Bar3D, BarOrientation, Contour, Contour3D, Heatmap, Heatmap3D, Histogram,
+    Histogram3D, Line, Mesh, RenderContext, Scatter, Surface, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -230,6 +231,81 @@ impl Axes {
         values: impl Into<Vec<Vec<Vec<f64>>>>,
     ) -> &mut Heatmap3D {
         self.add_artist(Heatmap3D::new(x, y, z, values))
+    }
+
+    /// Add a contour plot of `values[j][i]` at `(x[i], y[j])`: lines where
+    /// the values cross about 7 levels at round values, colored by level,
+    /// unless set.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` has a row for each y, and each row a value for
+    /// each x.
+    pub fn contour(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        values: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Contour {
+        self.add_artist(Contour::new(x, y, values))
+    }
+
+    /// Add a 3D contour plot of `values[j][i]` at `(x[i], y[j])`: the lines
+    /// of [`Axes::contour`], each lifted to its level on z. The axes are then
+    /// drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `values` has a row for each y, and each row a value for
+    /// each x.
+    pub fn contour3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        values: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Contour3D {
+        self.add_artist(Contour3D::new(x, y, values))
+    }
+
+    /// Add a surface through the heights `z[j][i]` at `(x[i], y[j])`, in
+    /// the next color of the default cycle unless set. The axes are then
+    /// drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `z` has a row for each y, and each row a height for
+    /// each x.
+    pub fn surface(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Surface {
+        let color = self.next_color();
+        let mut surface = Surface::new(x, y, z);
+        surface.color(color);
+        self.add_artist(surface)
+    }
+
+    /// Add a mesh: lines between neighboring points of the heights
+    /// `z[j][i]` at `(x[i]`, `y[j])`, in the next color of the default cycle
+    /// unless set. Over a surface of the same grid, they are its edges. The
+    /// axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `z` has a row for each y, and each row a height for
+    /// each x.
+    pub fn mesh(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Mesh {
+        let color = self.next_color();
+        let mut mesh = Mesh::new(x, y, z);
+        mesh.color(color);
+        self.add_artist(mesh)
     }
 
     /// Add a histogram of `values`, in 10 bins of the same width over their
@@ -575,7 +651,10 @@ impl Axes {
             .add(yaxis.render(Orientation::Y, transform, dpi))
     }
 
-    /// The box with its axes, then the artists over it.
+    /// The box with its axes, then the artists over it. Artists over a grid,
+    /// surfaces, meshes and the lines of 3D contour plots with a surface,
+    /// are drawn together where the first of them would be, in one order
+    /// from back to front.
     fn render_3d(
         &self,
         artists: &[&dyn Artist],
@@ -590,10 +669,25 @@ impl Axes {
                 ctx.dpi,
             ));
         }
+        let with_surface = artists.iter().any(|a| grid3d::is_surface(*a));
+        let mut grid: Vec<Box<dyn GridParts>> = Vec::new();
+        let mut grid_at = None;
+        let mut drawn = Vec::new();
         for (k, artist) in artists.iter().enumerate() {
-            group = group.add(render_artist(*artist, ctx, k));
+            match grid3d::prepare(*artist, ctx, projection, with_surface) {
+                Some(parts) => {
+                    grid.push(parts);
+                    grid_at.get_or_insert(drawn.len());
+                }
+                None => drawn.push(render_artist(*artist, ctx, k)),
+            }
         }
-        group
+        if let Some(at) = grid_at {
+            drawn.insert(at, grid3d::render(ctx, projection, &grid));
+        }
+        drawn
+            .into_iter()
+            .fold(group, |group, artist| group.add(artist))
     }
 }
 
