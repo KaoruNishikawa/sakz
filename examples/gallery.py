@@ -87,12 +87,12 @@ def plots_3d() -> sakz.Figure:
     helix.scatter(x, y, t, values=t, colormap="viridis", size=18, edgecolors="none")
     helix.set_title("Line and scatter")
 
-    # A ripple, on a grid coarse enough to keep the SVG small
-    grid = [-3 + 6 * i / 9 for i in range(10)]
+    # A ripple, with a line of the mesh every 4 points of the surface
+    grid = [-3 + 6 * i / 24 for i in range(25)]
     ripple = [[math.cos(1.5 * math.hypot(u, v)) * math.exp(-(u * u + v * v) / 10) for u in grid]
               for v in grid]
     surface.surface(grid, grid, ripple, colormap="viridis")
-    surface.mesh(grid, grid, ripple, color="black", linewidth=0.3)
+    surface.mesh(grid, grid, ripple, strides=4, color="black", linewidth=0.4)
     surface.set_title("Surface, with a mesh")
 
     # Two hills and two hollows

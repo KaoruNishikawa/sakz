@@ -115,6 +115,29 @@ impl WhiskersArg {
     }
 }
 
+/// How many points apart the lines of a mesh are: one stride along both
+/// axes, or one along x and one along y.
+#[derive(FromPyObject)]
+enum StridesArg {
+    Both(i64),
+    Each((i64, i64)),
+}
+
+impl StridesArg {
+    fn to_strides(&self) -> PyResult<(usize, usize)> {
+        let (x, y) = match *self {
+            StridesArg::Both(stride) => (stride, stride),
+            StridesArg::Each(strides) => strides,
+        };
+        match (usize::try_from(x), usize::try_from(y)) {
+            (Ok(x), Ok(y)) if x > 0 && y > 0 => Ok((x, y)),
+            _ => Err(PyValueError::new_err(format!(
+                "strides must be at least 1, got ({x}, {y})"
+            ))),
+        }
+    }
+}
+
 /// Sets of values in `data`: a sequence of them, or one set alone.
 fn datasets(data: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
     if let Ok(sets) = data.extract::<Vec<Floats>>() {
@@ -1304,16 +1327,21 @@ impl PyAxes {
     /// faces: surfaces and meshes are drawn together from back to front, so
     /// the surface hides the lines behind it.
     ///
-    /// `color`, `linewidth` in points, and `alpha` style the lines. Lines to
-    /// a point that is NaN are left out. `animate` is as for `scatter`.
+    /// `strides`, a number or one for x and one for y, draws only every so
+    /// many lines, as matplotlib's `cstride` and `rstride`, and the last;
+    /// each still passes through every point along it, so that a fine
+    /// surface keeps its colors under a sparser mesh. `color`, `linewidth`
+    /// in points, and `alpha` style the lines. Lines to a point that is NaN
+    /// are left out. `animate` is as for `scatter`.
     #[pyo3(signature = (
-        *args, color=None, linewidth=None, alpha=None, zorder=None, animate=None,
+        *args, strides=None, color=None, linewidth=None, alpha=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn mesh(
         &self,
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
+        strides: Option<StridesArg>,
         color: Option<ColorArg>,
         linewidth: Option<f64>,
         alpha: Option<f64>,
@@ -1322,6 +1350,7 @@ impl PyAxes {
     ) -> PyResult<PyMesh> {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
         let data = GridData::from_args(&args, "z", "mesh takes (z) or (x, y, z)")?;
+        let strides = strides.map(|s| s.to_strides()).transpose()?;
         check_not_negative("linewidth", linewidth)?;
         check_alpha(alpha)?;
         let color = color.map(|c| c.to_color()).transpose()?;
@@ -1331,6 +1360,9 @@ impl PyAxes {
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let mesh = axes.mesh(x, y, data.values);
+            if let Some((x, y)) = strides {
+                mesh.strides(x, y);
+            }
             apply(mesh, color, Mesh::color);
             apply(mesh, linewidth, Mesh::linewidth);
             apply(mesh, alpha, Mesh::alpha);

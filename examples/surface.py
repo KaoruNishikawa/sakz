@@ -42,11 +42,12 @@ def main() -> None:
     fig.colorbar(surface, label="height")
     colored.set_title("Colored by height")
 
-    coarse = np.linspace(-3, 3, 13)
-    z = hills(*np.meshgrid(coarse, coarse))
-    edged.surface(coarse, coarse, z, colormap="viridis")
-    # A mesh over the same grid draws the edges of the faces
-    edged.mesh(coarse, coarse, z, color="black", linewidth=0.4)
+    fine = np.linspace(-3, 3, 29)
+    z = hills(*np.meshgrid(fine, fine))
+    edged.surface(fine, fine, z, colormap="viridis")
+    # A mesh over the same grid lies on the edges of the faces; with strides,
+    # a line every 4 points leaves the surface its colors
+    edged.mesh(fine, fine, z, strides=4, color="black", linewidth=0.4)
     edged.set_title("With a mesh over it")
 
     # Contour lines of the same heights lie on the surface, which hides those

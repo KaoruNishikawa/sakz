@@ -46,13 +46,15 @@ fn main() -> sakz::Result<()> {
     ax.colorbar(0).set_label("height");
     ax.set_title("Colored by height");
 
-    let coarse = grid(13);
+    let fine = grid(29);
     let ax = &mut axes[2];
-    let z = heights(&coarse, &coarse, hills);
-    ax.surface(coarse.clone(), coarse.clone(), z.clone())
+    let z = heights(&fine, &fine, hills);
+    ax.surface(fine.clone(), fine.clone(), z.clone())
         .colormap("viridis");
-    // NOTE: A mesh over the same grid draws the edges of the faces
-    ax.mesh(coarse.clone(), coarse, z)
+    // NOTE: A mesh over the same grid lies on the edges of the faces; with
+    // strides, a line every 4 points leaves the surface its colors
+    ax.mesh(fine.clone(), fine, z)
+        .strides(4, 4)
         .color("black")
         .linewidth(0.4);
     ax.set_title("With a mesh over it");

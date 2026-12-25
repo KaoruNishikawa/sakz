@@ -484,6 +484,7 @@ class Axes:
         z: Grid,
         /,
         *,
+        strides: int | tuple[int, int] | None = None,
         color: ColorLike | None = None,
         linewidth: float | None = None,
         alpha: float | None = None,
@@ -496,8 +497,12 @@ class Axes:
         surfaces and meshes are drawn together from back to front, so the
         surface hides the lines behind it.
 
-        `color`, `linewidth` in points, and `alpha` style the lines. Lines to a
-        point that is NaN are left out. `animate` is as for `scatter`.
+        `strides`, a number or one for x and one for y, draws only every so many
+        lines, as matplotlib's `cstride` and `rstride`, and the last; each still
+        passes through every point along it, so that a fine surface keeps its
+        colors under a sparser mesh. `color`, `linewidth` in points, and `alpha`
+        style the lines. Lines to a point that is NaN are left out. `animate` is
+        as for `scatter`.
         """
     @overload
     def mesh(
@@ -507,6 +512,7 @@ class Axes:
         z: Grid,
         /,
         *,
+        strides: int | tuple[int, int] | None = None,
         color: ColorLike | None = None,
         linewidth: float | None = None,
         alpha: float | None = None,

@@ -116,11 +116,11 @@ ax3d.set_rotation(None)                   # a still view
 
 `surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points or `ax.set_rotation(frames=36)`.
 
-`mesh` draws lines between the same points. Over a surface of the same grid, they are the edges of its faces: surfaces and meshes are drawn together from back to front, so the surface hides the lines behind it:
+`mesh` draws lines between the same points. Over a surface of the same grid, they are the edges of its faces: surfaces and meshes are drawn together from back to front, so the surface hides the lines behind it. `strides=` draws only every so many lines, while each still passes through every point along it, so a fine surface keeps its colors under a sparser mesh:
 
 ```python
 ax3d.surface(x, y, z, colormap="viridis")
-ax3d.mesh(x, y, z, color="black", linewidth=0.3)
+ax3d.mesh(x, y, z, strides=4, color="black", linewidth=0.4)  # or strides=(4, 2): lines at every 4th point of x, and every 2nd of y
 ```
 
 Contour lines of the same heights lie on a surface in the same way, which hides those behind it:

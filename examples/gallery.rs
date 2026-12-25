@@ -179,17 +179,18 @@ fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
         .edgecolor("none");
     ax.set_title("Line and scatter");
 
-    // NOTE: A ripple, on a grid coarse enough to keep the SVG small
+    // NOTE: A ripple, with a line of the mesh every 4 points of the surface
     let ax = &mut axes[1];
-    let grid = spaced(-3.0, 3.0, 10);
+    let grid = spaced(-3.0, 3.0, 25);
     let ripple = on_grid(&grid, |u, v| {
         (1.5 * u.hypot(v)).cos() * (-(u * u + v * v) / 10.0).exp()
     });
     ax.surface(grid.clone(), grid.clone(), ripple.clone())
         .colormap("viridis");
     ax.mesh(grid.clone(), grid, ripple)
+        .strides(4, 4)
         .color("black")
-        .linewidth(0.3);
+        .linewidth(0.4);
     ax.set_title("Surface, with a mesh");
 
     // NOTE: Two hills and two hollows
