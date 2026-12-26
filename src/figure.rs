@@ -51,6 +51,7 @@ impl Default for SubplotLayout {
 /// fig.subplots(1, 1)[0].scatter(vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 1.0]);
 /// fig.save("scatter.png").unwrap();
 /// ```
+#[derive(Clone)]
 pub struct Figure {
     size: (f64, f64),
     dpi: f64,
@@ -72,6 +73,16 @@ impl Default for Figure {
             grid: (0, 0),
             axes: Vec::new(),
         }
+    }
+}
+
+impl std::fmt::Debug for Figure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Figure")
+            .field("size", &self.size)
+            .field("dpi", &self.dpi)
+            .field("axes", &self.axes.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -214,21 +225,40 @@ impl Figure {
         let mut doc = Document::new()
             .set("width", w)
             .set("height", h)
-            .set("viewBox", (0, 0, w, h))
-            .add(
-                SvgRectangle::new()
-                    .set("width", w)
-                    .set("height", h)
-                    .set("fill", self.facecolor.to_hex_rgb())
-                    .set("fill-opacity", self.facecolor.a),
-            );
+            .set("viewBox", (0, 0, w, h));
         // NOTE: Ids turning with CSS are made unique among the figures on a
         // page, as in a notebook, once the figure is drawn
         let spinning = target == Target::Vector && moment == Moment::Turning;
         let prefix = if spinning { spin::ID_PREFIX } else { "axes" };
+        self.draw_into(&mut doc, target, moment, prefix);
+        let svg = doc.to_string();
+        if spinning {
+            spin::finish(svg, w)
+        } else {
+            svg
+        }
+    }
+
+    /// Add the background, axes and title to `parent`, in pixels of the
+    /// figure, with ids of the axes starting with `prefix`.
+    pub(crate) fn draw_into(
+        &self,
+        parent: &mut impl svg::Node,
+        target: Target,
+        moment: Moment,
+        prefix: &str,
+    ) {
+        let (w, h) = (self.size.0 * self.dpi, self.size.1 * self.dpi);
+        parent.append(
+            SvgRectangle::new()
+                .set("width", w)
+                .set("height", h)
+                .set("fill", self.facecolor.to_hex_rgb())
+                .set("fill-opacity", self.facecolor.a),
+        );
         for (i, axes) in self.axes.iter().enumerate() {
             let id = format!("{prefix}{i}");
-            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, target, moment, &id));
+            parent.append(axes.render(self.subplot_rect(i), self.dpi, target, moment, &id));
         }
         if let Some(title) = &self.title {
             let at = Placement::new(
@@ -238,19 +268,13 @@ impl Figure {
                 VerticalAlignment::Top,
             );
             let size = title.style.fontsize * self.dpi / 72.0;
-            doc = doc.add(text::draw(
+            parent.append(text::draw(
                 &title.text,
                 size,
                 title.style.color,
                 title.style.bold,
                 at,
             ));
-        }
-        let svg = doc.to_string();
-        if spinning {
-            spin::finish(svg, w)
-        } else {
-            svg
         }
     }
 
@@ -492,6 +516,16 @@ mod tests {
         let svg = first.to_svg();
         assert_eq!(first.to_svg(), svg, "the same every time");
         assert_ne!(start(&svg), start(&second.to_svg()));
+    }
+
+    #[test]
+    fn clones_apart_from_the_original() {
+        let mut original = Figure::new();
+        original.subplots(1, 1)[0].line(vec![0.0, 1.0], vec![0.0, 1.0]);
+        let copy = original.clone();
+        original.axes_mut()[0].line(vec![0.0, 1.0], vec![1.0, 0.0]);
+        assert_ne!(original.to_svg(), copy.to_svg());
+        assert_eq!(copy.axes()[0].artists().count(), 1);
     }
 
     #[test]

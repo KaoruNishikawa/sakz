@@ -169,7 +169,16 @@ c.save("picture.svg")
 
 `--`, `cycle`, `+`, `++` and `|-` (written `| -`) work as in TikZ. The path methods cover the rest: `.horizontal_then_vertical` for `-|`, `.curve_to`, `.to`, `.circle`, `.arc`, `.rectangle_to` and `.grid_to`. Options are keyword arguments, reusable as a `Style`, and colors include TikZ mixes such as `"red!30!blue"`. Use Python's `for` loops for `\foreach`. Formatters such as black and ruff write `a -- b` as `a - -b`, which means the same thing. Keep the TikZ spelling with `# fmt: off`.
 
-Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath` and `Node`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.rs).
+Plots go in a picture too, as pgfplots' `axis` does in a `tikzpicture`. `c.add_figure(fig, at=(0, 0), anchor="south west")` puts a figure there at its own size. In a scope, the figure is moved, turned, scaled and slanted along with everything else, text included. A scope's `x_vector` and `y_vector`, like TikZ's `x={(1,-0.2)}`, tilt it onto a plane seen at an angle:
+
+```python
+with c.scope(x_vector=(1, -0.2)):                                         # \begin{scope}[x={(1,-0.2)}]
+    c.add_figure(fig, anchor="south west")
+```
+
+[`examples/tikz_figure.py`](https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz_figure.py) draws a square wave and its Fourier series this way, on planes stacked along a frequency axis.
+
+Rust has no TikZ-like syntax, but the same pictures can be built from `sakz::artists::drawing`'s `DrawPath`, `Node` and `FigureInset`, and shown with `Figure::from_drawing`; see [`examples/tikz.rs`](https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.rs) and [`examples/tikz_figure.rs`](https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz_figure.rs).
 
 ### Rust
 

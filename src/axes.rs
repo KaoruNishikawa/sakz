@@ -60,6 +60,7 @@ impl FromStr for Aspect {
 /// Axes holding 3D data, such as from [`Axes::line3d`] or [`Axes::scatter3d`],
 /// are drawn in 3D, seen from [`Axes::set_view`], and turning in SVG and
 /// AVIF output unless [`Axes::set_rotation`] turns that off.
+#[derive(Clone)]
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
     /// The x, y and z axes, in that order.

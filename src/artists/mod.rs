@@ -44,7 +44,7 @@ pub use boxplot::{BoxPlot, BoxStatistics, Whiskers};
 pub use boxplot3d::BoxPlot3D;
 pub use contour::{Contour, ContourColor, ContourStyle, Levels};
 pub use contour3d::Contour3D;
-pub use drawing::Drawing;
+pub use drawing::{Drawing, FigureInset};
 pub use heatmap::Heatmap;
 pub use heatmap3d::Heatmap3D;
 pub use histogram::{Bins, Histogram, HistogramStyle, Statistic};
@@ -89,8 +89,10 @@ impl RenderContext<'_> {
 
 /// Something that can be drawn inside [`Axes`](crate::Axes).
 ///
-/// Artists are `Send + Sync`, so figures can be shared between threads.
-pub trait Artist: Any + Send + Sync {
+/// Artists are `Send + Sync`, so figures can be shared between threads, and
+/// `Clone`, so that they can be copied, as into a drawing by
+/// [`Drawing::add_figure`].
+pub trait Artist: Any + Send + Sync + CloneArtist {
     /// The extent of the data this artist shows, used to autoscale the axes.
     /// Points that cannot be shown on the x, y and z scales must be left
     /// out. Giving z limits makes the axes 3D.
@@ -135,6 +137,24 @@ pub trait Artist: Any + Send + Sync {
     /// or ends exactly there.
     fn sticky_edges(&self) -> [Vec<f64>; 3] {
         Default::default()
+    }
+}
+
+/// Copies an artist behind a `Box<dyn Artist>`. Every artist that is
+/// `Clone` has it.
+pub trait CloneArtist {
+    fn clone_artist(&self) -> Box<dyn Artist>;
+}
+
+impl<T: Artist + Clone> CloneArtist for T {
+    fn clone_artist(&self) -> Box<dyn Artist> {
+        Box::new(self.clone())
+    }
+}
+
+impl Clone for Box<dyn Artist> {
+    fn clone(&self) -> Self {
+        self.clone_artist()
     }
 }
 

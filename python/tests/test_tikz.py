@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from sakz import Figure
 from sakz.tikz import Canvas, Point, Path, Polar, Style, between, cycle
 from sakz.tikz import _Builder
 
@@ -207,6 +208,63 @@ class TestScopes:
         drawn, filled = paths(c.to_svg())
         assert 'fill="none"' in drawn
         assert 'fill="#ff0000"' in filled and "stroke=" not in filled
+
+    def test_vectors_slant_coordinates(self, c):
+        with c.scope(x_vector=(1, 0.5), y_vector=(0, 2), shift=(1, 0)):
+            assert segments(c, Point(0, 0) -- Point(2, 1)) == [("M", [1, 0]), ("L", [3, 3])]
+
+    def test_parallel_vectors_are_an_error(self, c):
+        with pytest.raises(ValueError, match="parallel"):
+            with c.scope(x_vector=(1, 1), y_vector=(2, 2)):
+                pass
+
+
+class TestFigures:
+    @staticmethod
+    def figure(size=(1.0, 0.5)):
+        fig = Figure(size=size)
+        fig.subplots().line([0, 1], [0, 1], color="#123456")
+        return fig
+
+    def test_figures_keep_their_size(self):
+        c = Canvas(padding=0)
+        c.add_figure(self.figure(), at=(1, 1), anchor="south west")
+        assert c.figure().get_size_inches() == pytest.approx((1, 0.5))
+        assert "#123456" in c.to_svg()
+
+    def test_scopes_scale_and_slant_figures(self):
+        c = Canvas(padding=0)
+        with c.scope(scale=2):
+            c.add_figure(self.figure())
+        assert c.figure().get_size_inches() == pytest.approx((2, 1))
+        c = Canvas(padding=0)
+        # A unit right in the figure also goes half a unit down
+        with c.scope(x_vector=(1, -0.5)):
+            c.add_figure(self.figure())
+        assert c.figure().get_size_inches() == pytest.approx((1, 1))
+        assert re.search(r'transform="matrix\(1 0.5 0 1 ', c.to_svg())
+
+    def test_figures_are_put_by_their_anchor(self):
+        c = Canvas(padding=0)
+        c.draw(Point(0, 0) -- Point(0, 0), linewidth=0)
+        c.add_figure(self.figure(), at=(0, 0), anchor="north east")
+        # NOTE: The figure is below and left of the origin, 1 x 0.5 inches
+        assert c.figure().get_size_inches() == pytest.approx((1, 0.5))
+        assert re.search(r'transform="matrix\(1 0 0 1 0 0\)"', c.to_svg())
+
+    def test_figures_are_drawn_as_they_were_added(self, c):
+        fig = self.figure()
+        c.add_figure(fig)
+        fig.subplots().line([0, 1], [1, 0], color="#654321")
+        svg = c.to_svg()
+        assert "#123456" in svg and "#654321" not in svg
+
+    def test_ids_of_figures_are_apart(self, c):
+        fig = self.figure()
+        c.add_figure(fig)
+        c.add_figure(fig, at=(5, 0))
+        ids = re.findall(r'clipPath id="([^"]+)"', c.to_svg())
+        assert len(ids) == len(set(ids)) == 3
 
 
 class TestStyles:
