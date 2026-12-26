@@ -13,12 +13,13 @@ use sakz::prelude::*;
 use sakz::SubplotLayout;
 
 /// The size of each plot, in inches.
-const WIDTH: f64 = 3.2;
-const HEIGHT: f64 = 1.3;
-/// Where the axes are in each plot, as fractions of its size.
-const LEFT: f64 = 0.13;
+const WIDTH: f64 = 3.3;
+const HEIGHT: f64 = 1.5;
+/// Where the axes are in each plot, as fractions of its size: with room
+/// inside the plot for the tick labels and axis labels of the front one.
+const LEFT: f64 = 0.17;
 const RIGHT: f64 = 0.97;
-const BOTTOM: f64 = 0.22;
+const BOTTOM: f64 = 0.3;
 const TOP: f64 = 0.95;
 const TIME: (f64, f64) = (0.0, 4.0 * PI);
 const AMPLITUDE: (f64, f64) = (-1.5, 1.5);
@@ -29,6 +30,9 @@ const TIME_VECTOR: Point = (1.0, -0.2);
 /// How far successive planes are apart, in centimeters.
 const DEPTH: Point = (1.1, 0.8);
 const COLORS: [&str; 4] = ["C0", "C1", "C2", "C3"];
+/// The background of the front plot and of the spectrum: white, but
+/// translucent, so that what is behind shows through it, faded.
+const BACKGROUND: Color = Color::rgba(1.0, 1.0, 1.0, 0.75);
 /// TikZ's `very thin` and `very thick`, in points.
 const VERY_THIN: f64 = 0.2;
 const VERY_THICK: f64 = 1.2;
@@ -40,7 +44,35 @@ fn main() -> sakz::Result<()> {
     // NOTE: A little beyond the end of the planes, clear of their lines
     let end = TIME.1 * 1.06;
 
-    // The frequency axis, along the right of the planes, from the front back
+    // From the back, so that nearer lines are drawn over farther ones
+    for (depth, (n, color)) in HARMONICS.into_iter().zip(COLORS).enumerate().rev() {
+        let figure = plot(&ts, harmonic(&ts, n), Color::parse(color)?, false);
+        plane(&mut drawing, depth as f64 + 1.0, figure)?;
+    }
+
+    // The spectrum, on a plane along the right of the others, with the
+    // frequency axis from the front back
+    let last = HARMONICS.len() as f64 + 0.5;
+    let [a, b, c, d] = [
+        (0.0, AMPLITUDE.0),
+        (last, AMPLITUDE.0),
+        (last, AMPLITUDE.1),
+        (0.0, AMPLITUDE.1),
+    ]
+    .map(|(depth, y)| on_plane(depth, end, y));
+    let mut side = DrawPath::new();
+    side.move_to(a)
+        .line_to(b)
+        .line_to(c)
+        .line_to(d)
+        .close()
+        .stroke(Stroke {
+            color: Color::parse("black!30")?,
+            width: VERY_THIN,
+            ..Stroke::default()
+        })
+        .fill(BACKGROUND);
+    drawing.add_path(side);
     let mut axis = DrawPath::new();
     axis.move_to(on_plane(0.0, end, 0.0))
         .line_to(on_plane(back, end, 0.0))
@@ -51,16 +83,10 @@ fn main() -> sakz::Result<()> {
     omega.anchor(Anchor::SouthWest);
     drawing.add_node(omega);
 
-    // From the back, so that nearer lines are drawn over farther ones
-    for (depth, (n, color)) in HARMONICS.into_iter().zip(COLORS).enumerate().rev() {
+    for (depth, (n, color)) in HARMONICS.into_iter().zip(COLORS).enumerate() {
         let depth = depth as f64 + 1.0;
         let color = Color::parse(color)?;
-        plane(
-            &mut drawing,
-            depth,
-            plot(&ts, harmonic(&ts, n), color, false),
-        )?;
-        // The spectrum: the amplitude of each harmonic, at its frequency
+        // The amplitude of each harmonic, at its frequency
         let mut bar = DrawPath::new();
         bar.move_to(on_plane(depth, end, 0.0))
             .line_to(on_plane(depth, end, 4.0 / (PI * n as f64)))
@@ -89,6 +115,7 @@ fn main() -> sakz::Result<()> {
         .map(|t| if t.sin() >= 0.0 { 1.0 } else { -1.0 })
         .collect();
     let mut front = plot(&ts, total, Color::BLACK, true);
+    front.set_facecolor(BACKGROUND);
     front.axes_mut()[0]
         .line(ts.clone(), square)
         .color(Color::parse("black!40")?)
@@ -113,7 +140,7 @@ fn harmonic(ts: &[f64], n: usize) -> Vec<f64> {
 }
 
 /// A plot of `ys` against time, transparent but for its lines, so that
-/// planes behind it show through.
+/// plots behind it show through.
 fn plot(ts: &[f64], ys: Vec<f64>, color: Color, axes: bool) -> Figure {
     let mut fig = Figure::new();
     fig.set_size_inches(WIDTH, HEIGHT)
@@ -154,21 +181,29 @@ fn on_plane(depth: f64, t: f64, y: f64) -> Point {
     let u = (LEFT + (t - TIME.0) / (TIME.1 - TIME.0) * (RIGHT - LEFT)) * WIDTH * 2.54;
     let v =
         (BOTTOM + (y - AMPLITUDE.0) / (AMPLITUDE.1 - AMPLITUDE.0) * (TOP - BOTTOM)) * HEIGHT * 2.54;
+    in_plane(depth, (u, v))
+}
+
+/// The point `(u, v)` centimeters from the bottom left of the plane `depth`
+/// planes back, along its time and amplitude axes.
+fn in_plane(depth: f64, (u, v): Point) -> Point {
     (
         depth * DEPTH.0 + u * TIME_VECTOR.0,
         depth * DEPTH.1 + u * TIME_VECTOR.1 + v,
     )
 }
 
-/// An outlined plane at `depth`, with `figure` on it.
+/// `figure` on the plane at `depth`, with its border drawn.
 fn plane(drawing: &mut Drawing, depth: f64, figure: Figure) -> sakz::Result<()> {
-    let [a, b, c, d] = [
-        (TIME.0, AMPLITUDE.0),
-        (TIME.1, AMPLITUDE.0),
-        (TIME.1, AMPLITUDE.1),
-        (TIME.0, AMPLITUDE.1),
-    ]
-    .map(|(t, y)| on_plane(depth, t, y));
+    // \begin{scope}[shift={(depth*DEPTH)}, x={(1,-0.2)}] ... \end{scope}
+    let mut inset = FigureInset::new(figure, (depth * DEPTH.0, depth * DEPTH.1));
+    inset
+        .anchor(Anchor::SouthWest)
+        .basis(TIME_VECTOR, (0.0, 1.0));
+    drawing.add_figure(inset);
+    let (width, height) = (WIDTH * 2.54, HEIGHT * 2.54);
+    let [a, b, c, d] = [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)]
+        .map(|corner| in_plane(depth, corner));
     let mut outline = DrawPath::new();
     outline
         .move_to(a)
@@ -182,11 +217,5 @@ fn plane(drawing: &mut Drawing, depth: f64, figure: Figure) -> sakz::Result<()> 
             ..Stroke::default()
         });
     drawing.add_path(outline);
-    // \begin{scope}[shift={(depth*DEPTH)}, x={(1,-0.2)}] ... \end{scope}
-    let mut inset = FigureInset::new(figure, (depth * DEPTH.0, depth * DEPTH.1));
-    inset
-        .anchor(Anchor::SouthWest)
-        .basis(TIME_VECTOR, (0.0, 1.0));
-    drawing.add_figure(inset);
     Ok(())
 }
