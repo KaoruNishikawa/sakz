@@ -2,12 +2,14 @@
 //! markers, and 3D scatter plots, which turn slowly when the SVG output is
 //! opened in a browser. Run with `cargo run --example scatter`.
 
-use rand::Rng;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 use sakz::prelude::*;
 use sakz::SubplotLayout;
 
 fn main() -> sakz::Result<()> {
-    let mut rng = rand::thread_rng();
+    // NOTE: Seeded, so that the output is the same every run
+    let mut rng = StdRng::seed_from_u64(0);
     let mut random =
         |n: usize, max: f64| -> Vec<f64> { (0..n).map(|_| rng.gen_range(0.0..max)).collect() };
 
