@@ -115,6 +115,29 @@ impl WhiskersArg {
     }
 }
 
+/// How many points apart the lines of a mesh are: one stride along both
+/// axes, or one along x and one along y.
+#[derive(FromPyObject)]
+enum StridesArg {
+    Both(i64),
+    Each((i64, i64)),
+}
+
+impl StridesArg {
+    fn to_strides(&self) -> PyResult<(usize, usize)> {
+        let (x, y) = match *self {
+            StridesArg::Both(stride) => (stride, stride),
+            StridesArg::Each(strides) => strides,
+        };
+        match (usize::try_from(x), usize::try_from(y)) {
+            (Ok(x), Ok(y)) if x > 0 && y > 0 => Ok((x, y)),
+            _ => Err(PyValueError::new_err(format!(
+                "strides must be at least 1, got ({x}, {y})"
+            ))),
+        }
+    }
+}
+
 /// Sets of values in `data`: a sequence of them, or one set alone.
 fn datasets(data: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
     if let Ok(sets) = data.extract::<Vec<Floats>>() {
@@ -575,7 +598,8 @@ fn check_animate(animate: Option<bool>, z: Option<&[f64]>, what: &str) -> PyResu
     Ok(())
 }
 
-fn set_animation(axes: &mut Axes, animate: Option<bool>) {
+/// Turn the axes, or keep them still, if `animate` says so.
+fn set_turning(axes: &mut Axes, animate: Option<bool>) {
     match animate {
         Some(true) if axes.rotation().is_none() => {
             axes.set_rotation(Some(Rotation::default()));
@@ -654,7 +678,7 @@ impl PyAxes {
     /// `rasterize` draws the markers as an image in SVG and PDF output too:
     /// much smaller and faster for many points, but pixels when zoomed in.
     ///
-    /// `animate` turns the SMIL rotation of 3D axes in SVG output on or off.
+    /// `animate` turns the rotation of 3D axes in SVG output on or off.
     /// It applies to the whole axes, as everything in them turns together;
     /// `set_rotation` sets its speed.
     #[pyo3(signature = (
@@ -717,7 +741,7 @@ impl PyAxes {
         let edge = edgecolors.map(|e| edge_arg(e, n)).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let scatter = match data.z {
                 Some(z) => axes.scatter3d(data.x, data.y, z),
                 None => axes.scatter(data.x, data.y),
@@ -805,7 +829,7 @@ impl PyAxes {
         let markeredgecolor = markeredgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let line = match data.z {
                 Some(z) => axes.line3d(data.x, data.y, z),
                 None => axes.line(data.x, data.y),
@@ -980,7 +1004,7 @@ impl PyAxes {
         let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = x.on(axes.axis(AxisName::X));
             let y = y.on(axes.axis(AxisName::Y));
             let bars = axes.bar3d(x, y, z);
@@ -1107,7 +1131,7 @@ impl PyAxes {
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
             HeatmapData::Space { x, y, z, values } => {
-                set_animation(axes, animate);
+                set_turning(axes, animate);
                 let x = x.on(axes.axis(AxisName::X));
                 let y = y.on(axes.axis(AxisName::Y));
                 let z = z.on(axes.axis(AxisName::Z));
@@ -1217,7 +1241,7 @@ impl PyAxes {
         )?;
         let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let contour = axes.contour3d(x, y, data.values);
@@ -1279,7 +1303,7 @@ impl PyAxes {
         let color_scale = color_scale.map(parse::<Scale>).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let surface = axes.surface(x, y, data.values);
@@ -1304,16 +1328,21 @@ impl PyAxes {
     /// faces: surfaces and meshes are drawn together from back to front, so
     /// the surface hides the lines behind it.
     ///
-    /// `color`, `linewidth` in points, and `alpha` style the lines. Lines to
-    /// a point that is NaN are left out. `animate` is as for `scatter`.
+    /// `strides`, a number or one for x and one for y, draws only every so
+    /// many lines, as matplotlib's `cstride` and `rstride`, and the last;
+    /// each still passes through every point along it, so that a fine
+    /// surface keeps its colors under a sparser mesh. `color`, `linewidth`
+    /// in points, and `alpha` style the lines. Lines to a point that is NaN
+    /// are left out. `animate` is as for `scatter`.
     #[pyo3(signature = (
-        *args, color=None, linewidth=None, alpha=None, zorder=None, animate=None,
+        *args, strides=None, color=None, linewidth=None, alpha=None, zorder=None, animate=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn mesh(
         &self,
         py: Python<'_>,
         args: &Bound<'_, PyTuple>,
+        strides: Option<StridesArg>,
         color: Option<ColorArg>,
         linewidth: Option<f64>,
         alpha: Option<f64>,
@@ -1322,15 +1351,19 @@ impl PyAxes {
     ) -> PyResult<PyMesh> {
         let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
         let data = GridData::from_args(&args, "z", "mesh takes (z) or (x, y, z)")?;
+        let strides = strides.map(|s| s.to_strides()).transpose()?;
         check_not_negative("linewidth", linewidth)?;
         check_alpha(alpha)?;
         let color = color.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let mesh = axes.mesh(x, y, data.values);
+            if let Some((x, y)) = strides {
+                mesh.strides(x, y);
+            }
             apply(mesh, color, Mesh::color);
             apply(mesh, linewidth, Mesh::linewidth);
             apply(mesh, alpha, Mesh::alpha);
@@ -1439,7 +1472,7 @@ impl PyAxes {
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
             BoxPlotData::Grid { x, y, datasets } => {
-                set_animation(axes, animate);
+                set_turning(axes, animate);
                 let x = x.on(axes.axis(AxisName::X));
                 let y = y.on(axes.axis(AxisName::Y));
                 let boxes = axes.boxplot3d(x, y, datasets);
@@ -1641,7 +1674,7 @@ impl PyAxes {
                     return Err(bin_scale_error());
                 }
                 self.with(py, |axes| {
-                    set_animation(axes, animate);
+                    set_turning(axes, animate);
                     let histogram = axes.histogram3d(x, y);
                     apply(histogram, x_range, |h, (min, max)| h.x_range(min, max));
                     apply(histogram, y_range, |h, (min, max)| h.y_range(min, max));
@@ -1959,9 +1992,10 @@ impl PyAxes {
         })
     }
 
-    /// How 3D axes turn in SVG output: a turn every `period` seconds, or
-    /// still with `None`. Negative periods turn clockwise.
-    #[pyo3(signature = (period=12.0, *, frames=72))]
+    /// How 3D axes turn in SVG and AVIF output: a turn every `period`
+    /// seconds, or still with `None`. Negative periods turn clockwise. AVIF
+    /// output shows `frames` frames per turn.
+    #[pyo3(signature = (period=12.0, *, frames=120))]
     fn set_rotation(&self, py: Python<'_>, period: Option<f64>, frames: usize) -> PyResult<()> {
         let rotation = match period {
             None => None,

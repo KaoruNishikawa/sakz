@@ -13,6 +13,7 @@
 //! ```
 
 pub mod artists;
+mod avif;
 pub mod axes;
 mod axes3d;
 pub mod axis;
@@ -31,6 +32,7 @@ pub mod transform;
 mod python;
 mod raster;
 mod saver;
+mod spin;
 mod ticks;
 
 pub use artists::{

@@ -116,13 +116,13 @@ class TestBoxPlot3D:
         assert row[0]["outliers"] == [-9.0, 20.0]
         assert row[1]["median"] == 2.0
         svg = fig.to_svg()
-        assert "<animate" not in svg
+        assert 'class="szv"' not in svg
         assert ax.get_limits("z")[0] < -9 and ax.get_limits("z")[1] > 20
 
     def test_turns_unless_asked_not_to(self, fig_ax):
         fig, ax = fig_ax
         ax.boxplot([0], [0], [[SPREAD]])
-        assert "<animate" in fig.to_svg()
+        assert 'class="szv"' in fig.to_svg()
 
     def test_takes_categories(self, fig_ax):
         fig, ax = fig_ax

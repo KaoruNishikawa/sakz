@@ -80,6 +80,7 @@ def check_axes() -> None:
     mesh = ax.mesh([0, 1], [0, 1], [[1, 2], [3, 4]], color="k", linewidth=0.5)
     assert_type(mesh, sakz.Mesh)
     assert_type(len(ax.mesh([[1, 2], [3, 4]], alpha=0.5)), int)
+    assert_type(ax.mesh([[1, 2], [3, 4]], strides=(2, 1)), sakz.Mesh)
 
     boxes = ax.boxplot([[1, 2, 3], [2, 3, 4]], whiskers="extremes", label="sets")
     assert_type(boxes, sakz.BoxPlot)

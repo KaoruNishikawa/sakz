@@ -29,13 +29,17 @@ use crate::transform::{DataLimits, Scale};
 /// Over a [`Surface`](super::Surface) of the same grid, its lines are the
 /// edges of the faces: surfaces and meshes in the same axes are drawn
 /// together from back to front, so that the surface hides the lines behind
-/// it. Lines to a point that cannot be shown, such as NaN, are left out.
+/// it. With [`Mesh::strides`], only some of the lines are drawn, so that a
+/// fine surface keeps its colors under a sparser mesh. Lines to a point that
+/// cannot be shown, such as NaN, are left out.
 #[derive(Clone, Debug)]
 pub struct Mesh {
     x: Vec<f64>,
     y: Vec<f64>,
     /// Rows of heights, one for each y, with one height for each x.
     z: Vec<Vec<f64>>,
+    /// How many points apart the lines are, along x and along y.
+    strides: (usize, usize),
     color: Color,
     linewidth: f64,
     alpha: Option<f64>,
@@ -60,6 +64,7 @@ impl Mesh {
             x,
             y,
             z,
+            strides: (1, 1),
             color: TAB10[0],
             linewidth: 1.0,
             alpha: None,
@@ -74,6 +79,22 @@ impl Mesh {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Draw a line along y at every `x`-th point of x, and a line along x at
+    /// every `y`-th point of y, as matplotlib's `cstride` and `rstride`. The
+    /// first and last lines are always drawn, so that the mesh is closed at
+    /// its edges, and each line still passes through every point along it,
+    /// so that over a surface of the same grid it lies on the edges of the
+    /// faces. Default `(1, 1)`, every line.
+    ///
+    /// # Panics
+    ///
+    /// Panics if either stride is 0.
+    pub fn strides(&mut self, x: usize, y: usize) -> &mut Self {
+        assert!(x > 0 && y > 0, "strides must be at least 1");
+        self.strides = (x, y);
+        self
     }
 
     /// Color of the lines.
@@ -112,17 +133,20 @@ impl Mesh {
         };
         let mut lines = Vec::new();
         let (columns, rows) = (self.x.len(), self.y.len());
+        let drawn = |index: usize, count: usize, stride: usize| {
+            index.is_multiple_of(stride) || index + 1 == count
+        };
         for j in 0..rows {
             for i in 0..columns {
                 // NOTE: The lines to the next points along x and along y,
-                // with the cells on either side of each
-                let along_x = (i + 1 < columns).then(|| {
+                // with the cells on either side of each, on the lines drawn
+                let along_x = (i + 1 < columns && drawn(j, rows, self.strides.1)).then(|| {
                     (
                         (i + 1, j),
                         [cell(Some(i), j.checked_sub(1)), cell(Some(i), Some(j))],
                     )
                 });
-                let along_y = (j + 1 < rows).then(|| {
+                let along_y = (j + 1 < rows && drawn(i, columns, self.strides.0)).then(|| {
                     (
                         (i, j + 1),
                         [cell(i.checked_sub(1), Some(j)), cell(Some(i), Some(j))],
@@ -324,6 +348,31 @@ mod tests {
         // NOTE: The two lines to a missing corner are left out
         z[2][2] = f64::NAN;
         assert_eq!(lines(&z), 10);
+    }
+
+    #[test]
+    fn draws_every_line_of_a_stride_and_the_last() {
+        // NOTE: Lines along y at x = 0, 2, 4 and 5, each of 3 segments,
+        // and along x at y = 0, 2 and 3, each of 5
+        let x: Vec<f64> = (0..6).map(f64::from).collect();
+        let y: Vec<f64> = (0..4).map(f64::from).collect();
+        let mut mesh = Mesh::new(x, y, vec![vec![0.0; 6]; 4]);
+        mesh.strides(2, 2);
+        let projection = projection();
+        let lines = with_ctx(&projection, |ctx| mesh.prepare(ctx, &projection).lines);
+        assert_eq!(lines.len(), 4 * 3 + 3 * 5);
+        // NOTE: A line keeps the cells on either side of it, so that it is
+        // drawn among the faces of a surface of the same grid
+        assert!(lines
+            .iter()
+            .all(|line| line.sides.iter().any(Option::is_some)));
+    }
+
+    #[test]
+    #[should_panic(expected = "strides must be at least 1")]
+    fn rejects_a_stride_of_zero() {
+        let (x, z) = flat();
+        Mesh::new(x.clone(), x, z).strides(0, 1);
     }
 
     #[test]

@@ -113,20 +113,20 @@ class Test3D:
         ax.set_limits(z=(0, 2))
         assert ax.get_limits("z") == (0, 2)
         ax.set_view(elevation=10, azimuth=45)
-        assert "animateTransform" in ax.figure.to_svg()
+        assert 'class="szv"' in ax.figure.to_svg()
         ax.set_rotation(None)
-        assert "animateTransform" not in ax.figure.to_svg()
+        assert 'class="szv"' not in ax.figure.to_svg()
 
     def test_animate_switch(self, ax):
         ax.scatter([0, 1], [0, 1], [0, 1], animate=False)
-        assert "animateTransform" not in ax.figure.to_svg()
+        assert 'class="szv"' not in ax.figure.to_svg()
         ax.scatter([0, 1], [1, 0], [1, 0], animate=True)
-        assert "animateTransform" in ax.figure.to_svg()
+        assert 'class="szv"' in ax.figure.to_svg()
 
     def test_animate_keeps_speed(self, ax):
         ax.set_rotation(5)
         ax.scatter([0, 1], [0, 1], [0, 1], animate=True)
-        assert 'dur="5s"' in ax.figure.to_svg()
+        assert "--szt:5s" in ax.figure.to_svg()
 
     def test_animate_needs_3d(self, ax):
         with pytest.raises(ValueError, match="3D"):

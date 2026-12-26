@@ -8,11 +8,6 @@ use crate::projection::{Point3, Projection3D};
 use crate::style::{Color, Dash, TAB10};
 use crate::transform::{DataLimits, Scale};
 
-/// Brightness of the sides of the boxes facing along x and y, relative to
-/// their tops, as for 3D bars.
-const SHADE_X: f64 = 0.8;
-const SHADE_Y: f64 = 0.65;
-
 /// A 3D box plot over a grid: a box for the set of values `datasets[j][i]`
 /// at each point `(x[i], y[j])`, from the first to the third quartile on z,
 /// with a line around it at the median, whiskers out to the farthest values
@@ -277,13 +272,6 @@ impl BoxPlot3D {
                 .map(|runs| line(runs, line_width))
                 .collect()
         };
-        let shade = |factor: f64| {
-            if self.shade {
-                blocks::shaded(fill, factor)
-            } else {
-                fill
-            }
-        };
         let mut faces = Vec::new();
         for unit in order {
             let (x, y) = (unit.center.0, unit.center.1);
@@ -325,7 +313,7 @@ impl BoxPlot3D {
                 cap(unit.whiskers.1),
             ]);
             above.extend(dots(false));
-            let mut middle = self.box_faces(unit, facing, shade);
+            let mut middle = blocks::box_faces(facing, unit.lo, unit.hi, fill, self.shade).to_vec();
             middle.extend(lines(vec![median(unit, facing)]));
             if facing.z {
                 faces.extend(below);
@@ -338,54 +326,6 @@ impl BoxPlot3D {
             }
         }
         faces
-    }
-
-    /// The three faces of `unit` seen from `facing`.
-    fn box_faces(&self, unit: &UnitBox, facing: Facing, shade: impl Fn(f64) -> Color) -> Vec<Face> {
-        let (lo, hi) = (unit.lo, unit.hi);
-        let pick = |high: bool, l: f64, h: f64| if high { h } else { l };
-        let (x, y, z) = (
-            pick(facing.x, lo.0, hi.0),
-            pick(facing.y, lo.1, hi.1),
-            pick(facing.z, lo.2, hi.2),
-        );
-        let fill = |corners: Vec<Point3>, color: Color| Face {
-            runs: vec![corners],
-            color,
-            paint: Paint::Fill,
-        };
-        vec![
-            fill(
-                vec![
-                    (x, lo.1, lo.2),
-                    (x, hi.1, lo.2),
-                    (x, hi.1, hi.2),
-                    (x, lo.1, hi.2),
-                    (x, lo.1, lo.2),
-                ],
-                shade(SHADE_X),
-            ),
-            fill(
-                vec![
-                    (lo.0, y, lo.2),
-                    (hi.0, y, lo.2),
-                    (hi.0, y, hi.2),
-                    (lo.0, y, hi.2),
-                    (lo.0, y, lo.2),
-                ],
-                shade(SHADE_Y),
-            ),
-            fill(
-                vec![
-                    (lo.0, lo.1, z),
-                    (hi.0, lo.1, z),
-                    (hi.0, hi.1, z),
-                    (lo.0, hi.1, z),
-                    (lo.0, lo.1, z),
-                ],
-                shade(1.0),
-            ),
-        ]
     }
 }
 
@@ -633,8 +573,8 @@ mod tests {
             frames: 8,
         };
         let svg = render(&grid(), &projection(Some(rotation)));
-        assert_eq!(svg.matches(r#"attributeName="visibility""#).count(), 4);
-        assert_eq!(svg.matches("<path").count(), 4 * 10);
+        assert_eq!(svg.matches(r#"class="szq""#).count(), 4, "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

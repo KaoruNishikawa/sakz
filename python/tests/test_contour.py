@@ -116,15 +116,15 @@ class TestContour3D:
         contour = ax.contour3d([0, 1, 2], [0, 1, 2], PEAK, levels=[1.5, 2.5], colormap="plasma")
         assert isinstance(contour, sakz.Contour3D)
         assert repr(contour) == "<Contour3D of 2 levels>"
-        svg = fig.to_svg()
-        assert "<animate" in svg
-        assert len(strokes(svg)) >= 2
+        assert 'class="szv"' in fig.to_svg()
+        ax.set_rotation(None)
+        assert len(strokes(fig.to_svg())) >= 2
         assert fig.colorbar(contour) is not None
 
     def test_turns_unless_asked_not_to(self, fig_ax):
         fig, ax = fig_ax
         ax.contour3d(PEAK, animate=False)
-        assert "<animate" not in fig.to_svg()
+        assert 'class="szv"' not in fig.to_svg()
 
     def test_lies_among_the_faces_of_a_surface(self, fig_ax):
         fig, ax = fig_ax

@@ -5,17 +5,19 @@
 [![PyPI](https://img.shields.io/pypi/v/sakz?logo=pypi&logoColor=white&style=flat-square)](https://pypi.org/project/sakz/)
 ![License](https://img.shields.io/crates/l/sakz?style=flat-square)
 
-Fast and simple plotting library.
+Fast and simple plotting library, for 2D plots and 3D plots that turn.
 
 <!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io.
      The 3D plots are SVG, in which they turn; SVG shown as an image uses the viewer's fonts -->
 <p align="center">
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_2d.png" alt="2D plots: lines, scatter, bars, histograms, a heatmap and log scales" width="100%"></a>
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_3d.svg" alt="3D plots that turn: line and scatter, bars, a histogram and a heatmap" width="100%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_3d.svg" alt="3D plots that turn: line and scatter, a surface with a mesh, contour lines, bars, box plots and a heatmap" width="100%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A state machine and a unit circle, drawn with sakz.tikz" width="70%"></a>
 </p>
 
 Each picture links to the example that draws it. The 3D plots turn as they do in SVG output.
+
+3D is supported throughout. Lines, scatter plots, bars, histograms, box plots, heatmaps and contour lines all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly by CSS animation, with no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub. Saved as AVIF, they turn in an animated image, which plays smoothly in any browser, however much is drawn.
 
 ## Installation
 
@@ -54,10 +56,10 @@ ax.line([0, 10], [0, 10], format="k--", label="y = x")  # a matplotlib format st
 fig.colorbar(sc, label="y")
 ax.set_label(x="x")
 ax.legend(location="upper left")
-fig.save("scatter.png")  # or .svg, .pdf, .jpg, .webp
+fig.save("scatter.png")  # or .svg, .pdf, .jpg, .webp, .avif
 ```
 
-Pass `x, y, z` to `line` or `scatter` for a 3D plot. In SVG output, it rotates slowly.
+Pass `x, y, z` to `line` or `scatter` for a 3D plot; see [3D plots](#3d-plots).
 
 Scatter plots of many points are drawn into pixels for PNG, JPEG and WebP output. Pass `rasterize=True` to draw them so in SVG and PDF too: the file is much smaller and faster to make, while the axes and text stay vector.
 
@@ -102,13 +104,28 @@ ax.contour(x, y, values, levels=[0, 0.5, 1], style="filled")
 ax3d.contour3d(x, y, values, levels=12)
 ```
 
-`surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap. Each face is drawn for every frame of the turn in SVG output, so large grids make large files; use fewer points or `ax.set_rotation(frames=36)`:
+#### 3D plots
 
-`mesh` draws lines between the same points. Over a surface of the same grid, they are the edges of its faces: surfaces and meshes are drawn together from back to front, so the surface hides the lines behind it:
+Axes become 3D when given 3D data: `x, y, z` for `line` and `scatter`, or the 3D forms of the plots above: `bar3d`, `histogram(x, y)`, `boxplot(x, y, data)`, `heatmap(x, y, z, values)` and `contour3d`. In SVG and AVIF output, they turn slowly around the vertical axis. PNG, JPEG, WebP and PDF output show the start of the turn:
+
+```python
+ax3d.set_view(elevation=20, azimuth=-45)  # where the view starts, in degrees
+ax3d.set_rotation(20, frames=200)         # seconds per turn, negative to turn clockwise, and frames per turn in AVIF
+ax3d.set_rotation(None)                   # a still view
+fig.save("turning.avif")                  # an animated image of a turn
+```
+
+SVG output turns by CSS animation: each shape is written once, and works out its place from the angle the axes turn to, so files stay small and stay vector. It needs CSS `@property` and the functions `sin()`, `mod()` and `abs()`, which Chromium browsers have from version 138, Firefox from version 128 and Safari from version 16.4. Large plots, such as fine surfaces, may turn at a few frames a second, and viewers without CSS, such as Inkscape, draw shapes out of place; save a still SVG with `set_rotation(None)` for them.
+
+AVIF output is an animated image of a turn, encoded by [rav1e](https://github.com/xiph/rav1e): it plays smoothly in any browser however much is drawn, and the image of its first frame shows where animation does not play. The surface example, 1200 by 900 pixels in 120 frames, makes a file of 0.7 MB, in about 15 seconds.
+
+`surface` draws a face between each four neighboring points of heights on a grid, shaded by the light in one color, or colored by height through a colormap.
+
+`mesh` draws lines between the same points. Over a surface of the same grid, they are the edges of its faces: surfaces and meshes are drawn together from back to front, so the surface hides the lines behind it. `strides=` draws only every so many lines, while each still passes through every point along it, so a fine surface keeps its colors under a sparser mesh:
 
 ```python
 ax3d.surface(x, y, z, colormap="viridis")
-ax3d.mesh(x, y, z, color="black", linewidth=0.3)
+ax3d.mesh(x, y, z, strides=4, color="black", linewidth=0.4)  # or strides=(4, 2): lines at every 4th point of x, and every 2nd of y
 ```
 
 Contour lines of the same heights lie on a surface in the same way, which hides those behind it:

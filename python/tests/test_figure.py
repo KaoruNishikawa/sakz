@@ -181,3 +181,27 @@ class TestPreview:
     def test_invalid_format(self):
         with pytest.raises(ValueError, match="preview format"):
             sakz.preview_format("gif")
+
+
+class TestTurning:
+    @staticmethod
+    def turning() -> sakz.Figure:
+        fig, ax = sakz.subplots(size=(2, 1.5))
+        fig.dpi = 40
+        ax.bar3d([0, 1], [0, 1], [[1, 2], [3, 4]])
+        return fig
+
+    def test_turns_with_css_in_svg(self):
+        svg = self.turning().to_svg()
+        assert "<animate" not in svg
+        assert svg.count("<style>") == 1 and 'class="szv"' in svg
+
+    def test_saves_a_turn_as_animated_avif(self, tmp_path):
+        fig = self.turning()
+        fig.axes[0].set_rotation(2, frames=4)
+        fig.save(tmp_path / "turn.avif")
+        assert (tmp_path / "turn.avif").read_bytes()[8:12] == b"avis"
+        fig.axes[0].set_rotation(None)
+        buffer = io.BytesIO()
+        fig.save(buffer, format="avif")
+        assert buffer.getvalue()[8:12] == b"avif"

@@ -108,7 +108,7 @@ class TestHistogram3D:
         assert len(histogram) == 9
         assert histogram.get_label() == "points"
         assert repr(histogram) == "<Histogram3D of 3 by 3 bins>"
-        assert "<animate" in fig.to_svg()
+        assert 'class="szv"' in fig.to_svg()
 
     def test_counts_as_numpy(self, ax):
         rng = np.random.default_rng(3)
@@ -134,7 +134,7 @@ class TestHistogram3D:
         histogram = ax.histogram([0, 1, 1], [0, 1, 1], bins=2, colormap="viridis", animate=False)
         fig.colorbar(histogram, label="count")
         histogram.set_color_range(0, 4)
-        assert "<animate" not in fig.to_svg()
+        assert 'class="szv"' not in fig.to_svg()
 
     @pytest.mark.parametrize(
         ("kwargs", "message"),

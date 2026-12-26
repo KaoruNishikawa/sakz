@@ -70,8 +70,9 @@ class TestMath:
         ax.line([0, 1], [0, 1], [0, 1])
         ax.set_label(x="$x$")
         svg = fig.to_svg()
-        (math,) = re.findall(r'<svg [^>]*overflow="visible"[^>]*>.*?</svg>', svg, re.S)
-        assert '<animate attributeName="x"' in math
+        # NOTE: The label is placed anew in each quarter of the turn
+        maths = re.findall(r'<svg [^>]*overflow="visible"[^>]*>.*?</svg>', svg, re.S)
+        assert len(maths) > 1 and 'class="szq"' in svg
 
     def test_rasters_and_pdf_draw_math(self, fig_ax, tmp_path):
         fig, ax = fig_ax

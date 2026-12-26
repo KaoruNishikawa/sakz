@@ -365,8 +365,8 @@ mod tests {
             frames: 8,
         };
         let svg = render(&cube(), &projection(Some(rotation)), Target::Vector);
-        assert_eq!(svg.matches(r#"attributeName="visibility""#).count(), 4);
-        assert_eq!(svg.matches("<path").count(), 4 * 7 * 3);
+        assert_eq!(svg.matches(r#"class="szq""#).count(), 4, "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

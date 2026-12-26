@@ -344,7 +344,9 @@ mod tests {
             frames: 8,
         };
         let svg = render(&contour, Some(rotation));
-        assert_eq!(svg.matches("<animate").count(), 1, "{svg}");
+        // NOTE: A level line lies on its plane, the same in every quarter
+        assert!(svg.contains(r#"class="szz""#), "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

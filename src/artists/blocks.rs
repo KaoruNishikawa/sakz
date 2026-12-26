@@ -3,13 +3,15 @@
 //! and the faces of a [`Surface`](super::Surface).
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fmt::Write;
 
 use svg::node::element::Group;
 use svg::node::Blob;
 
-use super::{paint, px, write_paint, write_polyline_d, RenderContext, Target};
-use crate::projection::{Camera, Point3, Projection3D, Turn};
+use super::{paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext};
+use crate::projection::{Camera, Point3, Projection3D};
+use crate::spin::{self, Cut, Spin};
 use crate::style::{Color, Dash};
 
 /// Brightness of the sides of boxes facing along x and y, relative to their
@@ -64,9 +66,9 @@ pub(crate) fn render_faces(
     seen: &dyn Fn(Facing) -> Vec<Face>,
     group: Group,
 ) -> Group {
-    match (ctx.target, projection.turn()) {
-        (Target::Vector, Some(turn)) => render_turning(projection, &turn, seen, group),
-        _ => render_still(projection, seen, group),
+    match projection.spin() {
+        Some(spin) => render_spinning(ctx, projection, &spin, seen, spin::restyle(group)),
+        None => render_still(projection, seen, group),
     }
 }
 
@@ -118,57 +120,110 @@ fn render_still(
     let camera = projection.camera();
     let mut out = String::new();
     for face in seen(facing) {
-        write_face(&mut out, &camera, &face, |_| {});
+        write_face(&mut out, &camera, &face);
     }
     group.add(Blob::new(out))
 }
 
-/// The faces turning with the view. Which faces are seen, and the order they
-/// are drawn in, change only when the view turns past an axis, so there is a
-/// group of faces for each of the four quarters of the turn, shown only while
-/// the view is in it.
-fn render_turning(
+/// The faces turning with the view, drawn with CSS. Which faces are seen,
+/// and the order they are drawn in, change only when the view turns past an
+/// axis, so there is a group of faces for each quarter of the turn, shown
+/// only while the view is in it. A face seen in more than one quarter is written once, and
+/// shown in each with `<use>`.
+fn render_spinning(
+    ctx: &RenderContext,
     projection: &Projection3D,
-    turn: &Turn,
+    spin: &Spin,
     seen: &dyn Fn(Facing) -> Vec<Face>,
     mut group: Group,
 ) -> Group {
-    let frames = turn.frames();
-    let camera = projection.camera();
     let elevation = projection.view.elevation;
-    // NOTE: What is seen between a frame and the next, from the middle
-    let facings: Vec<Facing> = (0..frames)
-        .map(|k| Facing::at(turn.azimuth_at(k as f64 + 0.5), elevation))
-        .collect();
-    let mut distinct: Vec<Facing> = Vec::new();
-    for facing in &facings {
-        if !distinct.contains(facing) {
-            distinct.push(*facing);
+    let mut facings: Vec<(Facing, Vec<usize>)> = Vec::new();
+    for (q, azimuth) in Spin::quarters().into_iter().enumerate() {
+        let facing = Facing::at(azimuth, elevation);
+        match facings.iter_mut().find(|(f, _)| *f == facing) {
+            Some((_, quarters)) => quarters.push(q),
+            None => facings.push((facing, vec![q])),
         }
+    }
+    let shown: Vec<Vec<String>> = facings
+        .iter()
+        .map(|(facing, _)| {
+            seen(*facing)
+                .iter()
+                .map(|face| spinning_face(spin, face))
+                .collect()
+        })
+        .collect();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for markup in shown.iter().flatten() {
+        *counts.entry(markup).or_default() += 1;
     }
 
-    for facing in distinct {
-        let visible: Vec<bool> = facings.iter().map(|f| *f == facing).collect();
-        // NOTE: The faces only need to move right while they are seen
-        let keyframes: Vec<usize> = (0..=frames)
-            .filter(|&k| {
-                k == 0 || k == frames || visible[k - 1] || visible.get(k).copied().unwrap_or(false)
-            })
-            .collect();
-        let mut out = String::new();
-        for face in seen(facing) {
-            write_face(&mut out, &camera, &face, |out| {
-                turn.write_polyline(out, &face.runs, Some(&keyframes));
-            });
+    // NOTE: Ids in the order the faces are first seen, so that the output
+    // is the same every time
+    let mut ids: HashMap<&str, String> = HashMap::new();
+    let mut defs = String::new();
+    for markup in shown.iter().flatten() {
+        if counts[markup.as_str()] < 2 || ids.contains_key(markup.as_str()) {
+            continue;
         }
-        group = group.add(
-            Group::new()
-                .set("visibility", if visible[0] { "visible" } else { "hidden" })
-                .add(turn.visibility(&visible))
-                .add(Blob::new(out)),
-        );
+        let id = format!("{}-{}", ctx.id, spin::base36(ids.len()));
+        match markup.strip_prefix("<path") {
+            Some(rest) if markup.matches("<path").count() == 1 => {
+                write!(defs, r#"<path id="{id}"{rest}"#)
+            }
+            _ => write!(defs, r#"<g id="{id}">{markup}</g>"#),
+        }
+        .expect("writing to a String");
+        ids.insert(markup, id);
+    }
+    if !defs.is_empty() {
+        group = group.add(Blob::new(format!("<defs>{defs}</defs>")));
+    }
+    for ((_, quarters), markups) in facings.iter().zip(&shown) {
+        let mut out = String::new();
+        for markup in markups {
+            match ids.get(markup.as_str()) {
+                Some(id) => write!(out, r##"<use href="#{id}"/>"##).expect("writing to a String"),
+                None => out.push_str(markup),
+            }
+        }
+        group = group.add(spin.shown_in(quarters, &out));
     }
     group
+}
+
+/// `face` as markup turning with the view through `spin`: a path for each
+/// flat piece of it.
+fn spinning_face(spin: &Spin, face: &Face) -> String {
+    let line = matches!(face.paint, Paint::Line { .. });
+    let runs = tidy_runs(&face.runs, line);
+    let style = match face.paint {
+        Paint::Line { width, dash } => spin::stroke_style(width, dash.dasharray(width).as_deref()),
+        _ => String::new(),
+    };
+    let mut out = String::new();
+    let cut = match face.paint {
+        Paint::Fill => Cut::Fill,
+        Paint::Sealed => Cut::Sealed,
+        Paint::Line { .. } => Cut::Lines,
+    };
+    for (plane, runs) in spin.pieces(&runs, cut) {
+        out.push_str("<path");
+        let seal = (face.paint == Paint::Sealed).then_some(face.color);
+        spin.write_shape(&mut out, &plane, &runs, &style, seal);
+        match face.paint {
+            Paint::Fill => write_paint(&mut out, "fill", face.color),
+            Paint::Sealed => {}
+            Paint::Line { .. } => {
+                out.push_str(r#" fill="none""#);
+                write_paint(&mut out, "stroke", face.color);
+            }
+        }
+        out.push_str("/>");
+    }
+    out
 }
 
 /// The visible faces of every block from `facing`, from back to front, as
@@ -178,36 +233,39 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
     order.sort_by(|a, b| facing.compare(a, b));
     order
         .into_iter()
-        .flat_map(|block| {
-            let shade = |f: f64| {
-                if shade {
-                    shaded(block.color, f)
-                } else {
-                    block.color
-                }
-            };
-            facing
-                .faces(block)
-                .into_iter()
-                .zip([shade(SHADE_X), shade(SHADE_Y), block.color])
-                .map(|(corners, color)| Face {
-                    runs: vec![corners],
-                    color,
-                    paint: Paint::Fill,
-                })
-        })
+        .flat_map(|block| box_faces(facing, block.lo, block.hi, block.color, shade))
         .collect()
 }
 
-/// Write `face` as seen by `camera`, as markup; `animation` writes the
-/// elements animating it.
-fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl FnOnce(&mut String)) {
+/// The three faces of the box from `lo` to `hi` seen from `facing`, filled
+/// with `color`. With `shade`, the sides are darker than the top.
+pub(crate) fn box_faces(
+    facing: Facing,
+    lo: Point3,
+    hi: Point3,
+    color: Color,
+    shade: bool,
+) -> [Face; 3] {
+    let colors = [SHADE_X, SHADE_Y, 1.0].map(|f| if shade { shaded(color, f) } else { color });
+    let mut corners = facing.faces(lo, hi).into_iter();
+    colors.map(|color| Face {
+        runs: vec![corners.next().expect("a run of corners for each face")],
+        color,
+        paint: Paint::Fill,
+    })
+}
+
+/// Write `face` as seen by `camera`, as markup.
+fn write_face(out: &mut String, camera: &Camera, face: &Face) {
+    // NOTE: Runs of lines may go on from one another, but runs of a fill
+    // are each closed on their own
+    let runs = tidy_runs(&face.runs, matches!(face.paint, Paint::Line { .. }));
     out.push_str(r#"<path d=""#);
-    write_polyline_d(
+    write_compact_d(
         out,
-        face.runs
-            .iter()
-            .map(|run| run.iter().map(|u| camera.project(*u))),
+        runs.iter()
+            .map(|run| (run.closed, run.points.iter().map(|u| camera.project(*u)))),
+        Precision::Hundredths,
     );
     out.push('"');
     match face.paint {
@@ -225,9 +283,7 @@ fn write_face(out: &mut String, camera: &Camera, face: &Face, animation: impl Fn
             }
         }
     }
-    out.push('>');
-    animation(out);
-    out.push_str("</path>");
+    out.push_str("/>");
 }
 
 /// Which side of the unit box the viewer is on along each axis: `true` for
@@ -265,10 +321,9 @@ impl Facing {
             .then(toward(a.2, self.z).total_cmp(&toward(b.2, self.z)))
     }
 
-    /// The three faces of `block` the viewer sees: along x, along y and the
-    /// top or bottom, each a closed run of corners.
-    fn faces(&self, block: &Block) -> [Vec<Point3>; 3] {
-        let (lo, hi) = (block.lo, block.hi);
+    /// The three faces of the box from `lo` to `hi` the viewer sees: along
+    /// x, along y and the top or bottom, each a closed run of corners.
+    fn faces(&self, lo: Point3, hi: Point3) -> [Vec<Point3>; 3] {
         let pick = |high: bool, l: f64, h: f64| if high { h } else { l };
         let x = pick(self.x, lo.0, hi.0);
         let y = pick(self.y, lo.1, hi.1);

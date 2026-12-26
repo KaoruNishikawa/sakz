@@ -15,7 +15,8 @@ use crate::axis::{Axis, AxisName, Orientation};
 use crate::colorbar::{self, Colorbar};
 use crate::error::{Error, Result};
 use crate::legend::Legend;
-use crate::projection::{Projection3D, Rotation, View};
+use crate::projection::{Moment, Projection3D, Rotation, View};
+use crate::spin;
 use crate::style::{Color, TAB10};
 use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
 use crate::transform::{DataLimits, Interval, Rectangle, Scale, Transform};
@@ -56,8 +57,8 @@ impl FromStr for Aspect {
 /// and configure each axis through [`Axes::axis`].
 ///
 /// Axes holding 3D data, such as from [`Axes::line3d`] or [`Axes::scatter3d`],
-/// are drawn in 3D, seen from [`Axes::set_view`], and turning in SVG output
-/// unless [`Axes::set_rotation`] turns that off.
+/// are drawn in 3D, seen from [`Axes::set_view`], and turning in SVG and
+/// AVIF output unless [`Axes::set_rotation`] turns that off.
 pub struct Axes {
     artists: Vec<Box<dyn Artist>>,
     /// The x, y and z axes, in that order.
@@ -445,14 +446,15 @@ impl Axes {
         self
     }
 
-    /// How 3D axes turn around the z axis in SVG output; `None` for a still
-    /// image. Default: a turn every 12 seconds.
+    /// How 3D axes turn around the z axis in SVG and AVIF output; `None`
+    /// for a still image. Default: a turn every 12 seconds, in 120 frames in
+    /// AVIF output.
     pub fn set_rotation(&mut self, rotation: Option<Rotation>) -> &mut Self {
         self.view.rotation = rotation;
         self
     }
 
-    /// How 3D axes turn in SVG output; `None` for a still image.
+    /// How 3D axes turn in SVG and AVIF output; `None` for a still image.
     pub fn rotation(&self) -> Option<Rotation> {
         self.view.rotation
     }
@@ -556,12 +558,17 @@ impl Axes {
             .reduce(|a, b| a.union(&b))
     }
 
-    fn projection(&self, rectangle: Rectangle, limits: [Interval; 3]) -> Projection3D {
+    fn projection(
+        &self,
+        rectangle: Rectangle,
+        limits: [Interval; 3],
+        moment: Moment,
+    ) -> Projection3D {
         Projection3D {
             rectangle,
             limits,
             scales: self.scales(),
-            view: self.view,
+            view: self.view.at(moment),
         }
     }
 
@@ -591,8 +598,16 @@ impl Axes {
         }
     }
 
-    /// Draw the axes into `rectangle`. `id` must be unique in the document.
-    pub(crate) fn render(&self, rectangle: Rectangle, dpi: f64, target: Target, id: &str) -> Group {
+    /// Draw the axes into `rectangle`, 3D ones at `moment` of their turn.
+    /// `id` must be unique in the document.
+    pub(crate) fn render(
+        &self,
+        rectangle: Rectangle,
+        dpi: f64,
+        target: Target,
+        moment: Moment,
+        id: &str,
+    ) -> Group {
         let colorbar = self.colorbar.as_ref().and_then(|c| {
             let mapping = self.artists.get(c.artist())?.color_mapping()?;
             Some((c, mapping))
@@ -610,7 +625,7 @@ impl Axes {
         let transform = self.transform(rectangle, limits);
         let rectangle = transform.rectangle;
         let is_3d = data.is_some_and(|l| l.z.is_some());
-        let projection = is_3d.then(|| self.projection(rectangle, limits));
+        let projection = is_3d.then(|| self.projection(rectangle, limits, moment));
         let ctx = RenderContext {
             transform: &transform,
             dpi,
@@ -715,7 +730,14 @@ impl Axes {
         ctx: &RenderContext,
         projection: &Projection3D,
     ) -> Group {
-        let mut group = Group::new();
+        // NOTE: Turning with CSS, everything drawn works out its place from
+        // the angle the group of the axes animates
+        let mut group = match projection.spin() {
+            Some(spin) => Group::new()
+                .set("class", spin::AXES_CLASS)
+                .set("style", spin.style()),
+            None => Group::new(),
+        };
         if self.frame_on {
             group = group.add(axes3d::render_frame(
                 projection,

@@ -120,9 +120,9 @@ class TestLine:
         fig, ax = fig_ax
         t = np.linspace(0, 6, 50)
         ax.line(np.cos(t), np.sin(t), t, animate=True)
-        assert 'attributeName="d"' in fig.to_svg()
+        assert 'class="szv"' in fig.to_svg()
         ax.line([0, 1], [0, 1], [0, 1], animate=False)
-        assert 'attributeName="d"' not in fig.to_svg()
+        assert 'class="szv"' not in fig.to_svg()
 
     def test_shares_the_color_cycle(self, fig_ax):
         fig, ax = fig_ax

@@ -374,10 +374,7 @@ impl Scatter {
             },
             _ => None,
         };
-        let turn = match ctx.target {
-            Target::Vector => ctx.projection.and_then(|p| p.turn()),
-            Target::Raster => None,
-        };
+        let spin = ctx.projection.and_then(|p| p.spin());
         let mapping = self.mapping();
         let uniform = self.uniform_colors();
         let shared_id = format!("{}-marker", ctx.id);
@@ -391,27 +388,31 @@ impl Scatter {
             let Some((face, edge)) = self.colors_of(placed.index, mapping.as_ref()) else {
                 continue;
             };
-            let (x, y) = (px(placed.pixel.0), px(placed.pixel.1));
-            let tag = match &shared_d {
+            // NOTE: Turning, a marker is placed from its point in the box
+            if spin.is_some() && placed.unit.is_none() {
+                continue;
+            }
+            match &shared_d {
                 Some(_) => {
-                    write!(out, r##"<use href="#{shared_id}""##).expect("writing to a String");
-                    "use"
+                    write!(out, r##"<use href="#{shared_id}""##).expect("writing to a String")
                 }
                 None => {
                     let Some(d) = self.marker_d(ctx, self.size_of(placed.index)) else {
                         continue;
                     };
                     write!(out, r#"<path d="{d}""#).expect("writing to a String");
-                    "path"
                 }
-            };
-            // NOTE: The animation moves the marker through its transform
-            if shared_d.is_some() && turn.is_none() {
-                write!(out, r#" x="{x}" y="{y}""#)
-            } else {
-                write!(out, r#" transform="translate({x} {y})""#)
             }
-            .expect("writing to a String");
+            let (x, y) = (px(placed.pixel.0), px(placed.pixel.1));
+            match (&spin, placed.unit, &shared_d) {
+                (Some(spin), Some(u), _) => spin.write_point(&mut out, u),
+                (None, _, Some(_)) => {
+                    write!(out, r#" x="{x}" y="{y}""#).expect("writing to a String")
+                }
+                _ => {
+                    write!(out, r#" transform="translate({x} {y})""#).expect("writing to a String")
+                }
+            }
             if uniform.is_none() {
                 let (fill, stroke) = self.paint_of(face, edge);
                 if let Some(fill) = fill {
@@ -421,14 +422,7 @@ impl Scatter {
                     write_paint(&mut out, "stroke", stroke);
                 }
             }
-            match (&turn, placed.unit) {
-                (Some(turn), Some(u)) => {
-                    out.push('>');
-                    turn.write_translate(&mut out, u);
-                    write!(out, "</{tag}>").expect("writing to a String");
-                }
-                _ => out.push_str("/>"),
-            }
+            out.push_str("/>");
         }
 
         let mut group = self.style_group(ctx);
@@ -700,7 +694,7 @@ mod tests {
     }
 
     #[test]
-    fn animates_3d_points_back_to_front() {
+    fn turns_3d_points_back_to_front() {
         let transform = Transform {
             rectangle: Rectangle::new(0.0, 0.0, 100.0, 100.0),
             x_limits: (0.0, 1.0),
@@ -730,7 +724,8 @@ mod tests {
         scatter.colors(["red", "blue"]);
         let svg = scatter.render(&ctx).to_string();
         assert!(svg.find("#0000ff").unwrap() < svg.find("#ff0000").unwrap());
-        assert_eq!(svg.matches("<animateTransform").count(), 2);
+        assert_eq!(svg.matches(r#"class="szp""#).count(), 2, "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

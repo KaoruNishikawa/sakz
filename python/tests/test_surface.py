@@ -35,15 +35,16 @@ class TestSurface:
         fig, ax = fig_ax
         ax.surface(np.array(PEAK, dtype=float))
         svg = fig.to_svg()
-        assert len(faces(svg)) == 4 * 4
-        assert svg.count('attributeName="visibility"') == 4
+        # NOTE: Faces seen in more than one quarter are written once
+        assert svg.count("<use") >= 4
+        assert svg.count('class="szq"') >= 4
 
     def test_draws_one_frame_without_animation(self, fig_ax):
         fig, ax = fig_ax
         ax.surface(PEAK, animate=False)
         svg = fig.to_svg()
         assert len(faces(svg)) == 4
-        assert "<animate" not in svg
+        assert 'class="szv"' not in svg
 
     def test_leaves_out_faces_with_nan(self, fig_ax):
         fig, ax = fig_ax
@@ -93,7 +94,32 @@ def lines(svg: str) -> list[str]:
     return [tag for tag in re.findall(r"<path [^>]*>", svg) if 'fill="none"' in tag]
 
 
+def segments(svg: str) -> int:
+    """The number of straight segments of the mesh lines in still output."""
+    count = 0
+    for tag in lines(svg):
+        d = re.search(r' d="([^"]*)"', tag).group(1)
+        numbers = re.findall(r"-?(?:\d+\.?\d*|\.\d+)", d)
+        count += len(numbers) // 2 - d.count("m") + d.count("z")
+    return count
+
+
 class TestMesh:
+    def test_draws_every_line_of_its_strides(self, fig_ax):
+        fig, ax = fig_ax
+        z = np.zeros((5, 5))
+        mesh = ax.mesh(z, strides=2, animate=False)
+        # NOTE: The lines at 0, 2 and 4 along each axis, each of 4 segments
+        assert segments(fig.to_svg()) == 2 * 3 * 4
+        mesh.set_linewidth(0)
+        ax.mesh(z, strides=(1, 4), animate=False)
+        assert segments(fig.to_svg()) == 5 * 4 + 2 * 4
+
+    @pytest.mark.parametrize("strides", [0, (1, 0), (-1, 2)])
+    def test_checks_its_strides(self, ax, strides):
+        with pytest.raises(ValueError, match="strides must be at least 1"):
+            ax.mesh(PEAK, strides=strides)
+
     def test_draws_a_line_between_each_two_neighbors(self, fig_ax):
         fig, ax = fig_ax
         mesh = ax.mesh(PEAK, color="black", linewidth=2, animate=False)

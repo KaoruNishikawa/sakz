@@ -2,10 +2,12 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use svg::node::element::{Group, Path};
+use svg::node::Blob;
 
 use super::points::{Placed, Points};
-use super::{polyline_d, px, Artist, RenderContext, Scatter, Target};
+use super::{polyline_d, px, Artist, RenderContext, Run, Scatter};
 use crate::projection::Point3;
+use crate::spin::{self, Cut, Spin};
 use crate::style::{Color, Dash, LineFormat, Marker, TAB10};
 use crate::transform::{DataLimits, Scale};
 
@@ -185,6 +187,35 @@ impl Line {
         self.alpha.map_or(color, |a| color.with_alpha(a))
     }
 
+    /// The lines through `runs` of points of the unit box, turning with the
+    /// view through `spin`: a path for each piece of them that lies flat,
+    /// joined round, as the pieces meet at their ends.
+    fn spinning_lines(
+        &self,
+        ctx: &RenderContext,
+        spin: &Spin,
+        runs: &[Run<Point3>],
+    ) -> Option<Group> {
+        let path = self.line_path(ctx, String::new())?;
+        let mut group = Group::new();
+        for (name, value) in path.get_attributes() {
+            if name != "d" {
+                group = group.set(name.as_str(), value.clone());
+            }
+        }
+        let pieces = spin.pieces(runs, Cut::Lines);
+        if pieces.len() > runs.len() {
+            group = group.set("stroke-linecap", "round");
+        }
+        let mut out = String::new();
+        for (plane, runs) in pieces {
+            out.push_str("<path");
+            spin.write_shape(&mut out, &plane, &runs, "", None);
+            out.push_str("/>");
+        }
+        Some(spin::restyle(group).add(Blob::new(out)))
+    }
+
     fn line_path(&self, ctx: &RenderContext, d: String) -> Option<Path> {
         let dash = self.linestyle?;
         let width = ctx.points_to_pixels(self.linewidth);
@@ -251,42 +282,34 @@ impl Artist for Line {
         let mut group = Group::new();
         let placed = self.points.place(ctx);
         let runs = runs(&placed);
-        let turning = match (ctx.target, ctx.projection) {
-            (Target::Vector, Some(projection)) => projection.turn().map(|t| (projection, t)),
-            _ => None,
-        };
-        let path = match turning {
-            // NOTE: Every frame needs the same points, so the line is
-            // simplified in the unit box, where it moves by at most the zoom
-            // times as much on screen
-            Some((projection, turn)) => {
-                let camera = projection.camera();
-                let tolerance = SIMPLIFY_THRESHOLD / camera.zoom();
-                let units: Vec<Vec<Point3>> = runs
+        if let Some(projection) = ctx.projection {
+            if let Some(spin) = projection.spin() {
+                let tolerance = SIMPLIFY_THRESHOLD / projection.camera().zoom();
+                let units: Vec<Run<Point3>> = runs
                     .iter()
                     .map(|run| {
                         let run: Vec<Point3> =
                             placed[run.clone()].iter().filter_map(|p| p.unit).collect();
-                        simplify_3d(&run, tolerance)
+                        Run {
+                            points: simplify_3d(&run, tolerance),
+                            closed: false,
+                        }
                     })
                     .collect();
-                let d = polyline_d(
-                    units
-                        .iter()
-                        .map(|run| run.iter().map(|u| camera.project(*u))),
-                );
-                self.line_path(ctx, d)
-                    .map(|path| path.add(turn.polyline(&units, None)))
+                if let Some(lines) = self.spinning_lines(ctx, &spin, &units) {
+                    group = group.add(lines);
+                }
+                if let Some(markers) = self.markers() {
+                    group = group.add(markers.render(ctx));
+                }
+                return group;
             }
-            None => {
-                let d = polyline_d(
-                    runs.iter()
-                        .map(|run| simplify(placed[run.clone()].iter().map(|p| p.pixel))),
-                );
-                self.line_path(ctx, d)
-            }
-        };
-        if let Some(path) = path {
+        }
+        let d = polyline_d(
+            runs.iter()
+                .map(|run| simplify(placed[run.clone()].iter().map(|p| p.pixel))),
+        );
+        if let Some(path) = self.line_path(ctx, d) {
             group = group.add(path);
         }
         if let Some(markers) = self.markers() {
@@ -651,7 +674,7 @@ mod tests {
     }
 
     #[test]
-    fn animates_3d_lines() {
+    fn turns_3d_lines() {
         let transform = transform();
         let projection = Projection3D {
             rectangle: transform.rectangle,
@@ -679,11 +702,8 @@ mod tests {
             vec![0.0, 0.5, 1.0],
         );
         let svg = line.render(&ctx).to_string();
-        assert_eq!(svg.matches(r#"attributeName="d""#).count(), 1);
-        // NOTE: Five frames: four per turn, and back to the first
-        let values = svg.split(r#"values=""#).nth(1).unwrap();
-        let values = &values[..values.find('"').unwrap()];
-        assert_eq!(values.split(';').count(), 5);
-        assert!(values.split(';').all(|d| d.matches('L').count() == 2));
+        // NOTE: Three points lie on a plane, so the line is one piece on it
+        assert_eq!(svg.matches(r#"<path class="sz"#).count(), 1, "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 }

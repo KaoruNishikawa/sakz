@@ -110,8 +110,8 @@ class TestBar3D:
         fig, ax = fig_ax
         ax.bar3d([0, 1], [0, 1], [[1, 2], [3, 4]])
         ax.set_rotation(4.0, frames=8)
-        svg = fig.to_svg()
-        assert svg.count('attributeName="visibility"') == 4
+        # NOTE: The frame's quarters as well as the bars'
+        assert fig.to_svg().count('class="szq"') >= 4
 
     def test_takes_categories(self, fig_ax):
         fig, ax = fig_ax

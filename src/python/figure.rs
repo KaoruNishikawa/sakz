@@ -267,7 +267,7 @@ impl PyFigure {
     /// Save the figure to a path, or write it to a binary file object.
     ///
     /// The format is `format` if given, else the extension of the path, else
-    /// PNG for file objects. One of `svg`, `png`, `jpg`/`jpeg`, `webp`, `pdf`.
+    /// PNG for file objects. One of `svg`, `png`, `jpg`/`jpeg`, `webp`, `avif`, `pdf`.
     #[pyo3(signature = (file, *, format=None))]
     fn save(&self, py: Python<'_>, file: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<()> {
         let format = format.map(parse::<ImageFormat>).transpose()?;

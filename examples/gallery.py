@@ -75,10 +75,11 @@ def plots_2d() -> sakz.Figure:
 
 
 def plots_3d() -> sakz.Figure:
-    fig, axs = sakz.subplots(1, 4, size=(16, 4))
-    helix, bars, histogram, heatmap = axs
-    # 3D axes are square, so a strip of them needs little margin
-    fig.subplots_adjust(left=0.03, right=0.97, bottom=0.04, top=0.9, column_spacing=0.15)
+    fig, axs = sakz.subplots(2, 3, size=(13.5, 9))
+    (helix, surface, contours), (bars, boxes, heatmap) = axs
+    # 3D axes are square, so a grid of them needs little margin
+    fig.subplots_adjust(left=0.03, right=0.97, bottom=0.02, top=0.95, column_spacing=0.12,
+                        row_spacing=0.12)
 
     t = [i * 6 * math.pi / 60 for i in range(61)]
     x, y = [math.cos(v) for v in t], [math.sin(v) for v in t]
@@ -86,35 +87,48 @@ def plots_3d() -> sakz.Figure:
     helix.scatter(x, y, t, values=t, colormap="viridis", size=18, edgecolors="none")
     helix.set_title("Line and scatter")
 
+    # A ripple, with a line of the mesh every 4 points of the surface
+    grid = [-3 + 6 * i / 24 for i in range(25)]
+    ripple = [[math.cos(1.5 * math.hypot(u, v)) * math.exp(-(u * u + v * v) / 10) for u in grid]
+              for v in grid]
+    surface.surface(grid, grid, ripple, colormap="viridis")
+    surface.mesh(grid, grid, ripple, strides=4, color="black", linewidth=0.4)
+    surface.set_title("Surface, with a mesh")
+
+    # Two hills and two hollows
+    fine = [-3 + 6 * i / 29 for i in range(30)]
+    hills = [[math.sin(u) * math.cos(v) * math.exp(-(u * u + v * v) / 8) for u in fine]
+             for v in fine]
+    contours.contour3d(fine, fine, hills, levels=16, colormap="plasma")
+    contours.set_title("Contour lines")
+
     columns, rows = list(range(4)), list(range(3))
     heights = [[2 + math.sin(i / 2) * math.cos(j / 2) * 2 + j * 0.5 for i in columns] for j in rows]
     bars.bar3d(columns, rows, heights, width=0.7, depth=0.7, colormap="plasma")
     bars.set_title("Bars")
 
-    x = normal(2000, 0, 1)
-    y = [0.8 * v + noise for v, noise in zip(x, normal(2000, 0, 0.6))]
-    histogram.histogram(x, y, bins=6, x_range=(-3, 3), y_range=(-3, 3), colormap="viridis")
-    histogram.set_title("Histogram")
+    sites = [0, 1, 2]
+    samples = [[normal(50, 3 + 2 * i + j, 0.6 + 0.4 * j) for i in sites] for j in sites]
+    boxes.boxplot(sites, sites, samples, color="#f28e2b")
+    boxes.set_title("Box plots")
 
-    grid = [0, 1, 2]
-    values = [[[math.exp(-((i - 1) ** 2 + (j - 1) ** 2 + (k - 1) ** 2) / 2) for i in grid]
-               for j in grid] for k in grid]
-    heatmap.heatmap(grid, grid, grid, values, size=0.6, colormap="viridis")
+    cube = [0, 1, 2]
+    values = [[[math.exp(-((i - 1) ** 2 + (j - 1) ** 2 + (k - 1) ** 2) / 2) for i in cube]
+               for j in cube] for k in cube]
+    heatmap.heatmap(cube, cube, cube, values, size=0.6, colormap="viridis")
     heatmap.set_title("Heatmap")
-
-    # A position every 10 degrees turns as smoothly as the default every 5,
-    # in an SVG half the size
-    for ax in axs:
-        ax.set_rotation(frames=36)
     return fig
 
 
 def main() -> None:
     random.seed(0)
     OUTPUT.mkdir(exist_ok=True)
-    for name, fig in [("gallery_2d", plots_2d()), ("gallery_3d", plots_3d())]:
+    figures = {"gallery_2d": plots_2d(), "gallery_3d": plots_3d()}
+    for name, fig in figures.items():
         fig.save(OUTPUT / f"{name}_py.svg")
         fig.save(OUTPUT / f"{name}_py.png")
+    # The 3D plots turn in an animated image, too
+    figures["gallery_3d"].save(OUTPUT / "gallery_3d_py.avif")
 
 
 if __name__ == "__main__":

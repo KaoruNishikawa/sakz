@@ -15,6 +15,8 @@ pub enum ImageFormat {
     Png,
     Jpeg,
     WebP,
+    /// Animated through a turn of 3D axes that turn; see [`Figure::to_avif`](crate::Figure::to_avif).
+    Avif,
     Pdf,
 }
 
@@ -30,13 +32,14 @@ impl FromStr for ImageFormat {
     type Err = Error;
 
     /// Parse a file extension, ignoring case: `svg`, `png`, `jpg` or `jpeg`,
-    /// `webp`, or `pdf`.
+    /// `webp`, `avif`, or `pdf`.
     fn from_str(s: &str) -> Result<Self> {
         match s.to_ascii_lowercase().as_str() {
             "svg" => Ok(ImageFormat::Svg),
             "png" => Ok(ImageFormat::Png),
             "jpg" | "jpeg" => Ok(ImageFormat::Jpeg),
             "webp" => Ok(ImageFormat::WebP),
+            "avif" => Ok(ImageFormat::Avif),
             "pdf" => Ok(ImageFormat::Pdf),
             _ => Err(Error::UnsupportedFormat(s.to_string())),
         }
