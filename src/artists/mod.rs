@@ -22,8 +22,12 @@ mod histogram3d;
 mod line;
 mod mesh;
 mod points;
+mod quiver;
 mod scatter;
+mod streamlines;
+mod streamplot;
 mod surface;
+mod vectors;
 
 use std::any::Any;
 
@@ -47,7 +51,9 @@ pub use histogram::{Bins, Histogram, HistogramStyle, Statistic};
 pub use histogram3d::Histogram3D;
 pub use line::Line;
 pub use mesh::Mesh;
+pub use quiver::{Quiver, Quiver3D};
 pub use scatter::{EdgeColor, FaceColor, Scatter};
+pub use streamplot::{Streamplot, Streamplot3D};
 pub use surface::{Surface, SurfaceColor};
 
 /// What a figure is drawn for.

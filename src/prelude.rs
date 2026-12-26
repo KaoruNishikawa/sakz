@@ -2,8 +2,8 @@
 
 pub use crate::artists::{
     Artist, Bar, Bar3D, BarOrientation, Bins, BoxPlot, BoxPlot3D, Contour, Contour3D, ContourStyle,
-    Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter,
-    Statistic, Surface, Whiskers,
+    Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Quiver,
+    Quiver3D, Scatter, Statistic, Streamplot, Streamplot3D, Surface, Whiskers,
 };
 pub use crate::axes::{Aspect, Axes};
 pub use crate::axis::{AxisName, TickDirection};

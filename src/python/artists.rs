@@ -1,6 +1,7 @@
 //! Handles to the artists of a figure: `Line`, `Scatter`, `Bar`, `Bar3D`,
 //! `Heatmap`, `Heatmap3D`, `Histogram`, `Histogram3D`, `Contour`, `Contour3D`,
-//! `Surface` and `Colorbar`.
+//! `Surface`, `Quiver`, `Quiver3D`, `Streamplot`, `Streamplot3D` and
+//! `Colorbar`.
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -10,7 +11,8 @@ use crate::style::Colormap;
 use crate::style::Dash;
 use crate::{
     Artist, Bar, Bar3D, BoxPlot, BoxPlot3D, BoxStatistics, Contour, Contour3D, Heatmap, Heatmap3D,
-    Histogram, Histogram3D, Line, Mesh, Scatter, Surface,
+    Histogram, Histogram3D, Line, Mesh, Quiver, Quiver3D, Scatter, Streamplot, Streamplot3D,
+    Surface,
 };
 
 use super::args::{
@@ -738,6 +740,118 @@ impl PyHeatmap3D {
         self.with(py, |h| format!("<Heatmap3D of {} cells>", h.len()))
     }
 }
+
+/// A handle to a plot of a vector field, `$artist`, named `$name` in
+/// Python, with the setters they share; `$what` names what it draws in its
+/// `repr`.
+macro_rules! vector_field_handle {
+    ($handle:ident, $name:literal, $artist:ty, $doc:literal, $what:literal) => {
+        #[doc = $doc]
+        #[pyclass(name = $name, module = "sakz")]
+        pub struct $handle {
+            pub(super) at: ArtistRef,
+        }
+
+        impl $handle {
+            fn with<R>(&self, py: Python<'_>, f: impl FnOnce(&mut $artist) -> R) -> PyResult<R> {
+                self.at.with(py, f)
+            }
+        }
+
+        #[pymethods]
+        impl $handle {
+            fn set_color(&self, py: Python<'_>, color: ColorArg) -> PyResult<()> {
+                let color = color.to_color()?;
+                self.with(py, |a| {
+                    a.color(color);
+                })
+            }
+
+            /// Color through `colormap`: by the values if given, or else by
+            /// how long the vectors are.
+            fn set_colormap(&self, py: Python<'_>, colormap: &str) -> PyResult<()> {
+                let colormap = Colormap::named(colormap)?;
+                self.with(py, |a| {
+                    a.colormap(colormap);
+                })
+            }
+
+            /// The values mapped to the ends of the colormap; `None` for an
+            /// end keeps it at the lowest or highest value.
+            #[pyo3(signature = (min=None, max=None))]
+            fn set_color_range(
+                &self,
+                py: Python<'_>,
+                min: Option<f64>,
+                max: Option<f64>,
+            ) -> PyResult<()> {
+                self.with(py, |a| {
+                    a.color_range(min, max);
+                })
+            }
+
+            fn set_linewidth(&self, py: Python<'_>, width: f64) -> PyResult<()> {
+                check_not_negative("linewidth", Some(width))?;
+                self.with(py, |a| {
+                    a.linewidth(width);
+                })
+            }
+
+            fn set_headsize(&self, py: Python<'_>, size: f64) -> PyResult<()> {
+                check_not_negative("headsize", Some(size))?;
+                self.with(py, |a| {
+                    a.headsize(size);
+                })
+            }
+
+            fn set_alpha(&self, py: Python<'_>, alpha: f64) -> PyResult<()> {
+                check_alpha(Some(alpha))?;
+                self.with(py, |a| {
+                    a.alpha(alpha);
+                })
+            }
+
+            fn set_zorder(&self, py: Python<'_>, level: f64) -> PyResult<()> {
+                self.with(py, |a| {
+                    <$artist>::zorder(a, level);
+                })
+            }
+
+            fn __repr__(&self) -> String {
+                format!("<{} of {}>", $name, $what)
+            }
+        }
+    };
+}
+
+vector_field_handle!(
+    PyQuiver,
+    "Quiver",
+    Quiver,
+    "A quiver plot, returned by `Axes.quiver`.",
+    "arrows"
+);
+vector_field_handle!(
+    PyQuiver3D,
+    "Quiver3D",
+    Quiver3D,
+    "A 3D quiver plot, returned by `Axes.quiver`.",
+    "arrows in 3D"
+);
+vector_field_handle!(
+    PyStreamplot,
+    "Streamplot",
+    Streamplot,
+    "A stream plot, returned by `Axes.streamplot`.",
+    "streamlines"
+);
+vector_field_handle!(
+    PyStreamplot3D,
+    "Streamplot3D",
+    Streamplot3D,
+    "A 3D stream plot, returned by `Axes.streamplot`.",
+    "streamlines in 3D"
+);
 
 /// A contour plot, returned by `Axes.contour`.
 #[pyclass(name = "Contour", module = "sakz")]

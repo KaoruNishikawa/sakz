@@ -93,6 +93,19 @@ def check_axes() -> None:
     assert_type(boxes3d, sakz.BoxPlot3D)
     assert_type(boxes3d.get_statistics(), list[list[sakz._sakz.BoxStatistics | None]])
 
+    grid_x, grid_y = np.meshgrid([0.0, 1.0], [0.0, 1.0])
+    arrows = ax.quiver(grid_x, grid_y, -grid_y, grid_x, colormap="viridis", headsize=4)
+    assert_type(arrows, sakz.Quiver)
+    assert_type(fig.colorbar(arrows), sakz.Colorbar)
+    arrows3d = ax.quiver([0], [0], [0], [1], [0], [0], length_scale=0.5, animate=False)
+    assert_type(arrows3d, sakz.Quiver3D)
+    streams = ax.streamplot([0, 1], [0, 1], [[1, 1], [1, 1]], [[0, 0], [0, 0]], density=2)
+    assert_type(streams, sakz.Streamplot)
+    assert_type(fig.colorbar(streams), sakz.Colorbar)
+    layer = [[1.0, 1.0], [1.0, 1.0]]
+    streams3d = ax.streamplot([0, 1], [0, 1], [0, 1], [layer] * 2, [layer] * 2, [layer] * 2)
+    assert_type(streams3d, sakz.Streamplot3D)
+
 def check_rejected() -> None:
     fig, ax = sakz.subplots()
     ax.set_scale(x="symlog")  # type: ignore[arg-type]
@@ -112,6 +125,8 @@ def check_rejected() -> None:
     ax.mesh([[1, 2], [3, 4]], colormap="viridis")  # type: ignore[call-overload]
     ax.boxplot([[1, 2]], whiskers="range")  # type: ignore[call-overload]
     ax.boxplot([0], [0], [[[1, 2]]], orientation="horizontal")  # type: ignore[call-overload]
+    ax.quiver([0], [0], [1], [0], animate=True)  # type: ignore[call-overload]
+    ax.streamplot([0, 1], [0, 1], [[1, 1], [1, 1]], [[0, 0], [0, 0]], levels=3)  # type: ignore[call-overload]
 
 
 def check_preview() -> None:

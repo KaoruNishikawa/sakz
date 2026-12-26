@@ -16,7 +16,7 @@ use crate::saver::ImageFormat;
 use super::args::{parse, style_label, ColorArg, TextArg};
 use super::artists::{
     ArtistRef, PyBar3D, PyColorbar, PyContour, PyContour3D, PyHeatmap, PyHeatmap3D, PyHistogram3D,
-    PyScatter, PySurface,
+    PyQuiver, PyQuiver3D, PyScatter, PyStreamplot, PyStreamplot3D, PySurface,
 };
 use super::axes::PyAxes;
 
@@ -31,6 +31,10 @@ enum Mappable<'py> {
     Heatmap3D(PyRef<'py, PyHeatmap3D>),
     Histogram3D(PyRef<'py, PyHistogram3D>),
     Surface(PyRef<'py, PySurface>),
+    Quiver(PyRef<'py, PyQuiver>),
+    Quiver3D(PyRef<'py, PyQuiver3D>),
+    Streamplot(PyRef<'py, PyStreamplot>),
+    Streamplot3D(PyRef<'py, PyStreamplot3D>),
 }
 
 impl Mappable<'_> {
@@ -44,6 +48,10 @@ impl Mappable<'_> {
             Mappable::Heatmap3D(heatmap) => &heatmap.at,
             Mappable::Histogram3D(histogram) => &histogram.at,
             Mappable::Surface(surface) => &surface.at,
+            Mappable::Quiver(quiver) => &quiver.at,
+            Mappable::Quiver3D(quiver) => &quiver.at,
+            Mappable::Streamplot(streamplot) => &streamplot.at,
+            Mappable::Streamplot3D(streamplot) => &streamplot.at,
         }
     }
 }
@@ -250,6 +258,12 @@ impl PyFigure {
                 Mappable::Surface(_) => "the faces are in one color; give them a 'colormap'",
                 Mappable::Contour(_) | Mappable::Contour3D(_) => {
                     "the levels are in one color; give them a 'colormap'"
+                }
+                Mappable::Quiver(_)
+                | Mappable::Quiver3D(_)
+                | Mappable::Streamplot(_)
+                | Mappable::Streamplot3D(_) => {
+                    "the vectors are in one color; give them 'values' or a 'colormap'"
                 }
                 Mappable::Heatmap(_) | Mappable::Heatmap3D(_) => {
                     unreachable!("heatmaps always map their values to colors")
