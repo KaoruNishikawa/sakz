@@ -598,7 +598,8 @@ fn check_animate(animate: Option<bool>, z: Option<&[f64]>, what: &str) -> PyResu
     Ok(())
 }
 
-fn set_animation(axes: &mut Axes, animate: Option<bool>) {
+/// Turn the axes, or keep them still, if `animate` says so.
+fn set_turning(axes: &mut Axes, animate: Option<bool>) {
     match animate {
         Some(true) if axes.rotation().is_none() => {
             axes.set_rotation(Some(Rotation::default()));
@@ -740,7 +741,7 @@ impl PyAxes {
         let edge = edgecolors.map(|e| edge_arg(e, n)).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let scatter = match data.z {
                 Some(z) => axes.scatter3d(data.x, data.y, z),
                 None => axes.scatter(data.x, data.y),
@@ -828,7 +829,7 @@ impl PyAxes {
         let markeredgecolor = markeredgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let line = match data.z {
                 Some(z) => axes.line3d(data.x, data.y, z),
                 None => axes.line(data.x, data.y),
@@ -1003,7 +1004,7 @@ impl PyAxes {
         let edgecolor = edgecolor.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = x.on(axes.axis(AxisName::X));
             let y = y.on(axes.axis(AxisName::Y));
             let bars = axes.bar3d(x, y, z);
@@ -1130,7 +1131,7 @@ impl PyAxes {
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
             HeatmapData::Space { x, y, z, values } => {
-                set_animation(axes, animate);
+                set_turning(axes, animate);
                 let x = x.on(axes.axis(AxisName::X));
                 let y = y.on(axes.axis(AxisName::Y));
                 let z = z.on(axes.axis(AxisName::Z));
@@ -1240,7 +1241,7 @@ impl PyAxes {
         )?;
         let look = ContourLook::new(levels, color, colormap, linewidth, linestyle, alpha)?;
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let contour = axes.contour3d(x, y, data.values);
@@ -1302,7 +1303,7 @@ impl PyAxes {
         let color_scale = color_scale.map(parse::<Scale>).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let surface = axes.surface(x, y, data.values);
@@ -1356,7 +1357,7 @@ impl PyAxes {
         let color = color.map(|c| c.to_color()).transpose()?;
 
         self.with(py, |axes| {
-            set_animation(axes, animate);
+            set_turning(axes, animate);
             let x = data.x.on(axes.axis(AxisName::X));
             let y = data.y.on(axes.axis(AxisName::Y));
             let mesh = axes.mesh(x, y, data.values);
@@ -1471,7 +1472,7 @@ impl PyAxes {
                 Ok(Bound::new(py, handle)?.into_any().unbind())
             }
             BoxPlotData::Grid { x, y, datasets } => {
-                set_animation(axes, animate);
+                set_turning(axes, animate);
                 let x = x.on(axes.axis(AxisName::X));
                 let y = y.on(axes.axis(AxisName::Y));
                 let boxes = axes.boxplot3d(x, y, datasets);
@@ -1673,7 +1674,7 @@ impl PyAxes {
                     return Err(bin_scale_error());
                 }
                 self.with(py, |axes| {
-                    set_animation(axes, animate);
+                    set_turning(axes, animate);
                     let histogram = axes.histogram3d(x, y);
                     apply(histogram, x_range, |h, (min, max)| h.x_range(min, max));
                     apply(histogram, y_range, |h, (min, max)| h.y_range(min, max));

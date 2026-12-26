@@ -9,7 +9,7 @@ use std::fmt::Write;
 use svg::node::element::Group;
 use svg::node::Blob;
 
-use super::{paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext, Target};
+use super::{paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext};
 use crate::projection::{Camera, Point3, Projection3D};
 use crate::spin::{self, Cut, Spin};
 use crate::style::{Color, Dash};
@@ -66,11 +66,9 @@ pub(crate) fn render_faces(
     seen: &dyn Fn(Facing) -> Vec<Face>,
     group: Group,
 ) -> Group {
-    match (ctx.target, projection.spin()) {
-        (Target::Vector, Some(spin)) => {
-            render_spinning(ctx, projection, &spin, seen, spin::restyle(group))
-        }
-        _ => render_still(projection, seen, group),
+    match projection.spin() {
+        Some(spin) => render_spinning(ctx, projection, &spin, seen, spin::restyle(group)),
+        None => render_still(projection, seen, group),
     }
 }
 
@@ -235,25 +233,26 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
     order.sort_by(|a, b| facing.compare(a, b));
     order
         .into_iter()
-        .flat_map(|block| {
-            let shade = |f: f64| {
-                if shade {
-                    shaded(block.color, f)
-                } else {
-                    block.color
-                }
-            };
-            facing
-                .faces(block)
-                .into_iter()
-                .zip([shade(SHADE_X), shade(SHADE_Y), block.color])
-                .map(|(corners, color)| Face {
-                    runs: vec![corners],
-                    color,
-                    paint: Paint::Fill,
-                })
-        })
+        .flat_map(|block| box_faces(facing, block.lo, block.hi, block.color, shade))
         .collect()
+}
+
+/// The three faces of the box from `lo` to `hi` seen from `facing`, filled
+/// with `color`. With `shade`, the sides are darker than the top.
+pub(crate) fn box_faces(
+    facing: Facing,
+    lo: Point3,
+    hi: Point3,
+    color: Color,
+    shade: bool,
+) -> [Face; 3] {
+    let colors = [SHADE_X, SHADE_Y, 1.0].map(|f| if shade { shaded(color, f) } else { color });
+    let mut corners = facing.faces(lo, hi).into_iter();
+    colors.map(|color| Face {
+        runs: vec![corners.next().expect("a run of corners for each face")],
+        color,
+        paint: Paint::Fill,
+    })
 }
 
 /// Write `face` as seen by `camera`, as markup.
@@ -322,10 +321,9 @@ impl Facing {
             .then(toward(a.2, self.z).total_cmp(&toward(b.2, self.z)))
     }
 
-    /// The three faces of `block` the viewer sees: along x, along y and the
-    /// top or bottom, each a closed run of corners.
-    fn faces(&self, block: &Block) -> [Vec<Point3>; 3] {
-        let (lo, hi) = (block.lo, block.hi);
+    /// The three faces of the box from `lo` to `hi` the viewer sees: along
+    /// x, along y and the top or bottom, each a closed run of corners.
+    fn faces(&self, lo: Point3, hi: Point3) -> [Vec<Point3>; 3] {
         let pick = |high: bool, l: f64, h: f64| if high { h } else { l };
         let x = pick(self.x, lo.0, hi.0);
         let y = pick(self.y, lo.1, hi.1);

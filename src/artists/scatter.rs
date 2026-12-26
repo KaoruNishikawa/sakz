@@ -374,10 +374,7 @@ impl Scatter {
             },
             _ => None,
         };
-        let spin = match (ctx.target, ctx.projection) {
-            (Target::Vector, Some(p)) => p.spin(),
-            _ => None,
-        };
+        let spin = ctx.projection.and_then(|p| p.spin());
         let mapping = self.mapping();
         let uniform = self.uniform_colors();
         let shared_id = format!("{}-marker", ctx.id);

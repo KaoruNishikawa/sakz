@@ -5,7 +5,7 @@ use svg::node::element::{Group, Path};
 use svg::node::Blob;
 
 use super::points::{Placed, Points};
-use super::{polyline_d, px, Artist, RenderContext, Run, Scatter, Target};
+use super::{polyline_d, px, Artist, RenderContext, Run, Scatter};
 use crate::projection::Point3;
 use crate::spin::{self, Cut, Spin};
 use crate::style::{Color, Dash, LineFormat, Marker, TAB10};
@@ -282,7 +282,7 @@ impl Artist for Line {
         let mut group = Group::new();
         let placed = self.points.place(ctx);
         let runs = runs(&placed);
-        if let (Target::Vector, Some(projection)) = (ctx.target, ctx.projection) {
+        if let Some(projection) = ctx.projection {
             if let Some(spin) = projection.spin() {
                 let tolerance = SIMPLIFY_THRESHOLD / projection.camera().zoom();
                 let units: Vec<Run<Point3>> = runs

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use svg::node::Blob;
 
-use crate::artists::{px, write_compact_d, Precision, Run, Target};
+use crate::artists::{px, write_compact_d, Precision, Run};
 use crate::axis::{Axis, Orientation};
 use crate::projection::{Camera, Point3, Projection3D};
 use crate::spin::{self, Cut, Spin};
@@ -22,36 +22,22 @@ const TICK_LABEL_PAD: f64 = 3.0;
 const AXIS_LABEL_PAD: f64 = 4.0;
 
 /// Draw the 12 edges of the box, and the ticks and labels of each axis.
-pub(crate) fn render_frame(
-    target: Target,
-    projection: &Projection3D,
-    axes: [&Axis; 3],
-    dpi: f64,
-) -> Group {
-    if let (Target::Vector, Some(spin)) = (target, projection.spin()) {
+pub(crate) fn render_frame(projection: &Projection3D, axes: [&Axis; 3], dpi: f64) -> Group {
+    if let Some(spin) = projection.spin() {
         return render_spinning_frame(projection, &spin, axes, dpi);
     }
-    let to_pixels = |pt: f64| pt * dpi / 72.0;
-    let scene = Scene {
-        projection,
-        camera: projection.camera(),
-    };
-    let mut group = Group::new();
-
-    let edges: Vec<Ends> = box_edges()
+    let camera = projection.camera();
+    let edges = box_edges()
         .into_iter()
-        .map(|(a, b)| -> Ends { Box::new(move |camera| (camera.project(a), camera.project(b))) })
-        .collect();
-    group = group.add(
-        scene
-            .lines(&edges)
+        .map(|(a, b)| [camera.project(a), camera.project(b)]);
+    let mut group = Group::new().add(
+        lines(edges)
             .set("stroke", BOX_COLOR)
-            .set("stroke-width", px(to_pixels(0.8))),
+            .set("stroke-width", px(0.8 * dpi / 72.0)),
     );
-
     for (i, axis) in axes.iter().enumerate() {
         if axis.is_visible() {
-            group = group.add(scene.render_axis(i, axis, dpi));
+            group = group.add(render_axis(projection, &camera, i, axis, dpi));
         }
     }
     group
@@ -216,86 +202,66 @@ fn text_size(content: &RichText, size: f64, bold: bool) -> (f64, f64) {
     }
 }
 
-/// The two ends of a line for a camera, in pixels.
-type Ends<'a> = Box<dyn Fn(&Camera) -> ((f64, f64), (f64, f64)) + 'a>;
-
-/// The frame's projection, with the cameras it is seen through worked out once.
-struct Scene<'a> {
-    projection: &'a Projection3D,
-    camera: Camera,
+/// The ticks and labels of axis `i`, seen by `camera`, on the edge of the
+/// box that carries it.
+fn render_axis(
+    projection: &Projection3D,
+    camera: &Camera,
+    i: usize,
+    axis: &Axis,
+    dpi: f64,
+) -> Group {
+    let parts = AxisParts::new(projection, i, axis, dpi);
+    let edge = AxisEdge::seen_by(camera, i);
+    let (direction, _) = edge.outward(camera);
+    let marks = parts.ticks.iter().map(|&(t, _, _)| {
+        [
+            camera.project(edge.at(t, 0.0)),
+            camera.project(edge.at(t, TICK_LENGTH)),
+        ]
+    });
+    let mut group = Group::new().add(
+        lines(marks)
+            .set("stroke", parts.color.as_str())
+            .set("stroke-width", px(parts.width)),
+    );
+    // NOTE: The labels are placed on screen away from the edge: the tick
+    // labels just clear the tick marks, and the axis label just clears the
+    // farthest of them
+    for (t, label, size) in &parts.ticks {
+        let distance = parts.tick_label_distance(camera, *size);
+        let at = push(camera.project(edge.at(*t, 0.0)), direction, distance);
+        group = group.add(label_at(at, label, parts.tick_style, dpi));
+    }
+    if let Some(label) = &parts.label {
+        let distance = parts.axis_label_distance(camera);
+        let at = push(camera.project(edge.at(0.0, 0.0)), direction, distance);
+        group = group.add(label_at(at, label.text, label.style, dpi));
+    }
+    group
 }
 
-impl Scene<'_> {
-    fn render_axis(&self, i: usize, axis: &Axis, dpi: f64) -> Group {
-        let parts = AxisParts::new(self.projection, i, axis, dpi);
-        let edge = |camera: &Camera| AxisEdge::seen_by(camera, i);
-        let mut group = Group::new();
-        let mut marks: Vec<Ends> = Vec::new();
-        for &(t, _, _) in &parts.ticks {
-            marks.push(Box::new(move |camera| {
-                let edge = edge(camera);
-                (
-                    camera.project(edge.at(t, 0.0)),
-                    camera.project(edge.at(t, TICK_LENGTH)),
-                )
-            }));
-        }
-        // NOTE: The edge carrying the axis is chosen in each frame, and the
-        // labels placed on screen away from it: the tick labels just clear
-        // the tick marks, and the axis label just clears the farthest of them
-        for (t, label, size) in &parts.ticks {
-            let (t, size) = (*t, *size);
-            let at = |camera: &Camera| {
-                let edge = edge(camera);
-                let (direction, _) = edge.outward(camera);
-                let distance = parts.tick_label_distance(camera, size);
-                push(camera.project(edge.at(t, 0.0)), direction, distance)
-            };
-            group = group.add(self.label_at(at, label, parts.tick_style, dpi));
-        }
-        group = group.add(
-            self.lines(&marks)
-                .set("stroke", parts.color.as_str())
-                .set("stroke-width", px(parts.width)),
-        );
-        if let Some(label) = &parts.label {
-            let at = |camera: &Camera| {
-                let edge = edge(camera);
-                let (direction, _) = edge.outward(camera);
-                let distance = parts.axis_label_distance(camera);
-                push(camera.project(edge.at(0.0, 0.0)), direction, distance)
-            };
-            group = group.add(self.label_at(at, label.text, label.style, dpi));
-        }
-        group
-    }
+/// One path of `lines`, each between two points in pixels.
+fn lines(lines: impl Iterator<Item = [(f64, f64); 2]>) -> Path {
+    let mut d = String::new();
+    write_compact_d(
+        &mut d,
+        lines.map(|ends| (false, ends)),
+        Precision::Hundredths,
+    );
+    Path::new().set("d", d)
+}
 
-    /// One path of the lines between the ends each of `lines` gives for
-    /// the camera.
-    fn lines(&self, lines: &[Ends]) -> Path {
-        let runs = lines.iter().map(|ends| {
-            let (start, end) = ends(&self.camera);
-            (false, vec![start, end])
-        });
-        let mut d = String::new();
-        write_compact_d(&mut d, runs, Precision::Hundredths);
-        Path::new().set("d", d)
-    }
-
-    /// Text centered at `at` the camera, in pixels.
-    fn label_at(
-        &self,
-        at: impl Fn(&Camera) -> (f64, f64),
-        content: &RichText,
-        style: TextStyle,
-        dpi: f64,
-    ) -> svg::node::element::Element {
-        let size = style.fontsize * dpi / 72.0;
-        let (x, y) = at(&self.camera);
-        let placement =
-            Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
-        text::draw(content, size, style.color, style.bold, placement)
-    }
+/// Text centered at `(x, y)`, in pixels.
+fn label_at(
+    (x, y): (f64, f64),
+    content: &RichText,
+    style: TextStyle,
+    dpi: f64,
+) -> svg::node::element::Element {
+    let size = style.fontsize * dpi / 72.0;
+    let placement = Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
+    text::draw(content, size, style.color, style.bold, placement)
 }
 
 /// An axis label, with the room it takes.
@@ -592,13 +558,7 @@ mod tests {
         let mut axis = Axis::default();
         axis.set_label("depth");
         let default = Axis::default();
-        let svg = render_frame(
-            Target::Vector,
-            &projection,
-            [&axis, &default, &default],
-            72.0,
-        )
-        .to_string();
+        let svg = render_frame(&projection, [&axis, &default, &default], 72.0).to_string();
         // NOTE: The edges lie on the planes of the box's faces
         assert!(
             svg.contains(r#"class="szx""#) && svg.contains(r#"class="szz""#),
@@ -663,13 +623,7 @@ mod tests {
         };
         let default = Axis::default();
         let label_x = |axis: &Axis| -> f64 {
-            let svg = render_frame(
-                Target::Vector,
-                &projection(None),
-                [&default, &default, axis],
-                72.0,
-            )
-            .to_string();
+            let svg = render_frame(&projection(None), [&default, &default, axis], 72.0).to_string();
             let at = svg.find("height").expect("the label is drawn");
             let start = svg[..at].rfind(r#" x=""#).expect("the label has an x") + 4;
             let end = start + svg[start..].find('"').unwrap();
@@ -680,13 +634,8 @@ mod tests {
         // NOTE: The z axis is on the left in the default view
         assert!(wide < narrow - 10.0, "{wide} {narrow}");
         let axis = z_axis(["0", "1", "2"]);
-        let svg = render_frame(
-            Target::Vector,
-            &projection(Some(Rotation::default())),
-            [&axis; 3],
-            72.0,
-        )
-        .to_string();
+        let svg =
+            render_frame(&projection(Some(Rotation::default())), [&axis; 3], 72.0).to_string();
         assert!(!svg.contains("NaN"));
     }
 

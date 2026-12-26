@@ -732,15 +732,14 @@ impl Axes {
     ) -> Group {
         // NOTE: Turning with CSS, everything drawn works out its place from
         // the angle the group of the axes animates
-        let mut group = match (ctx.target, projection.spin()) {
-            (Target::Vector, Some(spin)) => Group::new()
+        let mut group = match projection.spin() {
+            Some(spin) => Group::new()
                 .set("class", spin::AXES_CLASS)
                 .set("style", spin.style()),
-            _ => Group::new(),
+            None => Group::new(),
         };
         if self.frame_on {
             group = group.add(axes3d::render_frame(
-                ctx.target,
                 projection,
                 self.axes.each_ref(),
                 ctx.dpi,

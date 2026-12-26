@@ -140,7 +140,8 @@ impl Projection3D {
         self.camera_at(self.view.azimuth)
     }
 
-    /// The turn drawn with CSS, or `None` without rotation.
+    /// The turn drawn with CSS, or `None` without rotation, as for a view
+    /// drawn still at a [`Moment`].
     pub(crate) fn spin(&self) -> Option<Spin> {
         let rotation = self.view.rotation?;
         Some(Spin::new(

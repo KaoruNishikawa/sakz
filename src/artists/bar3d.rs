@@ -423,7 +423,7 @@ impl Artist for Bar3D {
 mod tests {
     use super::*;
     use crate::artists::Target;
-    use crate::projection::{Rotation, View};
+    use crate::projection::{Moment, Rotation, View};
     use crate::transform::{Rectangle, Transform};
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
@@ -491,9 +491,11 @@ mod tests {
         // NOTE: Faces seen in more than one quarter are written once
         assert!(svg.contains("<defs>") && svg.contains("<use"), "{svg}");
         assert!(!svg.contains("<animate"));
-        // NOTE: Raster output shows the first frame only
-        let still = render(&grid(), &projection(Some(rotation)), Target::Raster);
-        assert_eq!(still.matches("<path").count(), 9);
+        // NOTE: Drawn still at a moment of the turn, as for raster output
+        let mut still = projection(Some(rotation));
+        still.view = still.view.at(Moment::Still { seconds: 1.0 });
+        let svg = render(&grid(), &still, Target::Raster);
+        assert_eq!(svg.matches("<path").count(), 9);
     }
 
     #[test]
