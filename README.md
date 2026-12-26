@@ -10,7 +10,7 @@ Fast and simple plotting library, for 2D plots and 3D plots that turn.
 <!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io.
      The 3D plots are SVG, in which they turn; SVG shown as an image uses the viewer's fonts -->
 <p align="center">
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_2d.png" alt="2D plots: lines, scatter, bars, histograms, a heatmap and log scales" width="100%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_2d.png" alt="2D plots: lines, scatter, bars, histograms, a heatmap and a stream plot" width="100%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_3d.svg" alt="3D plots that turn: line and scatter, a surface with a mesh, contour lines, bars, box plots and a heatmap" width="100%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A state machine and a unit circle, drawn with sakz.tikz" width="70%"></a>
 </p>
