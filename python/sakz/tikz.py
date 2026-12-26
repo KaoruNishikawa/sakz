@@ -26,6 +26,11 @@ Paths are written as in TikZ, with Python's operators:
 - methods add what has no operator: `.curve_to`, `.to`, `.circle`, `.arc`,
   `.rectangle_to` and `.grid_to`
 
+`c.add_figure(fig, at=(0, 0))` puts a figure of plots in the picture, as
+pgfplots' `axis` in a `tikzpicture`. In a `scope` it is moved, turned, scaled
+and slanted with the scope's coordinates, text and all, so that a scope with
+`x_vector=(1, -0.3)` tilts it onto a plane seen at an angle.
+
 Formatters such as black and ruff write `a -- b` as `a - -b`, which means the
 same; keep the TikZ spelling with `# fmt: off`, or use the methods.
 
@@ -978,6 +983,30 @@ class Canvas:
         )
         return Node(self._drawing, index, text)
 
+    def add_figure(
+        self,
+        figure: Figure,
+        *,
+        at: Target = (0.0, 0.0),
+        anchor: AnchorName = "center",
+    ) -> None:
+        """Put `figure`, as it is now, with its `anchor` at `at`, as pgfplots'
+        `axis` in a TikZ picture.
+
+        It keeps its size, in inches, unless a scope scales it. A scope moves,
+        turns, scales and slants it with everything in it, text included; 3D
+        axes in it are drawn still, at the start of their turn.
+        """
+        point = _Builder(self).point(_target(at))
+        t = self._transform
+        self._drawing.add_figure(
+            figure,
+            point,
+            anchor=anchor,
+            x_vector=(t.a, t.b),
+            y_vector=(t.c, t.d),
+        )
+
     @contextmanager
     def scope(
         self,
@@ -985,6 +1014,8 @@ class Canvas:
         shift: tuple[float, float] = (0.0, 0.0),
         rotate: float = 0.0,
         scale: float | tuple[float, float] = 1.0,
+        x_vector: tuple[float, float] = (1.0, 0.0),
+        y_vector: tuple[float, float] = (0.0, 1.0),
         style: Style | None = None,
         color: ColorLike | None = None,
         fill: ColorLike | None = None,
@@ -996,13 +1027,21 @@ class Canvas:
         """Within the `with` block, move coordinates and set default options,
         as TikZ's `scope`.
 
-        Coordinates are scaled, then rotated by `rotate` degrees, then
-        shifted by `shift` centimeters. Node sizes, line widths and anchors
-        of earlier nodes are not changed.
+        A point `(x, y)` goes to `x * x_vector + y * y_vector`, as TikZ's
+        `x={(1,-0.3)}, y={(0,1)}`, which slants what is drawn; then it is
+        scaled, rotated by `rotate` degrees, and shifted by `shift`
+        centimeters. Node sizes, line widths and anchors of earlier nodes are
+        not changed, but figures added with `add_figure` are.
         """
+        if x_vector[0] * y_vector[1] - x_vector[1] * y_vector[0] == 0:
+            raise ValueError(
+                f"x_vector {x_vector} and y_vector {y_vector} are parallel, so they flatten the plane"
+            )
         sx, sy = scale if isinstance(scale, tuple) else (scale, scale)
         cos, sin = math.cos(math.radians(rotate)), math.sin(math.radians(rotate))
-        local = _Affine(a=cos * sx, b=sin * sx, c=-sin * sy, d=cos * sy, e=shift[0], f=shift[1])
+        local = _Affine(
+            a=cos * sx, b=sin * sx, c=-sin * sy, d=cos * sy, e=shift[0], f=shift[1]
+        ).then(_Affine(a=x_vector[0], b=x_vector[1], c=y_vector[0], d=y_vector[1]))
         saved = (self._transform, self._style)
         self._transform = self._transform.then(local)
         self._style = self._style | (style or Style()) | Style(

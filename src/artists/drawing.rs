@@ -1,9 +1,10 @@
-//! Drawings in the style of TikZ: paths and nodes placed by coordinates.
+//! Drawings in the style of TikZ: paths, nodes and figures placed by
+//! coordinates.
 //!
-//! A [`Drawing`] holds [`DrawPath`]s and [`Node`]s, drawn in the order they
-//! were added. Coordinates are data coordinates; lengths such as line widths
-//! and node sizes are in points, converted with the drawing's
-//! [`Drawing::points_per_unit`] where they need data units.
+//! A [`Drawing`] holds [`DrawPath`]s, [`Node`]s and [`FigureInset`]s, drawn
+//! in the order they were added. Coordinates are data coordinates; lengths
+//! such as line widths and node sizes are in points, converted with the
+//! drawing's [`Drawing::points_per_unit`] where they need data units.
 
 use std::fmt::Write;
 use std::str::FromStr;
@@ -12,6 +13,8 @@ use svg::node::element::{Group, Path};
 
 use super::{paint, px, Artist, RenderContext};
 use crate::error::{Error, Result};
+use crate::figure::Figure;
+use crate::projection::Moment;
 use crate::style::{Color, Dash};
 use crate::text::{self, HorizontalAlignment, Placement, RichText, VerticalAlignment};
 use crate::transform::{DataLimits, Scale};
@@ -713,19 +716,112 @@ impl Node {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A figure placed in a drawing, as pgfplots' `axis` in a TikZ picture:
+/// its `anchor` at `at`, and, by [`FigureInset::basis`], tilted with
+/// everything in it, text included.
+///
+/// It shows the figure as it was when made, with 3D axes still at the start
+/// of their turn.
+#[derive(Clone, Debug)]
+pub struct FigureInset {
+    figure: Figure,
+    at: Point,
+    anchor: Anchor,
+    basis: [Point; 2],
+}
+
+impl FigureInset {
+    /// `figure` with its center at `at`, upright and at its own size.
+    pub fn new(figure: Figure, at: Point) -> Self {
+        Self {
+            figure,
+            at,
+            anchor: Anchor::Center,
+            basis: [(1.0, 0.0), (0.0, 1.0)],
+        }
+    }
+
+    /// The point of the figure's border put at `at`. Default center.
+    pub fn anchor(&mut self, anchor: Anchor) -> &mut Self {
+        self.anchor = anchor;
+        self
+    }
+
+    /// Where a unit to the right and a unit up in the figure go, as TikZ's
+    /// `x={(1,0.5)}, y={(0,1)}`: `(1, 0)` and `(0, 1)`, the default, keep it
+    /// upright at its own size, and other vectors turn, scale or slant it.
+    pub fn basis(&mut self, x: Point, y: Point) -> &mut Self {
+        self.basis = [x, y];
+        self
+    }
+
+    /// The point in the drawing of `(s, t)` in the figure, as fractions of
+    /// its width from the left and of its height from the bottom.
+    fn place(&self, (s, t): Point, points_per_unit: f64) -> Point {
+        let (width, height) = self.figure.size_inches();
+        let (width, height) = (
+            width * 72.0 / points_per_unit,
+            height * 72.0 / points_per_unit,
+        );
+        let (sx, sy) = self.anchor.signs();
+        // NOTE: Offsets from the anchor, in units, before the basis
+        let dx = (s - (sx + 1.0) / 2.0) * width;
+        let dy = (t - (sy + 1.0) / 2.0) * height;
+        let [(xx, xy), (yx, yy)] = self.basis;
+        (self.at.0 + dx * xx + dy * yx, self.at.1 + dx * xy + dy * yy)
+    }
+
+    /// The corners, counterclockwise from the bottom left.
+    fn corners(&self, points_per_unit: f64) -> [Point; 4] {
+        [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|p| self.place(p, points_per_unit))
+    }
+
+    fn render(&self, ctx: &RenderContext, points_per_unit: f64, id: &str) -> Group {
+        let (width, height) = self.figure.size_inches();
+        let dpi = self.figure.dpi();
+        let (width, height) = (width * dpi, height * dpi);
+        // NOTE: Pixels of the figure, with y down, are an affine map of
+        // pixels of the drawing, so three points give the whole of it
+        let at = |u: f64, v: f64| {
+            let (x, y) = self.place((u / width, 1.0 - v / height), points_per_unit);
+            (ctx.transform.x(x), ctx.transform.y(y))
+        };
+        let (e, f) = at(0.0, 0.0);
+        let (right, down) = (at(1.0, 0.0), at(0.0, 1.0));
+        // NOTE: Scales and slants are written finer than pixels, as across a
+        // figure of hundreds of pixels, their hundredths would add up
+        let linear = [right.0 - e, right.1 - f, down.0 - e, down.1 - f];
+        let linear = linear.map(|v| {
+            format!("{:.6}", v)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string()
+        });
+        let mut group = Group::new().set(
+            "transform",
+            format!("matrix({} {} {})", linear.join(" "), px(e), px(f)),
+        );
+        let still = Moment::Still { seconds: 0.0 };
+        self.figure.draw_into(&mut group, ctx.target, still, id);
+        group
+    }
+}
+
+#[derive(Clone, Debug)]
 enum Item {
     Path(DrawPath),
     Node(Node),
+    Figure(Box<FigureInset>),
 }
 
-/// Paths and nodes in the style of TikZ, drawn in the order they were added.
+/// Paths, nodes and figures in the style of TikZ, drawn in the order they
+/// were added.
 ///
 /// Lengths in points become data units through [`Drawing::points_per_unit`],
 /// which must match how the axes show the drawing: a figure sized for
 /// [`POINTS_PER_CENTIMETER`] shows 1 unit as 1 cm, as TikZ does. It is not clipped
 /// to the axes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Drawing {
     items: Vec<Item>,
     points_per_unit: f64,
@@ -759,11 +855,17 @@ impl Drawing {
         self.items.len() - 1
     }
 
+    /// Add a figure, drawn as it is now.
+    pub fn add_figure(&mut self, figure: FigureInset) -> &mut Self {
+        self.items.push(Item::Figure(Box::new(figure)));
+        self
+    }
+
     /// The node added as `index`.
     pub fn node(&self, index: usize) -> Option<&Node> {
         match self.items.get(index)? {
             Item::Node(node) => Some(node),
-            Item::Path(_) => None,
+            Item::Path(_) | Item::Figure(_) => None,
         }
     }
 }
@@ -787,16 +889,21 @@ impl Artist for Drawing {
                 let (hw, hh) = ((hw + border) / unit, (hh + border) / unit);
                 vec![(cx - hw, cy - hh), (cx + hw, cy + hh)]
             }
+            Item::Figure(figure) => figure.corners(unit).to_vec(),
         });
         DataLimits::from_points(boxes, scales)
     }
 
     fn render(&self, ctx: &RenderContext) -> Group {
         let mut group = Group::new();
-        for item in &self.items {
+        for (index, item) in self.items.iter().enumerate() {
             let element = match item {
                 Item::Path(path) => path.render(ctx),
                 Item::Node(node) => node.render(ctx, self.points_per_unit),
+                Item::Figure(figure) => {
+                    let id = format!("{}-figure{index}-axes", ctx.id);
+                    Some(figure.render(ctx, self.points_per_unit, &id))
+                }
             };
             if let Some(element) = element {
                 group = group.add(element);
@@ -930,6 +1037,51 @@ mod tests {
         let mut drawing = Drawing::centimeters();
         drawing.add_node(fraction);
         assert!(render(&drawing).contains("<svg"));
+    }
+
+    /// A figure 1 x 0.5 inches at 72 dpi, of a line in `color`.
+    fn small_figure(color: &str) -> Figure {
+        let mut fig = Figure::new();
+        fig.set_size_inches(1.0, 0.5).set_dpi(72.0);
+        fig.subplots(1, 1)[0]
+            .line(vec![0.0, 1.0], vec![0.0, 1.0])
+            .color(Color::parse(color).unwrap());
+        fig
+    }
+
+    #[test]
+    fn places_figures_by_anchor_and_basis() {
+        // NOTE: 1 unit = 1 point, so the figure is 72 x 36 units
+        let mut drawing = Drawing::new(1.0);
+        let mut inset = FigureInset::new(small_figure("C0"), (10.0, 0.0));
+        inset
+            .anchor(Anchor::SouthWest)
+            .basis((1.0, -0.5), (0.0, 1.0));
+        drawing.add_figure(inset);
+        let limits = drawing.data_limits([Scale::Linear; 3]).unwrap();
+        assert_eq!(limits.x, (10.0, 82.0));
+        assert_eq!(limits.y, (-36.0, 36.0));
+    }
+
+    #[test]
+    fn draws_figures_through_a_matrix() {
+        let mut drawing = Drawing::centimeters();
+        let mut inset = FigureInset::new(small_figure("#123456"), (0.0, 10.0));
+        inset
+            .anchor(Anchor::NorthWest)
+            .basis((1.0, 0.5), (0.0, 1.0));
+        drawing.add_figure(inset.clone());
+        drawing.add_figure(inset);
+        let svg = render(&drawing);
+        // NOTE: A pixel of the figure is a point, which the context shows as
+        // 10 / (72 / 2.54) pixels; up in the drawing is down in pixels
+        assert!(
+            svg.contains(r#"transform="matrix(0.352778 -0.176389 0 0.352778 0 0)""#),
+            "{svg}"
+        );
+        assert!(svg.contains("#123456"));
+        assert!(svg.contains(r#"id="test-figure0-axes0""#));
+        assert!(svg.contains(r#"id="test-figure1-axes0""#));
     }
 
     #[test]

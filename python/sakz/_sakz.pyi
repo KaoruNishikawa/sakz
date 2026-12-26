@@ -1210,7 +1210,7 @@ class Colorbar:
     ) -> None: ...
 
 class Drawing:
-    """Paths and nodes in centimeters, behind `sakz.tikz.Canvas`, which
+    """Paths, nodes and figures in centimeters, behind `sakz.tikz.Canvas`, which
     resolves coordinates and options before passing them here."""
 
     def __init__(self) -> None: ...
@@ -1240,6 +1240,15 @@ class Drawing:
         linestyle: str,
         fill: ColorLike | None,
     ) -> int: ...
+    def add_figure(
+        self,
+        figure: Figure,
+        at: tuple[float, float],
+        *,
+        anchor: str,
+        x_vector: tuple[float, float],
+        y_vector: tuple[float, float],
+    ) -> None: ...
     def node_anchor(self, index: int, anchor: str) -> tuple[float, float]: ...
     def node_border_at(self, index: int, degrees: float) -> tuple[float, float]: ...
     def node_border_toward(

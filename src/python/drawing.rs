@@ -4,13 +4,13 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::artists::drawing::{Anchor, Arrows, DrawPath, Node, NodeShape, Segment, Stroke};
-use crate::artists::Drawing;
+use crate::artists::{Drawing, FigureInset};
 use crate::figure::Figure;
 
 use super::args::{parse, parse_linestyle, ColorArg, TextArg};
 use super::figure::{check_dpi, PyFigure};
 
-/// Paths and nodes in centimeters, built by `sakz.tikz.Canvas`, which
+/// Paths, nodes and figures in centimeters, built by `sakz.tikz.Canvas`, which
 /// resolves coordinates and styles and passes plain points and options here.
 #[pyclass(name = "Drawing", module = "sakz")]
 pub struct PyDrawing {
@@ -138,6 +138,25 @@ impl PyDrawing {
             node.fill(fill.to_color()?);
         }
         Ok(self.inner.add_node(node))
+    }
+
+    /// Add `figure` as it is now, its `anchor` at `at`, with a unit right and
+    /// up in it going to `x_vector` and `y_vector`.
+    #[pyo3(signature = (figure, at, *, anchor, x_vector, y_vector))]
+    fn add_figure(
+        &mut self,
+        figure: PyRef<'_, PyFigure>,
+        at: (f64, f64),
+        anchor: &str,
+        x_vector: (f64, f64),
+        y_vector: (f64, f64),
+    ) -> PyResult<()> {
+        let mut inset = FigureInset::new(figure.inner.clone(), at);
+        inset
+            .anchor(parse::<Anchor>(anchor)?)
+            .basis(x_vector, y_vector);
+        self.inner.add_figure(inset);
+        Ok(())
     }
 
     /// The point of node `index` named `anchor`.
