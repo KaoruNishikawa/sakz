@@ -22,7 +22,7 @@ def normal(n: int, mean: float, deviation: float) -> list[float]:
 
 def plots_2d() -> sakz.Figure:
     fig, axs = sakz.subplots(2, 3, size=(15, 8.5))
-    (lines, scatter, bars), (histograms, heatmap, logarithmic) = axs
+    (lines, scatter, bars), (histograms, heatmap, streams) = axs
     # No figure title, so little margin; room between the rows for the x labels
     fig.subplots_adjust(left=0.06, right=0.96, bottom=0.08, top=0.95, row_spacing=0.3)
 
@@ -64,13 +64,22 @@ def plots_2d() -> sakz.Figure:
     fig.colorbar(cells, label="visitors")
     heatmap.set_title("Heatmap, with values in the cells")
 
-    x = [10 ** (i / 5) for i in range(21)]
-    for power, marker in [(1, "o"), (1.5, "s"), (2, "^")]:
-        logarithmic.line(x, [v**power for v in x], marker=marker, markerfacecolor="white",
-                         label=f"$x^{{{power}}}$")
-    logarithmic.set_scale(x="log", y="log")
-    logarithmic.set_title("Log scales")
-    logarithmic.legend(location="upper left")
+    def eddy(x: float, y: float, cx: float, cy: float, strength: float) -> tuple[float, float]:
+        dx, dy = x - cx, y - cy
+        r2 = dx * dx + dy * dy + 0.3
+        return -strength * dy / r2, strength * dx / r2
+
+    def flow(x: float, y: float) -> tuple[float, float]:
+        """Flow past two eddies turning opposite ways."""
+        (au, av), (bu, bv) = eddy(x, y, -1, 0.3, 1), eddy(x, y, 1, -0.3, -1)
+        return 0.4 + au + bu, av + bv
+
+    x = [-3 + 6 * i / 89 for i in range(90)]
+    y = [-2 + 4 * j / 59 for j in range(60)]
+    u = [[flow(a, b)[0] for a in x] for b in y]
+    v = [[flow(a, b)[1] for a in x] for b in y]
+    fig.colorbar(streams.streamplot(x, y, u, v, colormap="plasma"), label="speed")
+    streams.set_title("Stream plot, colored by speed")
     return fig
 
 

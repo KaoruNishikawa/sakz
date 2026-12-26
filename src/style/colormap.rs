@@ -246,17 +246,22 @@ impl ColorMapping {
 
     /// The color of `value`, or `None` if it cannot be mapped, such as NaN.
     pub fn color(&self, value: f64) -> Option<Color> {
+        Some(self.colormap.at(self.position(value)?))
+    }
+
+    /// Where `value` falls on the colormap, from 0 at the start of the range
+    /// to 1 at its end, or `None` if it cannot be mapped, such as NaN.
+    pub(crate) fn position(&self, value: f64) -> Option<f64> {
         let scale = self.scale;
         if !scale.is_valid(value) {
             return None;
         }
         let (lo, hi) = (scale.forward(self.range.0), scale.forward(self.range.1));
-        let t = if hi == lo {
+        Some(if hi == lo {
             0.5
         } else {
             (scale.forward(value) - lo) / (hi - lo)
-        };
-        Some(self.colormap.at(t))
+        })
     }
 }
 

@@ -77,8 +77,8 @@ fn main() -> sakz::Result<()> {
 
     let ax = &mut axes[3];
     ax.contour3d(x, y, values).levels(12).colormap("viridis");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
     ax.axis(AxisName::Z).set_label("height");
     ax.set_title("Lines lifted to their levels");
 

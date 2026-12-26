@@ -22,6 +22,8 @@ Positions: TypeAlias = Union[Floats, Sequence[str]]
 Grid: TypeAlias = Union[Sequence[Floats], _Array]
 #: Layers of rows of numbers: a sequence of grids, or a 3-dimensional array.
 Grid3D: TypeAlias = Union[Sequence[Grid], _Array]
+#: Numbers in an array of any shape up to 3D, which is flattened.
+AnyFloats: TypeAlias = Union[Floats, Grid, Grid3D]
 #: A color name or hex string, such as "tab:blue" or "#39f", or RGB(A) in 0..1.
 ColorLike: TypeAlias = Union[
     str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
@@ -134,13 +136,24 @@ class Figure:
     ) -> None: ...
     def colorbar(
         self,
-        mappable: Scatter | Bar3D | Contour | Contour3D | Heatmap | Heatmap3D | Histogram3D | Surface,
+        mappable: Scatter
+        | Bar3D
+        | Contour
+        | Contour3D
+        | Heatmap
+        | Heatmap3D
+        | Histogram3D
+        | Surface
+        | Quiver
+        | Quiver3D
+        | Streamplot
+        | Streamplot3D,
         *,
         label: str | None = None,
     ) -> Colorbar:
         """A colorbar for the colors of a scatter plot colored by values, 3D
-        bars or a 3D histogram colored by height, or a heatmap, to the right
-        of its axes."""
+        bars or a 3D histogram colored by height, a heatmap, or a plot of a
+        vector field colored through a colormap, to the right of its axes."""
     def save(
         self,
         file: str | os.PathLike[str] | _SupportsWrite,
@@ -753,6 +766,125 @@ class Axes:
         zorder: float | None = None,
         animate: bool | None = None,
     ) -> Histogram3D: ...
+    @overload
+    def quiver(
+        self,
+        x: AnyFloats,
+        y: AnyFloats,
+        u: AnyFloats,
+        v: AnyFloats,
+        /,
+        *,
+        length_scale: float | None = None,
+        color: ColorLike | None = None,
+        values: AnyFloats | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        headsize: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Quiver:
+        """A quiver plot: an arrow at each point `(x, y)` along the vector
+        `(u, v)`, or, given `(x, y, z, u, v, w)`, a 3D one. The arrays may
+        have any shape, such as the 2D arrays of `numpy.meshgrid`, and are
+        flattened.
+
+        Arrows are drawn in data units, `length_scale` long per unit of the
+        vectors; by default, the longest is about as long as the arrows are
+        apart. `color` colors every arrow, and `colormap` each by its
+        `values`, one for each arrow, or by its length if none are given, on
+        `color_scale` within `color_range`. `linewidth` is the width of the
+        shafts and `headsize` the length of the heads, in points. Arrows with
+        a value that is not finite are left out. `animate` is as for
+        `scatter`.
+        """
+    @overload
+    def quiver(
+        self,
+        x: AnyFloats,
+        y: AnyFloats,
+        z: AnyFloats,
+        u: AnyFloats,
+        v: AnyFloats,
+        w: AnyFloats,
+        /,
+        *,
+        length_scale: float | None = None,
+        color: ColorLike | None = None,
+        values: AnyFloats | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        headsize: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Quiver3D: ...
+    @overload
+    def streamplot(
+        self,
+        x: Floats,
+        y: Floats,
+        u: Grid,
+        v: Grid,
+        /,
+        *,
+        density: float | None = None,
+        color: ColorLike | None = None,
+        values: Grid | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        headsize: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+    ) -> Streamplot:
+        """A stream plot: lines that follow the vectors `(u[j][i], v[j][i])`
+        at `(x[i], y[j])` on a grid, so `u` and `v` have a row for each y,
+        spread evenly over it with an arrowhead halfway along each, as
+        matplotlib does. Given `(x, y, z, u, v, w)`, a 3D one, with the
+        components given as layers for each z, as `values` of a 3D
+        `heatmap`.
+
+        `density` spreads the lines more closely, or more thinly below 1.
+        `color` colors every line, and `colormap` each by `values`, given on
+        the grid as the components are, or by how long the vectors are if
+        none are given, on `color_scale` within `color_range`. `linewidth`
+        is the width of the lines and `headsize` the length of the heads, in
+        points. Lines stop where the vectors are not finite. `animate` is as
+        for `scatter`.
+        """
+    @overload
+    def streamplot(
+        self,
+        x: Floats,
+        y: Floats,
+        z: Floats,
+        u: Grid3D,
+        v: Grid3D,
+        w: Grid3D,
+        /,
+        *,
+        density: float | None = None,
+        color: ColorLike | None = None,
+        values: Grid3D | None = None,
+        colormap: str | None = None,
+        color_scale: ScaleName | None = None,
+        color_range: Limits | None = None,
+        linewidth: float | None = None,
+        headsize: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Streamplot3D: ...
     def set_limits(
         self,
         *,
@@ -1012,6 +1144,58 @@ class Histogram3D:
     def set_alpha(self, alpha: float) -> None: ...
     def set_zorder(self, level: float) -> None: ...
     def __len__(self) -> int: ...
+
+class Quiver:
+    """A quiver plot, returned by `Axes.quiver`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None:
+        """Color through `colormap`: by the values if given, or else by how
+        long the vectors are."""
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_headsize(self, size: float) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+
+class Quiver3D:
+    """A 3D quiver plot, returned by `Axes.quiver`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None:
+        """Color through `colormap`: by the values if given, or else by how
+        long the vectors are."""
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_headsize(self, size: float) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+
+class Streamplot:
+    """A stream plot, returned by `Axes.streamplot`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None:
+        """Color through `colormap`: by the values if given, or else by how
+        long the vectors are."""
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_headsize(self, size: float) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
+
+class Streamplot3D:
+    """A 3D stream plot, returned by `Axes.streamplot`."""
+
+    def set_color(self, color: ColorLike) -> None: ...
+    def set_colormap(self, colormap: str) -> None:
+        """Color through `colormap`: by the values if given, or else by how
+        long the vectors are."""
+    def set_color_range(self, min: float | None = None, max: float | None = None) -> None: ...
+    def set_linewidth(self, width: float) -> None: ...
+    def set_headsize(self, size: float) -> None: ...
+    def set_alpha(self, alpha: float) -> None: ...
+    def set_zorder(self, level: float) -> None: ...
 
 class Colorbar:
     """A colorbar, returned by `Figure.colorbar`."""

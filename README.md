@@ -10,14 +10,14 @@ Fast and simple plotting library, for 2D plots and 3D plots that turn.
 <!-- NOTE: Absolute URLs, so that the images also show on PyPI and crates.io.
      The 3D plots are SVG, in which they turn; SVG shown as an image uses the viewer's fonts -->
 <p align="center">
-<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_2d.png" alt="2D plots: lines, scatter, bars, histograms, a heatmap and log scales" width="100%"></a>
+<a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_2d.png" alt="2D plots: lines, scatter, bars, histograms, a heatmap and a stream plot" width="100%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/gallery.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/gallery_3d.svg" alt="3D plots that turn: line and scatter, a surface with a mesh, contour lines, bars, box plots and a heatmap" width="100%"></a>
 <a href="https://github.com/KaoruNishikawa/sakz/blob/main/examples/tikz.py"><img src="https://raw.githubusercontent.com/KaoruNishikawa/sakz/main/docs/images/tikz.png" alt="A state machine and a unit circle, drawn with sakz.tikz" width="70%"></a>
 </p>
 
 Each picture links to the example that draws it. The 3D plots turn as they do in SVG output.
 
-3D is supported throughout. Lines, scatter plots, bars, histograms, box plots, heatmaps and contour lines all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly by CSS animation, with no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub. Saved as AVIF, they turn in an animated image, which plays smoothly in any browser, however much is drawn.
+3D is supported throughout. Lines, scatter plots, bars, histograms, box plots, heatmaps, contour lines, quiver plots and stream plots all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly by CSS animation, with no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub. Saved as AVIF, they turn in an animated image, which plays smoothly in any browser, however much is drawn.
 
 ## Installation
 
@@ -104,9 +104,18 @@ ax.contour(x, y, values, levels=[0, 0.5, 1], style="filled")
 ax3d.contour3d(x, y, values, levels=12)
 ```
 
+`quiver` draws an arrow along a vector at each point, and `streamplot` lines that follow the vectors on a grid, spread evenly with an arrowhead halfway along each, as in matplotlib. Both color everything in one color, or through a `colormap` by how long the vectors are, or by `values`. Given `x, y, z` and `u, v, w`, they draw in 3D:
+
+```python
+ax.quiver(x, y, u, v)                    # arrays of any shape, such as those of numpy.meshgrid
+ax.quiver(x, y, u, v, length_scale=0.1)  # arrows 0.1 data units long per unit of the vectors
+ax.streamplot(x, y, u, v, density=1.5, colormap="plasma")  # u[j][i] and v[j][i] at (x[i], y[j])
+ax3d.streamplot(x, y, z, u, v, w)       # u[k][j][i] at (x[i], y[j], z[k])
+```
+
 #### 3D plots
 
-Axes become 3D when given 3D data: `x, y, z` for `line` and `scatter`, or the 3D forms of the plots above: `bar3d`, `histogram(x, y)`, `boxplot(x, y, data)`, `heatmap(x, y, z, values)` and `contour3d`. In SVG and AVIF output, they turn slowly around the vertical axis. PNG, JPEG, WebP and PDF output show the start of the turn:
+Axes become 3D when given 3D data: `x, y, z` for `line` and `scatter`, or the 3D forms of the plots above: `bar3d`, `histogram(x, y)`, `boxplot(x, y, data)`, `heatmap(x, y, z, values)`, `contour3d`, `quiver(x, y, z, u, v, w)` and `streamplot(x, y, z, u, v, w)`. In SVG and AVIF output, they turn slowly around the vertical axis. PNG, JPEG, WebP and PDF output show the start of the turn:
 
 ```python
 ax3d.set_view(elevation=20, azimuth=-45)  # where the view starts, in degrees

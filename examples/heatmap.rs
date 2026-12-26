@@ -100,9 +100,9 @@ fn main() -> sakz::Result<()> {
     ax.colorbar(0).set_label("density");
     ax.set_title("Only the cells above 0.3");
     for ax in &mut axes[2..] {
-        ax.axis(AxisName::X).set_label("x");
-        ax.axis(AxisName::Y).set_label("y");
-        ax.axis(AxisName::Z).set_label("z");
+        ax.axis(AxisName::X).set_label("$x$");
+        ax.axis(AxisName::Y).set_label("$y$");
+        ax.axis(AxisName::Z).set_label("$z$");
     }
 
     std::fs::create_dir_all("examples/output")?;

@@ -136,21 +136,28 @@ fn plots_2d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
     ax.colorbar(0).set_label("visitors");
     ax.set_title("Heatmap, with values in the cells");
 
+    // NOTE: Flow past two eddies turning opposite ways
     let ax = &mut axes[5];
-    let x: Vec<f64> = (0..=20).map(|i| 10f64.powf(i as f64 / 5.0)).collect();
-    for (power, marker) in [(1.0, "o"), (1.5, "s"), (2.0, "^")] {
-        ax.line(
-            x.clone(),
-            x.iter().map(|x| x.powf(power)).collect::<Vec<_>>(),
-        )
-        .marker(marker)
-        .markerfacecolor("white")
-        .label(format!("$x^{{{power}}}$"));
-    }
-    ax.axis(AxisName::X).set_scale(Scale::Log);
-    ax.axis(AxisName::Y).set_scale(Scale::Log);
-    ax.set_title("Log scales");
-    ax.legend().location(LegendLocation::UpperLeft);
+    let eddy = |x: f64, y: f64, cx: f64, cy: f64, strength: f64| {
+        let (dx, dy) = (x - cx, y - cy);
+        let r2 = dx * dx + dy * dy + 0.3;
+        (-strength * dy / r2, strength * dx / r2)
+    };
+    let flow = |x: f64, y: f64| {
+        let (a, b) = (eddy(x, y, -1.0, 0.3, 1.0), eddy(x, y, 1.0, -0.3, -1.0));
+        (0.4 + a.0 + b.0, a.1 + b.1)
+    };
+    let x = spaced(-3.0, 3.0, 90);
+    let y = spaced(-2.0, 2.0, 60);
+    let component = |f: fn((f64, f64)) -> f64| -> Vec<Vec<f64>> {
+        y.iter()
+            .map(|&y| x.iter().map(|&x| f(flow(x, y))).collect())
+            .collect()
+    };
+    let (u, v) = (component(|f| f.0), component(|f| f.1));
+    ax.streamplot(x.clone(), y.clone(), u, v).colormap("plasma");
+    ax.colorbar(0).set_label("speed");
+    ax.set_title("Stream plot, colored by speed");
     fig
 }
 

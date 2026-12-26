@@ -74,9 +74,9 @@ fn main() -> sakz::Result<()> {
     ax.set_title("With contour lines on it");
 
     for ax in axes.iter_mut() {
-        ax.axis(AxisName::X).set_label("x");
-        ax.axis(AxisName::Y).set_label("y");
-        ax.axis(AxisName::Z).set_label("z");
+        ax.axis(AxisName::X).set_label("$x$");
+        ax.axis(AxisName::Y).set_label("$y$");
+        ax.axis(AxisName::Z).set_label("$z$");
     }
 
     std::fs::create_dir_all("examples/output")?;

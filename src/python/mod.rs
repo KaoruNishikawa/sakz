@@ -36,7 +36,8 @@ mod _sakz {
     #[pymodule_export]
     use super::artists::{
         PyBar, PyBar3D, PyBoxPlot, PyBoxPlot3D, PyColorbar, PyContour, PyContour3D, PyHeatmap,
-        PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine, PyMesh, PyScatter, PySurface,
+        PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine, PyMesh, PyQuiver, PyQuiver3D, PyScatter,
+        PyStreamplot, PyStreamplot3D, PySurface,
     };
     #[pymodule_export]
     use super::axes::PyAxes;

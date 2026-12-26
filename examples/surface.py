@@ -60,7 +60,7 @@ def main() -> None:
     contoured.set_title("With contour lines on it")
 
     for ax in (shaded, colored, edged, contoured):
-        ax.set_label(x="x", y="y", z="z")
+        ax.set_label(x="$x$", y="$y$", z="$z$")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "surface_py.svg")

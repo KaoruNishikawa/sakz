@@ -13,8 +13,8 @@ use crate::text::Label;
 use crate::transform::Scale;
 use crate::{
     Bar, Bar3D, BarOrientation, Bins, BoxPlot, BoxPlot3D, Contour, Contour3D, ContourStyle,
-    Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter,
-    Statistic, Surface, Whiskers,
+    Heatmap, Heatmap3D, Histogram, Histogram3D, HistogramStyle, Levels, Line, Mesh, Quiver,
+    Quiver3D, Scatter, Statistic, Streamplot, Streamplot3D, Surface, Whiskers,
 };
 
 use super::args::{
@@ -24,7 +24,8 @@ use super::args::{
 };
 use super::artists::{
     ArtistRef, PyBar, PyBar3D, PyBoxPlot, PyBoxPlot3D, PyContour, PyContour3D, PyHeatmap,
-    PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine, PyMesh, PyScatter, PySurface,
+    PyHeatmap3D, PyHistogram, PyHistogram3D, PyLine, PyMesh, PyQuiver, PyQuiver3D, PyScatter,
+    PyStreamplot, PyStreamplot3D, PySurface,
 };
 use super::figure::PyFigure;
 
@@ -496,26 +497,223 @@ impl HeatmapData {
             )
             .map(HeatmapData::Flat);
         };
-        let layers: Vec<Vec<Floats>> = values.extract()?;
         let (x, y, z): (PositionsArg, PositionsArg, PositionsArg) =
             (x.extract()?, y.extract()?, z.extract()?);
-        let values: Vec<Vec<Vec<f64>>> = layers
-            .into_iter()
-            .map(|layer| layer.into_iter().map(|row| row.0).collect())
-            .collect();
-        if values.len() != z.len() {
-            return Err(PyValueError::new_err(format!(
-                "values must have a layer for each z: {} layers, got {}",
-                z.len(),
-                values.len()
-            )));
-        }
-        values
-            .iter()
-            .enumerate()
-            .try_for_each(|(k, layer)| check_rows("values", layer, x.len(), y.len(), Some(k)))?;
+        let values = layers(values, "values", [x.len(), y.len(), z.len()])?;
         Ok(HeatmapData::Space { x, y, z, values })
     }
+}
+
+/// The layers of an array of values, called `name`, as nested lists or a 3D
+/// array, checked to have a layer for each of `z` points, each a row for
+/// each of `y`, and each row a value for each of `x`.
+fn layers(
+    arg: &Bound<'_, PyAny>,
+    name: &str,
+    [x, y, z]: [usize; 3],
+) -> PyResult<Vec<Vec<Vec<f64>>>> {
+    let layers: Vec<Vec<Floats>> = arg.extract()?;
+    let layers: Vec<Vec<Vec<f64>>> = layers
+        .into_iter()
+        .map(|layer| layer.into_iter().map(|row| row.0).collect())
+        .collect();
+    if layers.len() != z {
+        return Err(PyValueError::new_err(format!(
+            "{name} must have a layer for each z: {z} layers, got {}",
+            layers.len()
+        )));
+    }
+    layers
+        .iter()
+        .enumerate()
+        .try_for_each(|(k, layer)| check_rows(name, layer, x, y, Some(k)))?;
+    Ok(layers)
+}
+
+/// The numbers of `arg`, called `name`, as an array of any shape up to 3D,
+/// flattened.
+fn flat_floats(arg: &Bound<'_, PyAny>, name: &str) -> PyResult<Vec<f64>> {
+    if let Ok(Floats(values)) = arg.extract() {
+        return Ok(values);
+    }
+    if let Ok(rows) = arg.extract::<Vec<Floats>>() {
+        return Ok(rows.into_iter().flat_map(|row| row.0).collect());
+    }
+    if let Ok(layers) = arg.extract::<Vec<Vec<Floats>>>() {
+        return Ok(layers.into_iter().flatten().flat_map(|row| row.0).collect());
+    }
+    Err(PyTypeError::new_err(format!(
+        "{name} must be an array of numbers"
+    )))
+}
+
+/// The data of `quiver`: `(x, y, u, v)`, or `(x, y, z, u, v, w)` for a 3D
+/// quiver plot, each an array of any shape, flattened.
+enum QuiverData {
+    Flat([Vec<f64>; 4]),
+    Space([Vec<f64>; 6]),
+}
+
+impl QuiverData {
+    fn from_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let names: &[&str] = match args.len() {
+            4 => &["x", "y", "u", "v"],
+            6 => &["x", "y", "z", "u", "v", "w"],
+            count => {
+                return Err(PyTypeError::new_err(format!(
+                    "quiver takes (x, y, u, v) or (x, y, z, u, v, w), got {count} arrays"
+                )))
+            }
+        };
+        let arrays = args
+            .iter()
+            .zip(names)
+            .map(|(arg, name)| flat_floats(arg, name))
+            .collect::<PyResult<Vec<_>>>()?;
+        let count = arrays[0].len();
+        for (array, name) in arrays.iter().zip(names) {
+            if array.len() != count {
+                return Err(PyValueError::new_err(format!(
+                    "x and {name} must have the same number of values, got {count} and {}",
+                    array.len()
+                )));
+            }
+        }
+        Ok(match <[Vec<f64>; 4]>::try_from(arrays) {
+            Ok(flat) => QuiverData::Flat(flat),
+            Err(arrays) => {
+                QuiverData::Space(arrays.try_into().expect("quiver data has 4 or 6 arrays"))
+            }
+        })
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            QuiverData::Flat(arrays) => arrays[0].len(),
+            QuiverData::Space(arrays) => arrays[0].len(),
+        }
+    }
+}
+
+/// The data of `streamplot`: `(x, y, u, v)`, with `u` and `v` given as rows,
+/// or `(x, y, z, u, v, w)` for a 3D stream plot, with the components given
+/// as layers.
+enum StreamplotData {
+    Flat {
+        x: Vec<f64>,
+        y: Vec<f64>,
+        u: Vec<Vec<f64>>,
+        v: Vec<Vec<f64>>,
+    },
+    Space {
+        x: Vec<f64>,
+        y: Vec<f64>,
+        z: Vec<f64>,
+        u: Vec<Vec<Vec<f64>>>,
+        v: Vec<Vec<Vec<f64>>>,
+        w: Vec<Vec<Vec<f64>>>,
+    },
+}
+
+impl StreamplotData {
+    fn from_args(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let axis = |arg: &Bound<'_, PyAny>| arg.extract::<Floats>().map(|Floats(v)| v);
+        match args.as_slice() {
+            [x, y, u, v] => {
+                let (x, y) = (axis(x)?, axis(y)?);
+                let (u, v) = (rows(u)?, rows(v)?);
+                check_rows("u", &u, x.len(), y.len(), None)?;
+                check_rows("v", &v, x.len(), y.len(), None)?;
+                Ok(StreamplotData::Flat { x, y, u, v })
+            }
+            [x, y, z, u, v, w] => {
+                let (x, y, z) = (axis(x)?, axis(y)?, axis(z)?);
+                let shape = [x.len(), y.len(), z.len()];
+                Ok(StreamplotData::Space {
+                    u: layers(u, "u", shape)?,
+                    v: layers(v, "v", shape)?,
+                    w: layers(w, "w", shape)?,
+                    x,
+                    y,
+                    z,
+                })
+            }
+            _ => Err(PyTypeError::new_err(format!(
+                "streamplot takes (x, y, u, v) or (x, y, z, u, v, w), got {} arrays",
+                args.len()
+            ))),
+        }
+    }
+}
+
+/// The keyword arguments plots of vector fields share, checked.
+struct FieldLook {
+    color: Option<Color>,
+    colormap: Option<Colormap>,
+    color_scale: Option<Scale>,
+    color_range: Option<Limits>,
+    linewidth: Option<f64>,
+    headsize: Option<f64>,
+    alpha: Option<f64>,
+    label: Option<String>,
+    zorder: Option<f64>,
+}
+
+impl FieldLook {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        color: Option<ColorArg>,
+        has_values: bool,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        linewidth: Option<f64>,
+        headsize: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+    ) -> PyResult<Self> {
+        if color.is_some() && (colormap.is_some() || has_values) {
+            return Err(PyValueError::new_err(
+                "give 'color', or 'values' and 'colormap', not both",
+            ));
+        }
+        check_not_negative("linewidth", linewidth)?;
+        check_not_negative("headsize", headsize)?;
+        check_alpha(alpha)?;
+        Ok(Self {
+            color: color.map(|c| c.to_color()).transpose()?,
+            colormap: colormap.map(Colormap::named).transpose()?,
+            color_scale: color_scale.map(parse::<Scale>).transpose()?,
+            color_range,
+            linewidth,
+            headsize,
+            alpha,
+            label: label.map(|l| l.0),
+            zorder,
+        })
+    }
+}
+
+/// Apply a [`FieldLook`] to `$artist`, a `$kind`, with the setters plots of
+/// vector fields share.
+macro_rules! apply_field_look {
+    ($artist:expr, $kind:ty, $look:expr) => {{
+        let (artist, look) = ($artist, $look);
+        apply(artist, look.color, <$kind>::color);
+        apply(artist, look.colormap, <$kind>::colormap);
+        apply(artist, look.color_scale, <$kind>::color_scale);
+        apply(artist, look.color_range, |a, (min, max)| {
+            a.color_range(min, max)
+        });
+        apply(artist, look.linewidth, <$kind>::linewidth);
+        apply(artist, look.headsize, <$kind>::headsize);
+        apply(artist, look.alpha, <$kind>::alpha);
+        apply(artist, look.label, <$kind>::label);
+        apply(artist, look.zorder, <$kind>::zorder);
+    }};
 }
 
 /// The `levels` of `contour`: a number of levels, or the levels.
@@ -1695,6 +1893,203 @@ impl PyAxes {
                     apply(histogram, label, Histogram3D::label);
                     apply(histogram, zorder, Histogram3D::zorder);
                     let handle = PyHistogram3D {
+                        at: self.last_artist(py, axes),
+                    };
+                    Ok(Bound::new(py, handle)?.into_any().unbind())
+                })
+            }
+        }
+    }
+
+    /// A quiver plot: `quiver(x, y, u, v)` draws an arrow at each point
+    /// `(x, y)` along the vector `(u, v)`, and `quiver(x, y, z, u, v, w)` a
+    /// 3D one. The arrays may have any shape, such as the 2D arrays of
+    /// `numpy.meshgrid`, and are flattened.
+    ///
+    /// Arrows are drawn in data units, `length_scale` long per unit of the
+    /// vectors; by default, the longest is about as long as the arrows are
+    /// apart. `color` colors every arrow, and `colormap` each by its
+    /// `values`, one for each arrow, or by its length if none are given, on
+    /// `color_scale` within `color_range`. `linewidth` is the width of the
+    /// shafts and `headsize` the length of the heads, in points. Arrows with
+    /// a value that is not finite are left out. `animate` is as for
+    /// `scatter`.
+    #[pyo3(signature = (
+        *args, length_scale=None, color=None, values=None, colormap=None, color_scale=None,
+        color_range=None, linewidth=None, headsize=None, alpha=None, label=None, zorder=None,
+        animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn quiver(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        length_scale: Option<f64>,
+        color: Option<ColorArg>,
+        values: Option<Bound<'_, PyAny>>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        linewidth: Option<f64>,
+        headsize: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<Py<PyAny>> {
+        let data = QuiverData::from_args(args)?;
+        if let QuiverData::Flat(_) = data {
+            reject_given(
+                "3D quiver plots; give x, y, z, u, v and w",
+                &[("animate", animate.is_some())],
+            )?;
+        }
+        if length_scale.is_some_and(|s| !(s.is_finite() && s > 0.0)) {
+            return Err(PyValueError::new_err(format!(
+                "length_scale must be above 0, got {}",
+                length_scale.unwrap_or_default()
+            )));
+        }
+        let values = values
+            .map(|values| flat_floats(&values, "values"))
+            .transpose()?;
+        if let Some(values) = &values {
+            if values.len() != data.len() {
+                return Err(PyValueError::new_err(format!(
+                    "values must have a value for each arrow: {}, got {}",
+                    data.len(),
+                    values.len()
+                )));
+            }
+        }
+        let look = FieldLook::new(
+            color,
+            values.is_some(),
+            colormap,
+            color_scale,
+            color_range,
+            linewidth,
+            headsize,
+            alpha,
+            label,
+            zorder,
+        )?;
+        self.with(py, |axes| match data {
+            QuiverData::Flat([x, y, u, v]) => {
+                let quiver = axes.quiver(x, y, u, v);
+                apply(quiver, values, Quiver::values);
+                apply(quiver, length_scale, Quiver::length_scale);
+                apply_field_look!(quiver, Quiver, look);
+                let handle = PyQuiver {
+                    at: self.last_artist(py, axes),
+                };
+                Ok(Bound::new(py, handle)?.into_any().unbind())
+            }
+            QuiverData::Space([x, y, z, u, v, w]) => {
+                set_turning(axes, animate);
+                let quiver = axes.quiver3d(x, y, z, u, v, w);
+                apply(quiver, values, Quiver3D::values);
+                apply(quiver, length_scale, Quiver3D::length_scale);
+                apply_field_look!(quiver, Quiver3D, look);
+                let handle = PyQuiver3D {
+                    at: self.last_artist(py, axes),
+                };
+                Ok(Bound::new(py, handle)?.into_any().unbind())
+            }
+        })
+    }
+
+    /// A stream plot: `streamplot(x, y, u, v)` draws lines that follow the
+    /// vectors `(u[j][i], v[j][i])` at `(x[i], y[j])` on a grid, so `u` and
+    /// `v` have a row for each y, spread evenly over it with an arrowhead
+    /// halfway along each, as matplotlib does. `streamplot(x, y, z, u, v, w)`
+    /// draws a 3D one, with the components given as layers for each z, as
+    /// `values` of a 3D `heatmap`.
+    ///
+    /// `density` spreads the lines more closely, or more thinly below 1.
+    /// `color` colors every line, and `colormap` each by `values`, given on
+    /// the grid as the components are, or by how long the vectors are if
+    /// none are given, on `color_scale` within `color_range`. `linewidth`
+    /// is the width of the lines and `headsize` the length of the heads, in
+    /// points. Lines stop where the vectors are not finite. `animate` is as
+    /// for `scatter`.
+    #[pyo3(signature = (
+        *args, density=None, color=None, values=None, colormap=None, color_scale=None,
+        color_range=None, linewidth=None, headsize=None, alpha=None, label=None, zorder=None,
+        animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn streamplot(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        density: Option<f64>,
+        color: Option<ColorArg>,
+        values: Option<Bound<'_, PyAny>>,
+        colormap: Option<&str>,
+        color_scale: Option<&str>,
+        color_range: Option<Limits>,
+        linewidth: Option<f64>,
+        headsize: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<Py<PyAny>> {
+        let data = StreamplotData::from_args(args)?;
+        if let StreamplotData::Flat { .. } = data {
+            reject_given(
+                "3D stream plots; give x, y, z, u, v and w",
+                &[("animate", animate.is_some())],
+            )?;
+        }
+        if density.is_some_and(|d| !(d.is_finite() && d > 0.0)) {
+            return Err(PyValueError::new_err(format!(
+                "density must be above 0, got {}",
+                density.unwrap_or_default()
+            )));
+        }
+        let look = FieldLook::new(
+            color,
+            values.is_some(),
+            colormap,
+            color_scale,
+            color_range,
+            linewidth,
+            headsize,
+            alpha,
+            label,
+            zorder,
+        )?;
+        match data {
+            StreamplotData::Flat { x, y, u, v } => {
+                let values = values.map(|values| rows(&values)).transpose()?;
+                if let Some(values) = &values {
+                    check_rows("values", values, x.len(), y.len(), None)?;
+                }
+                self.with(py, |axes| {
+                    let streamplot = axes.streamplot(x, y, u, v);
+                    apply(streamplot, values, Streamplot::values);
+                    apply(streamplot, density, Streamplot::density);
+                    apply_field_look!(streamplot, Streamplot, look);
+                    let handle = PyStreamplot {
+                        at: self.last_artist(py, axes),
+                    };
+                    Ok(Bound::new(py, handle)?.into_any().unbind())
+                })
+            }
+            StreamplotData::Space { x, y, z, u, v, w } => {
+                let shape = [x.len(), y.len(), z.len()];
+                let values = values
+                    .map(|values| layers(&values, "values", shape))
+                    .transpose()?;
+                self.with(py, |axes| {
+                    set_turning(axes, animate);
+                    let streamplot = axes.streamplot3d(x, y, z, u, v, w);
+                    apply(streamplot, values, Streamplot3D::values);
+                    apply(streamplot, density, Streamplot3D::density);
+                    apply_field_look!(streamplot, Streamplot3D, look);
+                    let handle = PyStreamplot3D {
                         at: self.last_artist(py, axes),
                     };
                     Ok(Bound::new(py, handle)?.into_any().unbind())

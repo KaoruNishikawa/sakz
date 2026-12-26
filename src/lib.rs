@@ -38,8 +38,8 @@ mod ticks;
 pub use artists::{
     Artist, Bar, Bar3D, BarColor, BarOrientation, Bins, BoxPlot, BoxPlot3D, BoxStatistics, Contour,
     Contour3D, ContourColor, ContourStyle, EdgeColor, FaceColor, Heatmap, Heatmap3D, Histogram,
-    Histogram3D, HistogramStyle, Levels, Line, Mesh, Scatter, Statistic, Surface, SurfaceColor,
-    Whiskers,
+    Histogram3D, HistogramStyle, Levels, Line, Mesh, Quiver, Quiver3D, Scatter, Statistic,
+    Streamplot, Streamplot3D, Surface, SurfaceColor, Whiskers,
 };
 pub use axes::{Aspect, Axes};
 pub use axis::{Axis, AxisName, TickDirection, TickStyle};

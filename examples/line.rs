@@ -63,7 +63,7 @@ fn main() -> sakz::Result<()> {
             }
         })
         .collect();
-    ax.line(x, y).marker(".").label("eˣ, with a gap");
+    ax.line(x, y).marker(".").label("$e^x$, with a gap");
     ax.axis(AxisName::Y).set_scale(Scale::Log);
     ax.set_title("A gap on a log scale");
     ax.legend().location(LegendLocation::UpperLeft);
@@ -78,9 +78,9 @@ fn main() -> sakz::Result<()> {
     )
     .color("tab:purple");
     ax.set_title("A 3D line");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
-    ax.axis(AxisName::Z).set_label("z");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
+    ax.axis(AxisName::Z).set_label("$z$");
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/line.svg")?;

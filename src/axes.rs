@@ -8,7 +8,8 @@ use svg::node::element::{ClipPath, Definitions, Group, Rectangle as SvgRectangle
 use crate::artists::grid3d::{self, GridParts};
 use crate::artists::{
     px, Artist, Bar, Bar3D, BarOrientation, BoxPlot, BoxPlot3D, Contour, Contour3D, Heatmap,
-    Heatmap3D, Histogram, Histogram3D, Line, Mesh, RenderContext, Scatter, Surface, Target,
+    Heatmap3D, Histogram, Histogram3D, Line, Mesh, Quiver, Quiver3D, RenderContext, Scatter,
+    Streamplot, Streamplot3D, Surface, Target,
 };
 use crate::axes3d;
 use crate::axis::{Axis, AxisName, Orientation};
@@ -391,6 +392,93 @@ impl Axes {
         let mut histogram = Histogram3D::new(x, y);
         histogram.color(color);
         self.add_artist(histogram)
+    }
+
+    /// Add a quiver plot: an arrow at each point `(x[k], y[k])` along the
+    /// vector `(u[k], v[k])`, in the next color of the default cycle unless
+    /// set.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `x`, `y`, `u` and `v` have the same length.
+    pub fn quiver(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        u: impl Into<Vec<f64>>,
+        v: impl Into<Vec<f64>>,
+    ) -> &mut Quiver {
+        let color = self.next_color();
+        let mut quiver = Quiver::new(x, y, u, v);
+        quiver.color(color);
+        self.add_artist(quiver)
+    }
+
+    /// Add a 3D quiver plot: an arrow at each point `(x[k], y[k], z[k])`
+    /// along the vector `(u[k], v[k], w[k])`, in the next color of the
+    /// default cycle unless set. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless all six have the same length.
+    pub fn quiver3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<f64>>,
+        u: impl Into<Vec<f64>>,
+        v: impl Into<Vec<f64>>,
+        w: impl Into<Vec<f64>>,
+    ) -> &mut Quiver3D {
+        let color = self.next_color();
+        let mut quiver = Quiver3D::new(x, y, z, u, v, w);
+        quiver.color(color);
+        self.add_artist(quiver)
+    }
+
+    /// Add a stream plot: lines that follow the vectors `(u[j][i], v[j][i])`
+    /// at `(x[i], y[j])` on a grid, spread evenly over it, in the next color
+    /// of the default cycle unless set.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `u` and `v` have a row for each y, and each row a value
+    /// for each x.
+    pub fn streamplot(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        u: impl Into<Vec<Vec<f64>>>,
+        v: impl Into<Vec<Vec<f64>>>,
+    ) -> &mut Streamplot {
+        let color = self.next_color();
+        let mut streamplot = Streamplot::new(x, y, u, v);
+        streamplot.color(color);
+        self.add_artist(streamplot)
+    }
+
+    /// Add a 3D stream plot: lines that follow the vectors
+    /// `(u[k][j][i], v[k][j][i], w[k][j][i])` at `(x[i], y[j], z[k])` on a
+    /// grid, spread evenly through it, in the next color of the default
+    /// cycle unless set. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics unless `u`, `v` and `w` have a layer for each z, each layer a
+    /// row for each y, and each row a value for each x.
+    pub fn streamplot3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<f64>>,
+        u: impl Into<Vec<Vec<Vec<f64>>>>,
+        v: impl Into<Vec<Vec<Vec<f64>>>>,
+        w: impl Into<Vec<Vec<Vec<f64>>>>,
+    ) -> &mut Streamplot3D {
+        let color = self.next_color();
+        let mut streamplot = Streamplot3D::new(x, y, z, u, v, w);
+        streamplot.color(color);
+        self.add_artist(streamplot)
     }
 
     /// Add any artist, and return it to be configured further.

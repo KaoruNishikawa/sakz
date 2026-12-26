@@ -53,7 +53,7 @@ def main() -> None:
     x, y = [0, 1, 2, 3], [0, 1, 2]
     datasets = [[normal(50, i + 2 * j, 0.5 + 0.3 * i) for i in x] for j in y]
     grid.boxplot(x, y, datasets, color="orange")
-    grid.set_label(x="x", y="y", z="value")
+    grid.set_label(x="$x$", y="$y$", z="value")
     grid.set_title("3D boxes over a grid")
 
     OUTPUT.mkdir(exist_ok=True)
