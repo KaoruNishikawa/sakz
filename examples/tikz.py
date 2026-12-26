@@ -17,6 +17,19 @@ OUTPUT = Path(__file__).parent / "output"
 STATE = Style(fill="blue!10", linewidth="semithick")
 # \tikzset{edge/.style={-stealth, semithick}}
 EDGE = Style(arrows="-stealth", linewidth="semithick")
+#: The radius of the states, in centimeters: half their size of 28 points.
+RADIUS = 14 / (72 / 2.54)
+
+
+def bend_height(distance: float, bend: float) -> float:
+    """How far the middle of a curve between states `distance` apart, bent
+    `bend` degrees by `to`, is from the line between their centers: where
+    TikZ puts a node `midway` along it."""
+    lift, spread = math.sin(math.radians(bend)), math.cos(math.radians(bend))
+    # The curve leaves and enters the borders, and its control points reach
+    # 0.3915 of the way between those ends, as in TikZ
+    reach = 0.3915 * (distance - 2 * RADIUS * spread)
+    return lift * (RADIUS + 0.75 * reach)
 
 
 # NOTE: Formatters would write `a -- b` as `a - -b`, which means the same
@@ -37,16 +50,19 @@ def automaton(c: Canvas) -> None:
     c.node("start", at=start, anchor="east")
     c.draw(start -- q0, style=EDGE)
 
-    # \draw[edge] (q0) to[bend left=30] node[above] {a} (q1); ...
-    for a, b, label, bend, below in [
-        (q0, q1, "a", 30, 0.35),
-        (q1, q2, "b", 30, 0.35),
-        (q2, q1, "a", 30, -0.65),
-        (q2, q0, "b", 60, -1.95),
+    # \draw[edge] (q0) to[bend left=30] node[midway, above] {a} (q1); ...
+    for a, b, label, bend, steps in [
+        (q0, q1, "a", 30, 1),
+        (q1, q2, "b", 30, 1),
+        (q2, q1, "a", 30, -1),
+        (q2, q0, "b", 60, -2),
     ]:
         c.draw(a.to(b, bend=bend), style=EDGE)
-        c.node(label, at=between(a, b) + Point(0, below),
-               anchor="south" if below > 0 else "north")
+        # Bent left, a curve rightward passes above the states, and one
+        # leftward below them
+        height = bend_height(2.5 * abs(steps), bend)
+        c.node(label, at=between(a, b) + Point(0, height if steps > 0 else -height),
+               anchor="south" if steps > 0 else "north")
     loop(c, q0, "b", direction=-90)
     loop(c, q1, "a", direction=90)
 
@@ -64,8 +80,8 @@ def loop(c: Canvas, state: Node, label: str, *, direction: float) -> None:
 
 def unit_circle(c: Canvas) -> None:
     """sin and cos of an angle on the unit circle."""
-    theta = 50
-    with c.scope(shift=(10, 0), scale=1.6):
+    theta = 60
+    with c.scope(shift=(10, 0), scale=2):
         # \draw[very thin, gray] (-1.2,-1.2) grid[step=0.5] (1.2,1.2);
         c.draw(Point(-1.2, -1.2).grid_to(Point(1.2, 1.2), step=0.5), color="gray!40",
                linewidth="very thin")
@@ -76,27 +92,31 @@ def unit_circle(c: Canvas) -> None:
         c.node("$y$", at=(0, 1.4), anchor="south")
         c.draw(Point(0, 0).circle(1), linewidth="thick")
 
-        # \filldraw[fill=green!20] (0,0) -- (3mm,0) arc (0:50:3mm) -- cycle;
+        # \filldraw[fill=green!20] (0,0) -- (3mm,0) arc (0:60:3mm) -- cycle;
         c.draw((Point(0, 0) -- Point(0.3, 0)).arc(start=0, end=theta, radius=0.3) -- cycle,
                fill="green!20", color="green!50!black")
         c.node(r"$\theta$", at=Polar(theta / 2, 0.45), fontsize=9)
 
-        # \draw[red, very thick] (30:1cm) -- +(0,-0.5); ...
+        # \draw[red, very thick] (60:1) -- (60:1 |- 0,0); ...
         point = Polar(theta, 1)
         foot = Point(math.cos(math.radians(theta)), 0)
         c.draw(point -- foot, color="red", linewidth="very thick")
         c.draw(Point(0, 0) -- foot, color="blue", linewidth="very thick")
         c.draw(Point(0, 0) -- point, linewidth="semithick")
-        c.node(r"$\sin\theta$", at=between(point, foot) + Point(0.05, 0), anchor="west",
+        # Low along the line, where the circle leaves room beside it
+        c.node(r"$\sin\theta$", at=between(point, foot, 0.7) + Point(0.03, 0), anchor="west",
                color="red", fontsize=9)
         c.node(r"$\cos\theta$", at=between(Point(0, 0), foot) + Point(0, -0.05), anchor="north",
                color="blue", fontsize=9)
         c.draw(point.circle(0.04), fill="black")
 
-        # \foreach \x in {-1, 1} \node[below left] at (\x,0) {\x};
-        for x in [-1, 1]:
-            c.node(f"{x}", at=(x, 0), anchor="north east", fontsize=8)
-            c.node(f"{x}", at=(0, x), anchor="north east", fontsize=8)
+        # \node[below left] at (-1,0) {-1}; ...: outside the circle, which
+        # crosses the axes there
+        for v in [-1, 1]:
+            c.node(f"{v}", at=(v, 0), anchor="north east" if v < 0 else "north west",
+                   fontsize=8)
+            c.node(f"{v}", at=(0, v), anchor="north east" if v < 0 else "south east",
+                   fontsize=8)
 # fmt: on
 
 

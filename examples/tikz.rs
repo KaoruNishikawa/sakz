@@ -79,21 +79,24 @@ fn automaton(drawing: &mut Drawing) -> sakz::Result<()> {
         .arrows(edge);
     drawing.add_path(path);
 
-    // \draw[edge] (q0) to[bend left=30] node[above] {a} (q1); ...
-    for (a, b, text, angle, below) in [
-        (q0, q1, "a", 30.0, 0.35),
-        (q1, q2, "b", 30.0, 0.35),
-        (q2, q1, "a", 30.0, -0.65),
-        (q2, q0, "b", 60.0, -1.95),
+    // \draw[edge] (q0) to[bend left=30] node[midway, above] {a} (q1); ...
+    for (a, b, text, angle) in [
+        (q0, q1, "a", 30.0),
+        (q1, q2, "b", 30.0),
+        (q2, q1, "a", 30.0),
+        (q2, q0, "b", 60.0),
     ] {
-        let mut path = bend(a, b, angle, unit);
-        path.stroke(semithick).arrows(edge);
+        let curve = bend(a, b, angle, unit);
+        let mut path = DrawPath::new();
+        path.move_to(curve[0])
+            .curve_to(curve[1], curve[2], curve[3])
+            .stroke(semithick)
+            .arrows(edge);
         drawing.add_path(path);
-        let mut label = Node::new(
-            text,
-            shift(midpoint(a.center(unit), b.center(unit)), (0.0, below)),
-        );
-        label.anchor(if below > 0.0 {
+        // NOTE: Bent left, a curve rightward passes above the states, and
+        // one leftward below them
+        let mut label = Node::new(text, middle(curve));
+        label.anchor(if b.center(unit).0 > a.center(unit).0 {
             Anchor::South
         } else {
             Anchor::North
@@ -131,10 +134,10 @@ fn automaton(drawing: &mut Drawing) -> sakz::Result<()> {
 
 /// sin and cos of an angle on the unit circle.
 fn unit_circle(drawing: &mut Drawing) -> sakz::Result<()> {
-    let theta: f64 = 50.0;
-    // \begin{scope}[shift={(10,0)}, scale=1.6]: Rust has no scopes, so this
+    let theta: f64 = 60.0;
+    // \begin{scope}[shift={(10,0)}, scale=2]: Rust has no scopes, so this
     // places each point, and lengths are scaled by hand
-    let scale = 1.6;
+    let scale = 2.0;
     let at = |(x, y): Point| (10.0 + scale * x, scale * y);
     let stroke = |color: &str, width: f64| -> sakz::Result<Stroke> {
         Ok(Stroke {
@@ -174,7 +177,7 @@ fn unit_circle(drawing: &mut Drawing) -> sakz::Result<()> {
     drawing.add_path(unit_circle);
 
     // \filldraw[fill=green!20, draw=green!50!black]
-    //     (0,0) -- (3mm,0) arc (0:50:3mm) -- cycle;
+    //     (0,0) -- (3mm,0) arc (0:60:3mm) -- cycle;
     let mut wedge = DrawPath::new();
     wedge.move_to(at((0.0, 0.0))).line_to(at((0.3, 0.0)));
     arc(&mut wedge, at((0.0, 0.0)), 0.3 * scale, 0.0, theta);
@@ -187,7 +190,7 @@ fn unit_circle(drawing: &mut Drawing) -> sakz::Result<()> {
     label.fontsize(9.0);
     drawing.add_node(label);
 
-    // \draw[red, very thick] (50:1) -- (cos 50, 0); ...
+    // \draw[red, very thick] (60:1) -- (60:1 |- 0,0); ...
     let point = polar(theta, 1.0);
     let foot = (theta.to_radians().cos(), 0.0);
     for (from, to, color, width) in [
@@ -201,10 +204,11 @@ fn unit_circle(drawing: &mut Drawing) -> sakz::Result<()> {
             .stroke(stroke(color, width)?);
         drawing.add_path(line);
     }
+    // NOTE: sin is low along its line, where the circle leaves room beside it
     for (text, place, anchor, color) in [
         (
             r"$\sin\theta$",
-            shift(midpoint(point, foot), (0.05, 0.0)),
+            shift(lerp(point, foot, 0.7), (0.03, 0.0)),
             Anchor::West,
             "red",
         ),
@@ -226,11 +230,17 @@ fn unit_circle(drawing: &mut Drawing) -> sakz::Result<()> {
     dot.fill(Color::BLACK);
     drawing.add_path(dot);
 
-    // \foreach \x in {-1, 1} \node[below left] at (\x,0) {\x}; ...
+    // \node[below left] at (-1,0) {-1}; ...: outside the circle, which
+    // crosses the axes there
     for v in [-1.0, 1.0] {
-        for place in [(v, 0.0), (0.0, v)] {
+        let (x_anchor, y_anchor) = if v < 0.0 {
+            (Anchor::NorthEast, Anchor::NorthEast)
+        } else {
+            (Anchor::NorthWest, Anchor::SouthEast)
+        };
+        for (place, anchor) in [((v, 0.0), x_anchor), ((0.0, v), y_anchor)] {
             let mut label = Node::new(format!("{v}"), at(place));
-            label.anchor(Anchor::NorthEast).fontsize(8.0);
+            label.anchor(anchor).fontsize(8.0);
             drawing.add_node(label);
         }
     }
@@ -244,7 +254,21 @@ fn shift(p: Point, delta: Point) -> Point {
 
 /// The point halfway between `a` and `b`, as TikZ's `($(a)!0.5!(b)$)`.
 fn midpoint(a: Point, b: Point) -> Point {
-    ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+    lerp(a, b, 0.5)
+}
+
+/// The point `t` of the way from `a` to `b`, as TikZ's `($(a)!t!(b)$)`.
+fn lerp(a: Point, b: Point, t: f64) -> Point {
+    (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
+}
+
+/// The middle of a Bézier curve through `[start, control, control, end]`:
+/// where TikZ puts a node `midway` along it.
+fn middle([p0, p1, p2, p3]: [Point; 4]) -> Point {
+    (
+        (p0.0 + 3.0 * (p1.0 + p2.0) + p3.0) / 8.0,
+        (p0.1 + 3.0 * (p1.1 + p2.1) + p3.1) / 8.0,
+    )
 }
 
 /// The point at `degrees` and `radius` from the origin, as TikZ's
@@ -284,20 +308,20 @@ fn arc(path: &mut DrawPath, center: Point, radius: f64, start: f64, end: f64) {
     }
 }
 
-/// A curve from node `a` to node `b`, leaving `angle` degrees to the left of
-/// the straight line, as TikZ's `(a) to[bend left=angle] (b)`. It starts and
-/// ends on the borders of the nodes.
-fn bend(a: &Node, b: &Node, angle: f64, unit: f64) -> DrawPath {
+/// A Bézier curve from node `a` to node `b`, as its start, controls and end,
+/// leaving `angle` degrees to the left of the straight line, as TikZ's
+/// `(a) to[bend left=angle] (b)`. It starts and ends on the borders of the
+/// nodes.
+fn bend(a: &Node, b: &Node, angle: f64, unit: f64) -> [Point; 4] {
     let (from, to) = (a.center(unit), b.center(unit));
     let direction = (to.1 - from.1).atan2(to.0 - from.0).to_degrees();
     let (out, into) = (direction + angle, direction + 180.0 - angle);
     let (start, end) = (a.border_at(out, unit), b.border_at(into, unit));
     let reach = BEND_CONTROL * (end.0 - start.0).hypot(end.1 - start.1);
-    let mut path = DrawPath::new();
-    path.move_to(start).curve_to(
+    [
+        start,
         shift(start, polar(out, reach)),
         shift(end, polar(into, reach)),
         end,
-    );
-    path
+    ]
 }
