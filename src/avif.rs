@@ -1,6 +1,9 @@
 //! AVIF output: frames encoded as AV1 with rav1e, in an AVIF file holding
 //! one image, or an image sequence that loops.
 
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::thread;
 
 use rav1e::prelude::{
@@ -38,7 +41,8 @@ pub(crate) type RenderFrame<'a> = dyn Fn(usize) -> Result<Vec<u8>> + Sync + 'a;
 /// sequence that loops forever. Transparent pixels are blended over white,
 /// as the file has no alpha.
 ///
-/// Frames are rendered in parallel, a batch at a time, as they are encoded.
+/// Frames are rendered and converted to YUV on threads of their own, ahead
+/// of the encoder, which takes them in order.
 pub(crate) fn encode(
     width: u32,
     height: u32,
@@ -48,25 +52,45 @@ pub(crate) fn encode(
 ) -> Result<Vec<u8>> {
     let frames = frames.max(1);
     let still = frames == 1;
+    let (width_px, height_px) = (width as usize, height as usize);
     let mut context = encoder(width, height, frames, still)?;
-    let workers = thread::available_parallelism().map_or(1, |n| n.get());
+    let workers = thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(frames);
     let mut samples = Vec::with_capacity(frames);
-    for start in (0..frames).step_by(workers) {
-        let batch: Vec<Result<Vec<u8>>> = thread::scope(|scope| {
-            let handles: Vec<_> = (start..(start + workers).min(frames))
-                .map(|k| scope.spawn(move || render(k)))
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| handle.join().expect("rendering a frame panicked"))
-                .collect()
-        });
-        for rgba in batch {
-            let frame = yuv_frame(&context, &rgba?, width as usize, height as usize);
-            context.send_frame(frame).map_err(encode_error)?;
-            receive(&mut context, &mut samples)?;
+    let next = AtomicUsize::new(0);
+    thread::scope(|scope| -> Result<()> {
+        // NOTE: Bounded, so that rendering keeps only a few frames ahead
+        let (sender, receiver) = mpsc::sync_channel(workers);
+        for _ in 0..workers {
+            let (next, sender) = (&next, sender.clone());
+            scope.spawn(move || loop {
+                let k = next.fetch_add(1, Ordering::Relaxed);
+                if k >= frames {
+                    break;
+                }
+                let planes = render(k).map(|rgba| Planes::of(&rgba, width_px, height_px));
+                // NOTE: The encoder stops taking frames on an error
+                if sender.send((k, planes)).is_err() {
+                    break;
+                }
+            });
         }
-    }
+        drop(sender);
+        let mut early = BTreeMap::new();
+        let mut expected = 0;
+        for (k, planes) in receiver {
+            early.insert(k, planes);
+            while let Some(planes) = early.remove(&expected) {
+                context
+                    .send_frame(planes?.frame(&context))
+                    .map_err(encode_error)?;
+                receive(&mut context, &mut samples)?;
+                expected += 1;
+            }
+        }
+        Ok(())
+    })?;
     context.flush();
     receive(&mut context, &mut samples)?;
     if samples.len() != frames {
@@ -168,32 +192,52 @@ fn without_temporal_delimiters(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// The frame of `rgba` pixels in the colors of [`COLOR`], with chroma at
-/// half the resolution, averaged over the pixels it covers.
-fn yuv_frame(context: &Context<u8>, rgba: &[u8], width: usize, height: usize) -> Frame<u8> {
-    let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
-    let mut luma = vec![0u8; width * height];
-    let mut sums = vec![[0f32; 3]; chroma_width * chroma_height];
-    let (pixels, _) = rgba.as_chunks::<4>();
-    for (i, &[r, g, b, a]) in pixels.iter().enumerate() {
-        let alpha = a as f32 / 255.0;
-        let [r, g, b] = [r, g, b].map(|c| c as f32 * alpha + 255.0 * (1.0 - alpha));
-        luma[i] = (0.299 * r + 0.587 * g + 0.114 * b).round() as u8;
-        let sum = &mut sums[(i / width / 2) * chroma_width + (i % width) / 2];
-        sum[0] += -0.168_736 * r - 0.331_264 * g + 0.5 * b;
-        sum[1] += 0.5 * r - 0.418_688 * g - 0.081_312 * b;
-        sum[2] += 1.0;
+/// A frame in the colors of [`COLOR`], with chroma at half the resolution.
+struct Planes {
+    width: usize,
+    luma: Vec<u8>,
+    blue: Vec<u8>,
+    red: Vec<u8>,
+}
+
+impl Planes {
+    /// The planes of `rgba` pixels, with chroma averaged over the pixels it
+    /// covers.
+    fn of(rgba: &[u8], width: usize, height: usize) -> Self {
+        let (chroma_width, chroma_height) = (width.div_ceil(2), height.div_ceil(2));
+        let mut luma = vec![0u8; width * height];
+        let mut sums = vec![[0f32; 3]; chroma_width * chroma_height];
+        let (pixels, _) = rgba.as_chunks::<4>();
+        for (i, &[r, g, b, a]) in pixels.iter().enumerate() {
+            let alpha = a as f32 / 255.0;
+            let [r, g, b] = [r, g, b].map(|c| c as f32 * alpha + 255.0 * (1.0 - alpha));
+            luma[i] = (0.299 * r + 0.587 * g + 0.114 * b).round() as u8;
+            let sum = &mut sums[(i / width / 2) * chroma_width + (i % width) / 2];
+            sum[0] += -0.168_736 * r - 0.331_264 * g + 0.5 * b;
+            sum[1] += 0.5 * r - 0.418_688 * g - 0.081_312 * b;
+            sum[2] += 1.0;
+        }
+        let chroma = |k: usize| -> Vec<u8> {
+            sums.iter()
+                .map(|sum| (sum[k] / sum[2] + 128.0).round().clamp(0.0, 255.0) as u8)
+                .collect()
+        };
+        Self {
+            width,
+            luma,
+            blue: chroma(0),
+            red: chroma(1),
+        }
     }
-    let chroma = |k: usize| -> Vec<u8> {
-        sums.iter()
-            .map(|sum| (sum[k] / sum[2] + 128.0).round().clamp(0.0, 255.0) as u8)
-            .collect()
-    };
-    let mut frame = context.new_frame();
-    frame.planes[0].copy_from_raw_u8(&luma, width, 1);
-    frame.planes[1].copy_from_raw_u8(&chroma(0), chroma_width, 1);
-    frame.planes[2].copy_from_raw_u8(&chroma(1), chroma_width, 1);
-    frame
+
+    /// The frame of the encoder of `context`.
+    fn frame(&self, context: &Context<u8>) -> Frame<u8> {
+        let mut frame = context.new_frame();
+        frame.planes[0].copy_from_raw_u8(&self.luma, self.width, 1);
+        frame.planes[1].copy_from_raw_u8(&self.blue, self.width.div_ceil(2), 1);
+        frame.planes[2].copy_from_raw_u8(&self.red, self.width.div_ceil(2), 1);
+        frame
+    }
 }
 
 /// A box of the ISO base media file format, which AVIF files are made of.
