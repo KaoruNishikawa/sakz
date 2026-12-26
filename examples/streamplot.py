@@ -1,7 +1,7 @@
-"""Vector fields with the Python API: the same figure as `vector_field.rs`.
+"""Stream plots with the Python API: the same figure as `streamplot.rs`.
 
-The 3D plots turn slowly when the SVG output is opened in a browser, or
-the AVIF output is shown. Run with `uv run python examples/vector_field.py`.
+The 3D plot turns slowly when the SVG output is opened in a browser, or the
+AVIF output is shown. Run with `uv run python examples/streamplot.py`.
 """
 
 from __future__ import annotations
@@ -37,15 +37,8 @@ def swirl(
 
 
 def main() -> None:
-    fig, axs = sakz.subplots(2, 2, size=(12, 10))
-    (arrows, lines), (arrows3d, lines3d) = axs
-    fig.set_title("sakz vector fields", fontsize=16)
-
-    # An arrow at each point of a grid, colored by speed
-    x, y = np.meshgrid(np.linspace(-3, 3, 21), np.linspace(-2, 2, 15))
-    fig.colorbar(arrows.quiver(x, y, *flow(x, y), colormap="viridis"), label="speed")
-    arrows.set_aspect("equal")
-    arrows.set_title("Arrows on a grid")
+    fig, (lines, lines3d) = sakz.subplots(1, 2, size=(12, 5))
+    fig.set_title("sakz stream plots", fontsize=16)
 
     # u and v have a row for each y, with a value for each x
     x, y = np.linspace(-3, 3, 90), np.linspace(-2, 2, 60)
@@ -56,11 +49,6 @@ def main() -> None:
 
     # With "ij" indexing and the axes in the order z, y, x, the arrays have a
     # layer for each z, a row in it for each y, and a value in the row for each x
-    grid = np.linspace(-1, 1, 5)
-    zs, ys, xs = np.meshgrid(np.linspace(-1, 1, 3), grid, grid, indexing="ij")
-    arrows3d.quiver(xs, ys, zs, *swirl(xs, ys, zs), colormap="viridis")
-    arrows3d.set_title("Arrows in 3D")
-
     grid = np.linspace(-1, 1, 17)
     zs, ys, xs = np.meshgrid(grid, grid, grid, indexing="ij")
     lines3d.streamplot(grid, grid, grid, *swirl(xs, ys, zs), colormap="plasma")
@@ -68,7 +56,7 @@ def main() -> None:
 
     OUTPUT.mkdir(exist_ok=True)
     for suffix in ["svg", "png", "avif"]:
-        fig.save(OUTPUT / f"vector_field_py.{suffix}")
+        fig.save(OUTPUT / f"streamplot_py.{suffix}")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
-//! Vector fields: arrows at points, and lines that follow the field, in 2D
-//! and 3D. The 3D plots turn slowly when the SVG output is opened in a
-//! browser, or the AVIF output is shown. Run with
-//! `cargo run --example vector_field`.
+//! Quiver plots: an arrow along a vector at each point, in 2D and 3D. The
+//! 3D plot turns slowly when the SVG output is opened in a browser, or the
+//! AVIF output is shown. Run with `cargo run --example quiver`.
 
 use sakz::prelude::*;
 
@@ -32,9 +31,9 @@ fn linspace(start: f64, stop: f64, n: usize) -> Vec<f64> {
 
 fn main() -> sakz::Result<()> {
     let mut fig = Figure::new();
-    fig.set_size_inches(12.0, 10.0);
-    fig.set_title("sakz vector fields").fontsize(16.0);
-    let axes = fig.subplots(2, 2);
+    fig.set_size_inches(12.0, 5.0);
+    fig.set_title("sakz quiver plots").fontsize(16.0);
+    let axes = fig.subplots(1, 2);
 
     // NOTE: An arrow at each point of a grid, colored by speed
     let ax = &mut axes[0];
@@ -53,28 +52,7 @@ fn main() -> sakz::Result<()> {
     ax.set_aspect(Aspect::Equal);
     ax.set_title("Arrows on a grid");
 
-    // NOTE: u and v have a row for each y, with a value for each x
     let ax = &mut axes[1];
-    let x = linspace(-3.0, 3.0, 90);
-    let y = linspace(-2.0, 2.0, 60);
-    let field: Vec<Vec<(f64, f64)>> = y
-        .iter()
-        .map(|&y| x.iter().map(|&x| flow(x, y)).collect())
-        .collect();
-    let u: Vec<Vec<f64>> = field
-        .iter()
-        .map(|row| row.iter().map(|f| f.0).collect())
-        .collect();
-    let v: Vec<Vec<f64>> = field
-        .iter()
-        .map(|row| row.iter().map(|f| f.1).collect())
-        .collect();
-    ax.streamplot(x, y, u, v).density(1.2).colormap("plasma");
-    ax.colorbar(0).set_label("speed");
-    ax.set_aspect(Aspect::Equal);
-    ax.set_title("Lines that follow the flow");
-
-    let ax = &mut axes[2];
     let (mut x, mut y, mut z) = (Vec::new(), Vec::new(), Vec::new());
     let (mut u, mut v, mut w) = (Vec::new(), Vec::new(), Vec::new());
     for &pz in &linspace(-1.0, 1.0, 3) {
@@ -93,27 +71,9 @@ fn main() -> sakz::Result<()> {
     ax.quiver3d(x, y, z, u, v, w).colormap("viridis");
     ax.set_title("Arrows in 3D");
 
-    // NOTE: u, v and w have a layer for each z, a row in it for each y, and
-    // a value in the row for each x
-    let ax = &mut axes[3];
-    let grid = linspace(-1.0, 1.0, 17);
-    let layers = |component: fn((f64, f64, f64)) -> f64| -> Vec<Vec<Vec<f64>>> {
-        grid.iter()
-            .map(|&z| {
-                grid.iter()
-                    .map(|&y| grid.iter().map(|&x| component(swirl(x, y, z))).collect())
-                    .collect()
-            })
-            .collect()
-    };
-    let (u, v, w) = (layers(|f| f.0), layers(|f| f.1), layers(|f| f.2));
-    ax.streamplot3d(grid.clone(), grid.clone(), grid, u, v, w)
-        .colormap("plasma");
-    ax.set_title("Lines that follow the flow in 3D");
-
     std::fs::create_dir_all("examples/output")?;
-    fig.save("examples/output/vector_field.svg")?;
-    fig.save("examples/output/vector_field.png")?;
-    fig.save("examples/output/vector_field.avif")?;
+    fig.save("examples/output/quiver.svg")?;
+    fig.save("examples/output/quiver.png")?;
+    fig.save("examples/output/quiver.avif")?;
     Ok(())
 }
