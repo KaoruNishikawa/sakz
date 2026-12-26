@@ -50,7 +50,7 @@ def main() -> None:
     bars = grid.bar3d(x, y, z, width=0.7, depth=0.7, colormap="viridis")
     fig.colorbar(bars, label="height")
     grid.set_title("3D bars over a grid")
-    grid.set_label(x="x", y="y", z="z")
+    grid.set_label(x="$x$", y="$y$", z="$z$")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "bar_py.svg")

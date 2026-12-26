@@ -67,12 +67,12 @@ def main() -> None:
     bars = joint.histogram(x, y, bins=12, x_range=(-3, 3), y_range=(-3, 3), colormap="viridis")
     fig.colorbar(bars, label="count")
     joint.set_title("3D histogram of two variables")
-    joint.set_label(x="x", y="y")
+    joint.set_label(x="$x$", y="$y$")
 
     # Bins set along each axis on its own, as a fraction of all
     apart.histogram(before, after, x_bins=6, y_bins=[150, 170, 175, 180, 200],
                     statistic="fraction", size=1, color="tab:orange", edgecolor="black")
-    apart.set_title("Bins set along x and y apart")
+    apart.set_title("Bins set along $x$ and $y$ apart")
     apart.set_label(x="before [cm]", y="after [cm]", z="fraction")
 
     OUTPUT.mkdir(exist_ok=True)

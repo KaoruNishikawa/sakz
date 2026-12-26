@@ -31,8 +31,8 @@ fn main() -> sakz::Result<()> {
         .size(16.0)
         .marker("s");
     ax.set_title("Cycled colors and a legend");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
     ax.grid(true);
     ax.legend();
 
@@ -42,11 +42,11 @@ fn main() -> sakz::Result<()> {
         .map(|e| 10f64.powf(e - 1.0))
         .collect();
     let y: Vec<f64> = x.iter().map(|v| v * v * 1e4).collect();
-    ax.scatter(x, y).label("y = 10⁴x²").marker("x");
+    ax.scatter(x, y).label("$y = 10^4 x^2$").marker("x");
     ax.axis(AxisName::X).set_scale(Scale::Log);
     ax.axis(AxisName::Y).set_scale(Scale::Log);
     ax.set_title("Log scales");
-    ax.axis(AxisName::X).set_label("x");
+    ax.axis(AxisName::X).set_label("$x$");
     ax.legend().location(LegendLocation::UpperLeft);
 
     let ax = &mut axes[2];
@@ -97,9 +97,9 @@ fn main() -> sakz::Result<()> {
         .size(20.0)
         .edgecolor("none");
     ax.set_title("A 3D helix, colored by height");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
-    ax.axis(AxisName::Z).set_label("z");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
+    ax.axis(AxisName::Z).set_label("$z$");
     ax.colorbar(0).set_label("height");
 
     let ax = &mut axes[5];

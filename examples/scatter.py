@@ -31,15 +31,15 @@ def main() -> None:
     cycle.scatter(uniform(100, 10), uniform(100, 10), label="first")
     cycle.scatter(uniform(100, 10), uniform(100, 10), size=16, marker="s", label="second")
     cycle.set_title("Cycled colors and a legend")
-    cycle.set_label(x="x", y="y")
+    cycle.set_label(x="$x$", y="$y$")
     cycle.grid()
     cycle.legend()
 
     x = [10 ** (e - 1) for e in uniform(200, 4)]
-    log.scatter(x, [v * v * 1e4 for v in x], marker="x", label="y = 10⁴x²")
+    log.scatter(x, [v * v * 1e4 for v in x], marker="x", label="$y = 10^4 x^2$")
     log.set_scale(x="log", y="log")
     log.set_title("Log scales")
-    log.set_label(x="x")
+    log.set_label(x="$x$")
     log.legend(location="upper left")
 
     # Numbers as `c` are mapped to colors through the colormap
@@ -78,7 +78,7 @@ def main() -> None:
     )
     fig.colorbar(sc, label="height")
     helix.set_title("A 3D helix, colored by height")
-    helix.set_label(x="x", y="y", z="z")
+    helix.set_label(x="$x$", y="$y$", z="$z$")
 
     for center, label in [(2, "near"), (6, "far")]:
         x, y, z = ([v + center for v in uniform(60, 2)] for _ in range(3))

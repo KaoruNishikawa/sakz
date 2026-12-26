@@ -41,7 +41,7 @@ def main() -> None:
     crossing.set_title("Two meshes that cross")
 
     for ax in (wireframe, thin, crossing):
-        ax.set_label(x="x", y="y", z="z")
+        ax.set_label(x="$x$", y="$y$", z="$z$")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "mesh_py.svg")

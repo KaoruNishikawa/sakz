@@ -80,9 +80,9 @@ fn main() -> sakz::Result<()> {
     ax.bar3d(x, y, z).width(0.7).depth(0.7).colormap("viridis");
     ax.colorbar(0).set_label("height");
     ax.set_title("3D bars over a grid");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
-    ax.axis(AxisName::Z).set_label("z");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
+    ax.axis(AxisName::Z).set_label("$z$");
 
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/bar.svg")?;

@@ -121,8 +121,8 @@ fn main() -> sakz::Result<()> {
         .colormap("viridis");
     ax.colorbar(0).set_label("count");
     ax.set_title("3D histogram of two variables");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
 
     // NOTE: Bins set along each axis on its own, as a fraction of all
     let ax = &mut axes[5];
@@ -133,7 +133,7 @@ fn main() -> sakz::Result<()> {
         .size(1.0)
         .color("tab:orange")
         .edgecolor("black");
-    ax.set_title("Bins set along x and y apart");
+    ax.set_title("Bins set along $x$ and $y$ apart");
     ax.axis(AxisName::X).set_label("before [cm]");
     ax.axis(AxisName::Y).set_label("after [cm]");
     ax.axis(AxisName::Z).set_label("fraction");

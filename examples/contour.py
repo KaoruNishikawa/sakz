@@ -54,7 +54,7 @@ def main() -> None:
     holed.set_title("Missing values leave a hole")
 
     lifted.contour3d(x, y, values, levels=12, colormap="viridis")
-    lifted.set_label(x="x", y="y", z="height")
+    lifted.set_label(x="$x$", y="$y$", z="height")
     lifted.set_title("Lines lifted to their levels")
 
     OUTPUT.mkdir(exist_ok=True)

@@ -95,8 +95,8 @@ fn main() -> sakz::Result<()> {
         })
         .collect();
     ax.boxplot3d(x, y, datasets).color("orange");
-    ax.axis(AxisName::X).set_label("x");
-    ax.axis(AxisName::Y).set_label("y");
+    ax.axis(AxisName::X).set_label("$x$");
+    ax.axis(AxisName::Y).set_label("$y$");
     ax.axis(AxisName::Z).set_label("value");
     ax.set_title("3D boxes over a grid");
 

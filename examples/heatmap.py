@@ -60,7 +60,7 @@ def main() -> None:
     fig.colorbar(cells, label="density")
     shell.set_title("Only the cells above 0.3")
     for ax in (cube, shell):
-        ax.set_label(x="x", y="y", z="z")
+        ax.set_label(x="$x$", y="$y$", z="$z$")
 
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "heatmap_py.svg")
