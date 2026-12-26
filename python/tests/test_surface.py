@@ -17,9 +17,7 @@ def ax(fig_ax):
 
 
 def faces(svg: str) -> list[str]:
-    # NOTE: Faces of the quarters of the turn not seen first have no place
-    # before their animations start
-    return re.findall(r'<path(?: d="[^"]*")? fill="[^"]*"[^>]*>', svg)
+    return re.findall(r'<path d="[^"]*" fill="[^"]*"[^>]*>', svg)
 
 
 #: A peak of 4 in the middle of a 3 by 3 grid.
@@ -37,15 +35,16 @@ class TestSurface:
         fig, ax = fig_ax
         ax.surface(np.array(PEAK, dtype=float))
         svg = fig.to_svg()
-        assert len(faces(svg)) == 4 * 4
-        assert svg.count('attributeName="visibility"') == 4
+        # NOTE: Faces seen in more than one quarter are written once
+        assert svg.count("<use") >= 4
+        assert svg.count('class="szq"') >= 4
 
     def test_draws_one_frame_without_animation(self, fig_ax):
         fig, ax = fig_ax
         ax.surface(PEAK, animate=False)
         svg = fig.to_svg()
         assert len(faces(svg)) == 4
-        assert "<animate" not in svg
+        assert 'class="szv"' not in svg
 
     def test_leaves_out_faces_with_nan(self, fig_ax):
         fig, ax = fig_ax

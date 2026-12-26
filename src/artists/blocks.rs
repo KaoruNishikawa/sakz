@@ -9,10 +9,8 @@ use std::fmt::Write;
 use svg::node::element::Group;
 use svg::node::Blob;
 
-use super::{
-    paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext, Run, Target,
-};
-use crate::projection::{Camera, Point3, Projection3D, Turn};
+use super::{paint, px, tidy_runs, write_compact_d, write_paint, Precision, RenderContext, Target};
+use crate::projection::{Camera, Point3, Projection3D};
 use crate::spin::{self, Cut, Spin};
 use crate::style::{Color, Dash};
 
@@ -68,9 +66,8 @@ pub(crate) fn render_faces(
     seen: &dyn Fn(Facing) -> Vec<Face>,
     group: Group,
 ) -> Group {
-    match (ctx.target, projection.turn(), projection.spin()) {
-        (Target::Vector, Some(turn), _) => render_turning(projection, &turn, seen, group),
-        (Target::Vector, None, Some(spin)) => {
+    match (ctx.target, projection.spin()) {
+        (Target::Vector, Some(spin)) => {
             render_spinning(ctx, projection, &spin, seen, spin::restyle(group))
         }
         _ => render_still(projection, seen, group),
@@ -125,60 +122,15 @@ fn render_still(
     let camera = projection.camera();
     let mut out = String::new();
     for face in seen(facing) {
-        write_face(&mut out, Some(&camera), &face, |_, _| {});
+        write_face(&mut out, &camera, &face);
     }
     group.add(Blob::new(out))
 }
 
-/// The faces turning with the view. Which faces are seen, and the order they
-/// are drawn in, change only when the view turns past an axis, so there is a
-/// group of faces for each of the four quarters of the turn, shown only while
-/// the view is in it.
-fn render_turning(
-    projection: &Projection3D,
-    turn: &Turn,
-    seen: &dyn Fn(Facing) -> Vec<Face>,
-    mut group: Group,
-) -> Group {
-    let frames = turn.frames();
-    let camera = projection.camera();
-    let elevation = projection.view.elevation;
-    // NOTE: What is seen between a frame and the next, from the middle
-    let facings: Vec<Facing> = (0..frames)
-        .map(|k| Facing::at(turn.azimuth_at(k as f64 + 0.5), elevation))
-        .collect();
-    let mut distinct: Vec<Facing> = Vec::new();
-    for facing in &facings {
-        if !distinct.contains(facing) {
-            distinct.push(*facing);
-        }
-    }
-
-    for facing in distinct {
-        let visible: Vec<bool> = facings.iter().map(|f| *f == facing).collect();
-        // NOTE: The faces only need to move right while they are seen, and
-        // need no place before the first frame they are seen in
-        let moving = turn.frames_seen(&visible);
-        let mut out = String::new();
-        for face in seen(facing) {
-            let still = visible[0].then_some(&camera);
-            write_face(&mut out, still, &face, |out, runs| {
-                turn.write_polyline(out, runs, &moving);
-            });
-        }
-        group = group.add(
-            Group::new()
-                .set("visibility", if visible[0] { "visible" } else { "hidden" })
-                .add(turn.visibility(&visible))
-                .add(Blob::new(out)),
-        );
-    }
-    group
-}
-
-/// The faces turning with the view, drawn with CSS: as with SMIL, there is
-/// a group of faces for each quarter of the turn, shown only while the view
-/// is in it. A face seen in more than one quarter is written once, and
+/// The faces turning with the view, drawn with CSS. Which faces are seen,
+/// and the order they are drawn in, change only when the view turns past an
+/// axis, so there is a group of faces for each quarter of the turn, shown
+/// only while the view is in it. A face seen in more than one quarter is written once, and
 /// shown in each with `<use>`.
 fn render_spinning(
     ctx: &RenderContext,
@@ -304,28 +256,19 @@ fn faces(blocks: &[Block], facing: Facing, shade: bool) -> Vec<Face> {
         .collect()
 }
 
-/// Write `face` as seen by `camera`, as markup, or with no place without
-/// one; `animation` writes the elements animating it, given its runs.
-fn write_face(
-    out: &mut String,
-    camera: Option<&Camera>,
-    face: &Face,
-    animation: impl FnOnce(&mut String, &[Run<Point3>]),
-) {
+/// Write `face` as seen by `camera`, as markup.
+fn write_face(out: &mut String, camera: &Camera, face: &Face) {
     // NOTE: Runs of lines may go on from one another, but runs of a fill
     // are each closed on their own
     let runs = tidy_runs(&face.runs, matches!(face.paint, Paint::Line { .. }));
-    out.push_str("<path");
-    if let Some(camera) = camera {
-        out.push_str(r#" d=""#);
-        write_compact_d(
-            out,
-            runs.iter()
-                .map(|run| (run.closed, run.points.iter().map(|u| camera.project(*u)))),
-            Precision::Hundredths,
-        );
-        out.push('"');
-    }
+    out.push_str(r#"<path d=""#);
+    write_compact_d(
+        out,
+        runs.iter()
+            .map(|run| (run.closed, run.points.iter().map(|u| camera.project(*u)))),
+        Precision::Hundredths,
+    );
+    out.push('"');
     match face.paint {
         Paint::Fill => write_paint(out, "fill", face.color),
         Paint::Sealed => {
@@ -341,9 +284,7 @@ fn write_face(
             }
         }
     }
-    out.push('>');
-    animation(out, &runs);
-    out.push_str("</path>");
+    out.push_str("/>");
 }
 
 /// Which side of the unit box the viewer is on along each axis: `true` for

@@ -1,6 +1,7 @@
 //! Surfaces: a shaded surface, one colored by height, one with a mesh over
 //! it, and one with contour lines on it. They turn slowly when the SVG
-//! output is opened in a browser. Run with `cargo run --example surface`.
+//! output is opened in a browser, and in the AVIF output, an animated image.
+//! Run with `cargo run --release --example surface`.
 
 use sakz::prelude::*;
 
@@ -31,9 +32,6 @@ fn main() -> sakz::Result<()> {
 
     let mut fig = Figure::new();
     fig.set_size_inches(12.0, 9.0);
-    // NOTE: Turning with CSS makes the SVG a fraction of the size, for
-    // Chromium and Firefox browsers
-    fig.set_animation(Animation::Css);
     fig.set_title("sakz surfaces").fontsize(16.0);
     let axes = fig.subplots(2, 2);
 
@@ -84,5 +82,6 @@ fn main() -> sakz::Result<()> {
     std::fs::create_dir_all("examples/output")?;
     fig.save("examples/output/surface.svg")?;
     fig.save("examples/output/surface.png")?;
+    fig.save("examples/output/surface.avif")?;
     Ok(())
 }

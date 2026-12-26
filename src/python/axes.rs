@@ -1991,9 +1991,10 @@ impl PyAxes {
         })
     }
 
-    /// How 3D axes turn in SVG output: a turn every `period` seconds, or
-    /// still with `None`. Negative periods turn clockwise.
-    #[pyo3(signature = (period=12.0, *, frames=72))]
+    /// How 3D axes turn in SVG and AVIF output: a turn every `period`
+    /// seconds, or still with `None`. Negative periods turn clockwise. AVIF
+    /// output shows `frames` frames per turn.
+    #[pyo3(signature = (period=12.0, *, frames=120))]
     fn set_rotation(&self, py: Python<'_>, period: Option<f64>, frames: usize) -> PyResult<()> {
         let rotation = match period {
             None => None,

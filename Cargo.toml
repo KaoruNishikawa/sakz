@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "webp"] }
 latex-rust = "3"
 pyo3 = { version = "0.30.1", features = ["abi3-py311", "extension-module"], optional = true }
+rav1e = { version = "0.8.1", default-features = false, features = ["threading"] }
 resvg = "0.45"
 svg = "0.18.0"
 svg2pdf = "0.13"
@@ -28,3 +29,8 @@ rand = "0.8.5"
 [features]
 # Python bindings, built by maturin
 python = ["dep:pyo3"]
+
+# NOTE: The assembly of rav1e encodes AVIF a few times as fast; on aarch64 it
+# builds with the C compiler, where x86 would need NASM
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+rav1e = { version = "0.8.1", default-features = false, features = ["threading", "asm"] }

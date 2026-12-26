@@ -324,21 +324,11 @@ pub(crate) fn baseline_offset(vertical_alignment: VerticalAlignment, size: f64) 
 /// Draw text. `size` is the font size in pixels.
 ///
 /// Plain text is an SVG `text` element, and math a nested `svg` element of
-/// glyph outlines; both are placed by their `x` and `y`, which are
-/// [`position_offset`] away from the placement.
+/// glyph outlines; both are placed by their `x` and `y`.
 pub(crate) fn draw(text: &RichText, size: f64, color: Color, bold: bool, at: Placement) -> Element {
     match text.typeset(size, color, bold) {
         Some(image) => draw_math(&image, color, at),
         None => draw_spans(text, size, color, bold, at).into(),
-    }
-}
-
-/// How far the `x` and `y` of the element [`draw`] makes are from where the
-/// text is placed.
-pub(crate) fn position_offset(text: &RichText, size: f64, bold: bool, at: Placement) -> (f64, f64) {
-    match text.typeset(size, Color::BLACK, bold) {
-        Some(image) => math_offset(&image, at),
-        None => (0.0, baseline_offset(at.vertical_alignment, size)),
     }
 }
 
@@ -510,10 +500,6 @@ mod tests {
         assert!(svg.starts_with("<svg") && svg.contains("<path"));
         assert!(svg.contains(&format!(r#"x="{}""#, px(100.0 - image.width))));
         assert!(svg.contains(&format!(r#"y="{}""#, px(50.0 - image.height))));
-        assert_eq!(
-            position_offset(&text, 20.0, false, at),
-            (-image.width, -image.height)
-        );
         assert!(text.width(20.0) > 0.0);
 
         let rotated = draw(&text, 20.0, Color::BLACK, false, at.rotated(90.0)).to_string();

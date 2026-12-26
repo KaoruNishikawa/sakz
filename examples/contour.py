@@ -31,12 +31,6 @@ def main() -> None:
     values = field(*np.meshgrid(x, y))
 
     fig, axs = sakz.subplots(2, 2, size=(12, 9))
-
-    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
-
-    # Firefox browsers
-
-    fig.set_animation("css")
     (lines, bands), (holed, lifted) = axs
     fig.set_title("sakz contour plots", fontsize=16)
 

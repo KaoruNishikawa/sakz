@@ -295,7 +295,6 @@ mod tests {
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
         Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(-0.5, 1.5), (-0.5, 1.5), (-0.5, 1.5)],
             scales: [Scale::Linear; 3],
@@ -366,8 +365,8 @@ mod tests {
             frames: 8,
         };
         let svg = render(&cube(), &projection(Some(rotation)), Target::Vector);
-        assert_eq!(svg.matches(r#"attributeName="visibility""#).count(), 4);
-        assert_eq!(svg.matches("<path").count(), 4 * 7 * 3);
+        assert_eq!(svg.matches(r#"class="szq""#).count(), 4, "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

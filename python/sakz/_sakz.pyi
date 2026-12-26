@@ -46,13 +46,12 @@ LegendLocation: TypeAlias = Literal[
 ]
 Statistic: TypeAlias = Literal["count", "fraction", "density"]
 HistogramStyle: TypeAlias = Literal["bars", "filled", "step"]
-Animation: TypeAlias = Literal["smil", "css"]
 ContourStyle: TypeAlias = Literal["lines", "filled"]
 Orientation: TypeAlias = Literal["vertical", "horizontal"]
 #: How far whiskers reach: a number of interquartile ranges, "extremes", or
 #: (low, high) percentiles.
 Whiskers: TypeAlias = Union[float, Literal["extremes"], tuple[float, float]]
-ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "pdf"]
+ImageFormatName: TypeAlias = Literal["svg", "png", "jpg", "jpeg", "webp", "avif", "pdf"]
 
 def preview_format(
     format: Literal["auto", "svg", "png"] = "auto", *, max_svg_bytes: int = 1_000_000
@@ -115,16 +114,6 @@ class Figure:
     def dpi(self) -> float: ...
     @dpi.setter
     def dpi(self, dpi: float) -> None: ...
-    def set_animation(self, animation: Animation) -> None:
-        """How SVG output animates the rotation of 3D axes.
-
-        "smil", the default, plays in every browser, and other viewers show
-        the first frame. "css" makes files a fraction of the size and turns
-        smoothly, but plays only in browsers with CSS `@property` and
-        `sin()`, as Chromium and Firefox; viewers without CSS draw shapes
-        out of place.
-        """
-    def get_animation(self) -> Animation: ...
     def set_facecolor(self, color: ColorLike) -> None: ...
     def set_title(
         self,
@@ -157,7 +146,12 @@ class Figure:
         file: str | os.PathLike[str] | _SupportsWrite,
         *,
         format: ImageFormatName | None = None,
-    ) -> None: ...
+    ) -> None:
+        """Save the figure, in the format the extension names, or `format`.
+
+        3D axes turn in SVG output, with CSS animation, and in AVIF output,
+        an animated image of a turn; other formats show the start of it.
+        """
     def to_svg(self) -> str: ...
     def _repr_mimebundle_(
         self, include: Container[str] | None = None, exclude: Container[str] | None = None
@@ -831,7 +825,10 @@ class Axes:
         """Hide the frame, ticks, tick labels and axis labels."""
     def set_axis_on(self) -> None: ...
     def set_view(self, elevation: float | None = None, azimuth: float | None = None) -> None: ...
-    def set_rotation(self, period: float | None = 12.0, *, frames: int = 72) -> None: ...
+    def set_rotation(self, period: float | None = 12.0, *, frames: int = 120) -> None:
+        """How 3D axes turn in SVG and AVIF output: a turn every `period`
+        seconds, or still with `None`. Negative periods turn clockwise. AVIF
+        output shows `frames` frames per turn."""
 
 class Line:
     """A line, returned by `Axes.line`."""

@@ -432,7 +432,6 @@ mod tests {
         assert_eq!((limits.x, limits.y), ((0.0, 2.0), (0.0, 2.0)));
         assert_eq!(limits.z, Some((0.0, 2.0)));
         let projection = Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 2.0), (0.0, 2.0), (0.0, 2.0)],
             scales: [Scale::Linear; 3],

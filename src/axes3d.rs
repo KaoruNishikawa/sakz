@@ -9,7 +9,7 @@ use svg::node::Blob;
 
 use crate::artists::{px, write_compact_d, Precision, Run, Target};
 use crate::axis::{Axis, Orientation};
-use crate::projection::{Camera, Point3, Projection3D, Turn};
+use crate::projection::{Camera, Point3, Projection3D};
 use crate::spin::{self, Cut, Spin};
 use crate::text::{self, HorizontalAlignment, Placement, RichText, TextStyle, VerticalAlignment};
 
@@ -35,7 +35,6 @@ pub(crate) fn render_frame(
     let scene = Scene {
         projection,
         camera: projection.camera(),
-        turn: projection.turn(),
     };
     let mut group = Group::new();
 
@@ -224,7 +223,6 @@ type Ends<'a> = Box<dyn Fn(&Camera) -> ((f64, f64), (f64, f64)) + 'a>;
 struct Scene<'a> {
     projection: &'a Projection3D,
     camera: Camera,
-    turn: Option<Turn>,
 }
 
 impl Scene<'_> {
@@ -273,32 +271,18 @@ impl Scene<'_> {
     }
 
     /// One path of the lines between the ends each of `lines` gives for
-    /// the camera, turning with the view: the lines of a group look alike,
-    /// so they share one animation.
+    /// the camera.
     fn lines(&self, lines: &[Ends]) -> Path {
-        let runs = |camera: &Camera| -> Vec<Vec<(f64, f64)>> {
-            lines
-                .iter()
-                .map(|ends| {
-                    let (start, end) = ends(camera);
-                    vec![start, end]
-                })
-                .collect()
-        };
+        let runs = lines.iter().map(|ends| {
+            let (start, end) = ends(&self.camera);
+            (false, vec![start, end])
+        });
         let mut d = String::new();
-        write_compact_d(
-            &mut d,
-            runs(&self.camera).into_iter().map(|run| (false, run)),
-            Precision::Hundredths,
-        );
-        let mut path = Path::new().set("d", d);
-        if let Some(turn) = &self.turn {
-            path.append(turn.runs(runs));
-        }
-        path
+        write_compact_d(&mut d, runs, Precision::Hundredths);
+        Path::new().set("d", d)
     }
 
-    /// Text centered at `at` the camera, in pixels, turning with the view.
+    /// Text centered at `at` the camera, in pixels.
     fn label_at(
         &self,
         at: impl Fn(&Camera) -> (f64, f64),
@@ -310,18 +294,7 @@ impl Scene<'_> {
         let (x, y) = at(&self.camera);
         let placement =
             Placement::new(x, y, HorizontalAlignment::Center, VerticalAlignment::Center);
-        let mut element = text::draw(content, size, style.color, style.bold, placement);
-        let (dx, dy) = text::position_offset(content, size, style.bold, placement);
-        if let Some(turn) = &self.turn {
-            let animations = turn.place(("x", "y"), |camera| {
-                let (x, y) = at(camera);
-                (x + dx, y + dy)
-            });
-            for animation in animations {
-                element.append(animation);
-            }
-        }
-        element
+        text::draw(content, size, style.color, style.bold, placement)
     }
 }
 
@@ -606,9 +579,8 @@ mod tests {
     }
 
     #[test]
-    fn animates_edges_and_labels() {
+    fn turns_edges_and_labels() {
         let projection = Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 1.0); 3],
             scales: [Scale::Linear; 3],
@@ -627,13 +599,13 @@ mod tests {
             72.0,
         )
         .to_string();
-        // NOTE: The 12 edges in one path, with 12 runs in each frame
-        let edges = svg.split(r#"attributeName="d""#).nth(1).unwrap();
-        let values = edges.split(r#"values=""#).nth(1).unwrap();
-        let values = &values[..values.find('"').unwrap()];
-        assert_eq!(values.split(';').count(), 73);
-        assert!(values.split(';').all(|d| d.matches('m').count() == 12));
+        // NOTE: The edges lie on the planes of the box's faces
+        assert!(
+            svg.contains(r#"class="szx""#) && svg.contains(r#"class="szz""#),
+            "{svg}"
+        );
         assert!(svg.contains("depth"));
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]
@@ -641,7 +613,6 @@ mod tests {
         for elevation in [0.0, 30.0, 90.0] {
             for azimuth in (0..360).step_by(5) {
                 let projection = Projection3D {
-                    animation: crate::projection::Animation::Smil,
                     rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
                     limits: [(0.0, 1.0); 3],
                     scales: [Scale::Linear; 3],
@@ -676,7 +647,6 @@ mod tests {
     #[test]
     fn puts_the_axis_label_beyond_wider_tick_labels() {
         let projection = |rotation| Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 1.0), (0.0, 1.0), (0.0, 0.125)],
             scales: [Scale::Linear; 3],
@@ -724,7 +694,6 @@ mod tests {
     fn carries_the_axes_on_the_edges_facing_the_viewer() {
         let camera = |azimuth: f64| {
             Projection3D {
-                animation: crate::projection::Animation::Smil,
                 rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
                 limits: [(0.0, 1.0); 3],
                 scales: [Scale::Linear; 3],

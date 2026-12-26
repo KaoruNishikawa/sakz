@@ -13,6 +13,7 @@
 //! ```
 
 pub mod artists;
+mod avif;
 pub mod axes;
 mod axes3d;
 pub mod axis;
@@ -46,7 +47,7 @@ pub use colorbar::Colorbar;
 pub use error::{Error, Result};
 pub use figure::{Figure, SubplotLayout};
 pub use legend::{Legend, LegendLocation};
-pub use projection::{Animation, Rotation, View};
+pub use projection::{Rotation, View};
 pub use saver::ImageFormat;
 pub use style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker};
 pub use text::{Label, RichText, TextStyle};

@@ -6,10 +6,11 @@ use svg::node::element::Rectangle as SvgRectangle;
 use svg::Document;
 
 use crate::artists::{Artist, Drawing, Target};
+use crate::avif;
 use crate::axes::Axes;
 use crate::axis::AxisName;
 use crate::error::{Error, Result};
-use crate::projection::Animation;
+use crate::projection::{Moment, Rotation};
 use crate::saver::{self, ImageFormat};
 use crate::spin;
 use crate::style::Color;
@@ -58,7 +59,6 @@ pub struct Figure {
     title: Option<Label>,
     grid: (usize, usize),
     axes: Vec<Axes>,
-    animation: Animation,
 }
 
 impl Default for Figure {
@@ -71,7 +71,6 @@ impl Default for Figure {
             title: None,
             grid: (0, 0),
             axes: Vec::new(),
-            animation: Animation::Smil,
         }
     }
 }
@@ -119,19 +118,6 @@ impl Figure {
     pub fn set_size_inches(&mut self, width: f64, height: f64) -> &mut Self {
         self.size = (width, height);
         self
-    }
-
-    /// How SVG output animates the rotation of 3D axes. Default
-    /// [`Animation::Smil`], which plays in every browser; [`Animation::Css`]
-    /// makes files a fraction of the size, for Chromium and Firefox.
-    pub fn set_animation(&mut self, animation: Animation) -> &mut Self {
-        self.animation = animation;
-        self
-    }
-
-    /// How SVG output animates the rotation of 3D axes.
-    pub fn animation(&self) -> Animation {
-        self.animation
     }
 
     /// Pixels per inch. Changes the image size, but not the layout.
@@ -215,12 +201,15 @@ impl Figure {
         )
     }
 
-    /// The figure as an SVG document.
+    /// The figure as an SVG document, in which 3D axes turn with CSS
+    /// animation when viewed in a browser.
     pub fn to_svg(&self) -> String {
-        self.render(Target::Vector)
+        self.render(Target::Vector, Moment::Turning)
     }
 
-    fn render(&self, target: Target) -> String {
+    /// The figure as SVG, for `target`, with 3D axes at `moment` of their
+    /// turn: only vector output turns.
+    fn render(&self, target: Target, moment: Moment) -> String {
         let (w, h) = (self.size.0 * self.dpi, self.size.1 * self.dpi);
         let mut doc = Document::new()
             .set("width", w)
@@ -235,11 +224,11 @@ impl Figure {
             );
         // NOTE: Ids turning with CSS are made unique among the figures on a
         // page, as in a notebook, once the figure is drawn
-        let spinning = target == Target::Vector && self.animation == Animation::Css;
+        let spinning = target == Target::Vector && moment == Moment::Turning;
         let prefix = if spinning { spin::ID_PREFIX } else { "axes" };
         for (i, axes) in self.axes.iter().enumerate() {
             let id = format!("{prefix}{i}");
-            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, target, self.animation, &id));
+            doc = doc.add(axes.render(self.subplot_rect(i), self.dpi, target, moment, &id));
         }
         if let Some(title) = &self.title {
             let at = Placement::new(
@@ -265,10 +254,17 @@ impl Figure {
         }
     }
 
-    /// The figure as non-premultiplied RGBA pixels, row by row.
+    /// The figure as non-premultiplied RGBA pixels, row by row, with 3D
+    /// axes at the start of their turn.
     pub fn to_rgba(&self) -> Result<Vec<u8>> {
+        self.rgba_at(0.0)
+    }
+
+    /// The figure as non-premultiplied RGBA pixels, row by row, with 3D
+    /// axes `seconds` into their turn.
+    fn rgba_at(&self, seconds: f64) -> Result<Vec<u8>> {
         let (width, height) = self.size_pixels();
-        let svg = self.render(Target::Raster);
+        let svg = self.render(Target::Raster, Moment::Still { seconds });
         let options = usvg::Options {
             fontdb: text::system_fonts(),
             ..Default::default()
@@ -293,6 +289,34 @@ impl Figure {
             .collect())
     }
 
+    /// The turn AVIF output shows: the slowest of the 3D axes that turn,
+    /// in its frames. Others turn at their own speed meanwhile.
+    fn turn(&self) -> Option<Rotation> {
+        self.axes
+            .iter()
+            .filter(|axes| axes.is_3d())
+            .filter_map(|axes| axes.rotation())
+            .filter(|rotation| rotation.period.is_finite() && rotation.period != 0.0)
+            .max_by(|a, b| a.period.abs().total_cmp(&b.period.abs()))
+    }
+
+    /// The figure as an AVIF image, animated through a turn of the 3D axes
+    /// if they turn. AVIF has no transparency here: transparent pixels are
+    /// blended over white.
+    pub fn to_avif(&self) -> Result<Vec<u8>> {
+        let (width, height) = self.size_pixels();
+        let (frames, seconds_per_frame) = match self.turn() {
+            Some(rotation) => {
+                let frames = rotation.frames.max(1);
+                (frames, rotation.period.abs() / frames as f64)
+            }
+            None => (1, 0.0),
+        };
+        avif::encode(width, height, frames, seconds_per_frame, &|k| {
+            self.rgba_at(k as f64 * seconds_per_frame)
+        })
+    }
+
     /// The figure encoded in the given format.
     pub fn to_bytes(&self, format: ImageFormat) -> Result<Vec<u8>> {
         let (width, height) = self.size_pixels();
@@ -301,7 +325,10 @@ impl Figure {
             ImageFormat::Png => saver::encode_png(&self.to_rgba()?, width, height),
             ImageFormat::Jpeg => saver::encode_jpeg(&self.to_rgba()?, width, height),
             ImageFormat::WebP => saver::encode_webp(&self.to_rgba()?, width, height),
-            ImageFormat::Pdf => saver::encode_pdf(&self.to_svg()),
+            ImageFormat::Avif => self.to_avif(),
+            ImageFormat::Pdf => {
+                saver::encode_pdf(&self.render(Target::Vector, Moment::Still { seconds: 0.0 }))
+            }
         }
     }
 
@@ -364,11 +391,9 @@ mod tests {
         assert_eq!(fig.to_rgba().unwrap().len(), 100 * 50 * 4);
     }
 
-    /// A figure of 3D axes of every kind of shape that turns, animated as
-    /// `animation`.
-    fn turning(animation: Animation) -> Figure {
+    /// A figure of 3D axes of every kind of shape that turns.
+    fn turning() -> Figure {
         let mut fig = Figure::new();
-        fig.set_animation(animation);
         let axes = fig.subplots(1, 2);
         axes[0].bar3d(
             vec![0.0, 1.0],
@@ -401,12 +426,12 @@ mod tests {
 
     #[test]
     fn turns_3d_axes_with_css() {
-        let svg = turning(Animation::Css).to_svg();
+        let svg = turning().to_svg();
         assert_eq!(svg.matches("<style>").count(), 1);
         assert!(svg.contains("@property --szu"));
         assert!(svg.contains(r#"class="szo" style="--szr:calc(100cqw/"#));
         assert_eq!(svg.matches(r#"class="szv""#).count(), 2);
-        assert!(!svg.contains("<animate"), "no SMIL");
+        assert!(!svg.contains("<animate"));
         assert!(!svg.contains(crate::spin::ID_PREFIX));
         // NOTE: Points, flat faces, a curved surface and a line in pieces
         for class in ["szp", "szx", "szy", "szz", "szz szs"] {
@@ -421,22 +446,47 @@ mod tests {
     }
 
     #[test]
-    fn draws_the_same_still_picture_whatever_the_animation() {
-        let smil = turning(Animation::Smil);
-        let css = turning(Animation::Css);
-        assert_eq!(smil.to_rgba().unwrap(), css.to_rgba().unwrap());
-        // NOTE: Without 3D axes turning, nothing changes
+    fn draws_the_start_of_the_turn_still() {
+        let fig = turning();
+        let mut still = turning();
+        for axes in still.axes_mut() {
+            axes.set_rotation(None);
+        }
+        assert_eq!(fig.to_rgba().unwrap(), still.to_rgba().unwrap());
+        let start = fig.render(Target::Vector, Moment::Still { seconds: 0.0 });
+        assert_eq!(start, still.to_svg());
+        // NOTE: A whole turn later, the view is back where it started
+        let period = Rotation::default().period;
+        assert_eq!(fig.rgba_at(period).unwrap(), fig.rgba_at(0.0).unwrap());
+        assert_ne!(
+            fig.rgba_at(period / 4.0).unwrap(),
+            fig.rgba_at(0.0).unwrap()
+        );
+    }
+
+    #[test]
+    fn animates_avif_through_the_turn_of_3d_axes() {
+        let mut fig = turning();
+        fig.set_size_inches(1.0, 0.5).set_dpi(40.0);
+        for axes in fig.axes_mut() {
+            axes.set_rotation(Some(Rotation {
+                period: 2.0,
+                frames: 4,
+            }));
+        }
+        let animated = fig.to_avif().unwrap();
+        assert_eq!(&animated[8..12], b"avis");
+        // NOTE: Without 3D axes turning, a still image
         let mut flat = Figure::new();
+        flat.set_size_inches(1.0, 0.5).set_dpi(40.0);
         flat.subplots(1, 1)[0].line(vec![0.0, 1.0], vec![1.0, 0.0]);
-        let still = flat.to_svg();
-        flat.set_animation(Animation::Css);
-        assert_eq!(flat.to_svg(), still);
+        assert_eq!(&flat.to_avif().unwrap()[8..12], b"avif");
     }
 
     #[test]
     fn keeps_ids_apart_between_figures() {
-        let first = turning(Animation::Css);
-        let mut second = turning(Animation::Css);
+        let first = turning();
+        let mut second = turning();
         second.set_facecolor(Color::BLACK);
         let start = |svg: &str| values(svg, "id")[0].split('-').next().unwrap().to_string();
         let svg = first.to_svg();

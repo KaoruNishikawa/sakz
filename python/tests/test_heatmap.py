@@ -128,7 +128,8 @@ class TestHeatmap3D:
         fig, ax = fig_ax
         ax.heatmap([0, 1], [0], [0], [[[1, 2]]])
         ax.set_rotation(4.0, frames=8)
-        assert fig.to_svg().count('attributeName="visibility"') == 4
+        # NOTE: The frame's quarters as well as the cells'
+        assert fig.to_svg().count('class="szq"') >= 4
 
     def test_shows_a_colorbar(self, fig_ax):
         fig, ax = fig_ax

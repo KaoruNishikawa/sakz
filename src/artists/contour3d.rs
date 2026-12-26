@@ -275,7 +275,6 @@ mod tests {
         f: impl FnOnce(&RenderContext, &Projection3D) -> R,
     ) -> R {
         let projection = Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 2.0), (0.0, 2.0), (0.0, 4.0)],
             scales: [Scale::Linear; 3],
@@ -345,7 +344,9 @@ mod tests {
             frames: 8,
         };
         let svg = render(&contour, Some(rotation));
-        assert_eq!(svg.matches("<animate").count(), 1, "{svg}");
+        // NOTE: A level line lies on its plane, the same in every quarter
+        assert!(svg.contains(r#"class="szz""#), "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

@@ -648,7 +648,6 @@ mod tests {
 
     fn spin() -> Spin {
         let projection = crate::projection::Projection3D {
-            animation: crate::projection::Animation::Css,
             rectangle: crate::transform::Rectangle::new(0.0, 0.0, 400.0, 400.0),
             limits: [(0.0, 1.0); 3],
             scales: [crate::transform::Scale::Linear; 3],

@@ -76,9 +76,6 @@ def plots_2d() -> sakz.Figure:
 
 def plots_3d() -> sakz.Figure:
     fig, axs = sakz.subplots(2, 3, size=(13.5, 9))
-    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
-    # Firefox browsers
-    fig.set_animation("css")
     (helix, surface, contours), (bars, boxes, heatmap) = axs
     # 3D axes are square, so a grid of them needs little margin
     fig.subplots_adjust(left=0.03, right=0.97, bottom=0.02, top=0.95, column_spacing=0.12,
@@ -120,21 +117,18 @@ def plots_3d() -> sakz.Figure:
                for j in cube] for k in cube]
     heatmap.heatmap(cube, cube, cube, values, size=0.6, colormap="viridis")
     heatmap.set_title("Heatmap")
-
-    # A position every 10 degrees turns as smoothly as the default every 5,
-    # in an SVG half the size
-    for row in axs:
-        for ax in row:
-            ax.set_rotation(frames=36)
     return fig
 
 
 def main() -> None:
     random.seed(0)
     OUTPUT.mkdir(exist_ok=True)
-    for name, fig in [("gallery_2d", plots_2d()), ("gallery_3d", plots_3d())]:
+    figures = {"gallery_2d": plots_2d(), "gallery_3d": plots_3d()}
+    for name, fig in figures.items():
         fig.save(OUTPUT / f"{name}_py.svg")
         fig.save(OUTPUT / f"{name}_py.png")
+    # The 3D plots turn in an animated image, too
+    figures["gallery_3d"].save(OUTPUT / "gallery_3d_py.avif")
 
 
 if __name__ == "__main__":

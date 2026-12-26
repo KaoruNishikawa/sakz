@@ -11,7 +11,6 @@ use pyo3::types::{PyBytes, PyDict};
 use crate::axes::Axes;
 use crate::error::Error;
 use crate::figure::{Figure, SubplotLayout};
-use crate::projection::Animation;
 use crate::saver::ImageFormat;
 
 use super::args::{parse, style_label, ColorArg, TextArg};
@@ -171,18 +170,6 @@ impl PyFigure {
         Ok(())
     }
 
-    /// How SVG output animates the rotation of 3D axes: "smil", the
-    /// default, plays in every browser; "css" makes files a fraction of the
-    /// size, for Chromium and Firefox.
-    fn set_animation(&mut self, animation: &str) -> PyResult<()> {
-        self.inner.set_animation(parse::<Animation>(animation)?);
-        Ok(())
-    }
-
-    fn get_animation(&self) -> &'static str {
-        self.inner.animation().name()
-    }
-
     fn set_facecolor(&mut self, color: ColorArg) -> PyResult<()> {
         self.inner.set_facecolor(color.to_color()?);
         Ok(())
@@ -280,7 +267,7 @@ impl PyFigure {
     /// Save the figure to a path, or write it to a binary file object.
     ///
     /// The format is `format` if given, else the extension of the path, else
-    /// PNG for file objects. One of `svg`, `png`, `jpg`/`jpeg`, `webp`, `pdf`.
+    /// PNG for file objects. One of `svg`, `png`, `jpg`/`jpeg`, `webp`, `avif`, `pdf`.
     #[pyo3(signature = (file, *, format=None))]
     fn save(&self, py: Python<'_>, file: &Bound<'_, PyAny>, format: Option<&str>) -> PyResult<()> {
         let format = format.map(parse::<ImageFormat>).transpose()?;

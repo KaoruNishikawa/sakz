@@ -24,9 +24,6 @@ fn main() -> sakz::Result<()> {
 
     let mut fig = Figure::new();
     fig.set_size_inches(15.0, 9.0);
-    // NOTE: Turning with CSS makes the SVG a fraction of the size, for
-    // Chromium and Firefox browsers
-    fig.set_animation(Animation::Css);
     fig.set_title("sakz histograms").fontsize(16.0);
     // NOTE: Room between the rows for the x labels
     fig.subplots_adjust(SubplotLayout {

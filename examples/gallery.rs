@@ -1,13 +1,14 @@
 //! The pictures at the top of the README: one figure of 2D plots, and one of
-//! 3D plots, which turn slowly when the SVG output is opened in a browser.
-//! Run with `cargo run --example gallery`.
+//! 3D plots, which turn slowly when the SVG output is opened in a browser,
+//! and in the AVIF output, an animated image.
+//! Run with `cargo run --release --example gallery`.
 
 use std::f64::consts::PI;
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use sakz::prelude::*;
-use sakz::{Rotation, SubplotLayout};
+use sakz::SubplotLayout;
 
 const FRUITS: [&str; 4] = ["apple", "banana", "cherry", "grape"];
 const DAYS: [&str; 5] = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -32,6 +33,7 @@ fn main() -> sakz::Result<()> {
     fig = plots_3d(&mut normal);
     fig.save("examples/output/gallery_3d.svg")?;
     fig.save("examples/output/gallery_3d.png")?;
+    fig.save("examples/output/gallery_3d.avif")?;
     Ok(())
 }
 
@@ -155,9 +157,6 @@ fn plots_2d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
 fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
     let mut fig = Figure::new();
     fig.set_size_inches(13.5, 9.0);
-    // NOTE: Turning with CSS makes the SVG a fraction of the size, for
-    // Chromium and Firefox browsers
-    fig.set_animation(Animation::Css);
     // NOTE: 3D axes are square, so a grid of them needs little margin
     fig.subplots_adjust(SubplotLayout {
         left: 0.03,
@@ -256,16 +255,6 @@ fn plots_3d(normal: &mut impl FnMut(usize, f64, f64) -> Vec<f64>) -> Figure {
         .size(0.6)
         .colormap("viridis");
     ax.set_title("Heatmap");
-
-    // NOTE: A position every 10 degrees turns as smoothly as the default
-    // every 5, in an SVG half the size
-    let rotation = Rotation {
-        frames: 36,
-        ..Rotation::default()
-    };
-    for ax in axes.iter_mut() {
-        ax.set_rotation(Some(rotation));
-    }
     fig
 }
 

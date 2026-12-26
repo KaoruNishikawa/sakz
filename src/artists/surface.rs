@@ -42,10 +42,7 @@ pub enum SurfaceColor {
 /// from back to front, where the first of them would be drawn, so that a
 /// surface hides the lines of a mesh behind it. `x` and `y` should be in
 /// increasing or decreasing order. Faces with a
-/// corner that cannot be shown, such as NaN, are left out. Every face is a
-/// path in each quarter of a turn, so large grids make large SVG files: 30
-/// by 30 points are about 5 MB with the default rotation of 72 frames, and
-/// 3 MB with 36.
+/// corner that cannot be shown, such as NaN, are left out.
 #[derive(Clone, Debug)]
 pub struct Surface {
     x: Vec<f64>,
@@ -322,7 +319,6 @@ mod tests {
 
     fn projection(rotation: Option<Rotation>, elevation: f64) -> Projection3D {
         Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(0.0, 2.0), (0.0, 2.0), (0.0, 4.0)],
             scales: [Scale::Linear; 3],
@@ -477,8 +473,8 @@ mod tests {
             frames: 8,
         };
         let svg = render(&peak(), &projection(Some(rotation), 30.0));
-        assert_eq!(svg.matches(r#"attributeName="visibility""#).count(), 4);
-        assert_eq!(svg.matches("<path").count(), 4 * 3);
+        assert_eq!(svg.matches(r#"class="szq""#).count(), 4, "{svg}");
+        assert!(!svg.contains("<animate"));
     }
 
     #[test]

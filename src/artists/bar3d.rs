@@ -428,7 +428,6 @@ mod tests {
 
     fn projection(rotation: Option<Rotation>) -> Projection3D {
         Projection3D {
-            animation: crate::projection::Animation::Smil,
             rectangle: Rectangle::new(0.0, 0.0, 200.0, 200.0),
             limits: [(-0.5, 1.5), (-0.5, 1.5), (0.0, 4.0)],
             scales: [Scale::Linear; 3],
@@ -488,24 +487,10 @@ mod tests {
             frames: 8,
         };
         let svg = render(&grid(), &projection(Some(rotation)), Target::Vector);
-        assert_eq!(svg.matches(r#"attributeName="visibility""#).count(), 4);
-        assert_eq!(svg.matches("<path").count(), 4 * 9);
-        assert_eq!(svg.matches(r#"visibility="visible""#).count(), 1);
-        // NOTE: Only the faces of the group seen first have a place before
-        // their animations start, and each moves through its quarter only,
-        // 2 of the 8 frames
-        assert_eq!(svg.matches(r#"<path d=""#).count(), 9);
-        let moves: Vec<&str> = svg
-            .split(r#"<animate attributeName="d" "#)
-            .skip(1)
-            .map(|rest| &rest[..rest.find("/>").unwrap()])
-            .collect();
-        assert_eq!(moves.len(), 4 * 9);
-        for animation in moves {
-            let values = animation.split('"').nth(1).unwrap();
-            assert_eq!(values.split(';').count(), 3);
-            assert!(animation.contains(r#"dur="1s""#) && !animation.contains("keyTimes"));
-        }
+        assert_eq!(svg.matches(r#"class="szq""#).count(), 4, "{svg}");
+        // NOTE: Faces seen in more than one quarter are written once
+        assert!(svg.contains("<defs>") && svg.contains("<use"), "{svg}");
+        assert!(!svg.contains("<animate"));
         // NOTE: Raster output shows the first frame only
         let still = render(&grid(), &projection(Some(rotation)), Target::Raster);
         assert_eq!(still.matches("<path").count(), 9);

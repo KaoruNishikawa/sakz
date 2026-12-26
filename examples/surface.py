@@ -1,6 +1,7 @@
 """Surfaces with the Python API: the same figure as `surface.rs`.
 
-The plots turn slowly when the SVG output is opened in a browser.
+The plots turn slowly when the SVG output is opened in a browser, and in the
+AVIF output, an animated image.
 Run with `uv run python examples/surface.py`.
 """
 
@@ -29,9 +30,6 @@ def hills(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     fig, axs = sakz.subplots(2, 2, size=(12, 9))
-    # Turning with CSS makes the SVG a fraction of the size, for Chromium and
-    # Firefox browsers
-    fig.set_animation("css")
     (shaded, colored), (edged, contoured) = axs
     fig.set_title("sakz surfaces", fontsize=16)
 
@@ -67,6 +65,7 @@ def main() -> None:
     OUTPUT.mkdir(exist_ok=True)
     fig.save(OUTPUT / "surface_py.svg")
     fig.save(OUTPUT / "surface_py.png")
+    fig.save(OUTPUT / "surface_py.avif")
 
 
 if __name__ == "__main__":

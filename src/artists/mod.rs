@@ -270,8 +270,7 @@ where
 /// only where they would run together, as in `m10.5 20 3-1.5.5.2z`.
 ///
 /// The steps are taken between rounded positions, so that rounding does not
-/// add up along a run. Paths written so from the same runs have the same
-/// commands, so SMIL can animate from one to another.
+/// add up along a run.
 pub(crate) fn write_compact_d<R, P>(out: &mut String, runs: R, precision: Precision)
 where
     R: IntoIterator<Item = (bool, P)>,
@@ -322,12 +321,6 @@ impl<'a> CompactNumbers<'a> {
 
     pub(crate) fn command(&mut self, command: char) {
         self.out.push(command);
-        self.last = None;
-    }
-
-    /// Start a new list of numbers, as after `;` in animation values.
-    pub(crate) fn separator(&mut self, separator: char) {
-        self.out.push(separator);
         self.last = None;
     }
 
