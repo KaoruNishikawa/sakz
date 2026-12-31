@@ -8,7 +8,7 @@ use super::points::{Placed, Points};
 use super::{polyline_d, px, Artist, RenderContext, Run, Scatter};
 use crate::projection::Point3;
 use crate::spin::{self, Cut, Spin};
-use crate::style::{Color, Dash, LineFormat, Marker, TAB10};
+use crate::style::{Color, Dash, LineFormat, Marker, Steps, TAB10};
 use crate::transform::{DataLimits, Scale};
 
 /// Runs of at least this many points are simplified before they are drawn,
@@ -36,7 +36,8 @@ const SIMPLIFY_THRESHOLD: f64 = 1.0 / 9.0;
 /// ```
 ///
 /// The line breaks at points that cannot be shown, such as NaN, or values
-/// that are not positive on a log scale.
+/// that are not positive on a log scale. With [`Line::steps`], as from
+/// [`Axes::step`](crate::Axes::step), it is a step plot.
 #[derive(Clone, Debug)]
 pub struct Line {
     /// Shared with the scatter plot that draws the markers.
@@ -44,6 +45,7 @@ pub struct Line {
     color: Color,
     linewidth: f64,
     linestyle: Option<Dash>,
+    steps: Option<Steps>,
     marker: Option<Marker>,
     markersize: f64,
     markerfacecolor: Option<Color>,
@@ -77,6 +79,7 @@ impl Line {
             color: TAB10[0],
             linewidth: 1.5,
             linestyle: Some(Dash::Solid),
+            steps: None,
             marker: None,
             markersize: 6.0,
             markerfacecolor: None,
@@ -94,6 +97,13 @@ impl Line {
 
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
+    }
+
+    /// Draw the line in steps, changing value at `steps`, or straight from
+    /// point to point with `None`, the default. Markers stay at the points.
+    pub fn steps(&mut self, steps: impl Into<Option<Steps>>) -> &mut Self {
+        self.steps = steps.into();
+        self
     }
 
     /// Color of the line, and of the markers unless set.
@@ -280,7 +290,8 @@ impl Artist for Line {
 
     fn render(&self, ctx: &RenderContext) -> Group {
         let mut group = Group::new();
-        let placed = self.points.place(ctx);
+        let stepped = self.steps.map(|steps| self.points.stepped(steps));
+        let placed = stepped.as_ref().unwrap_or(&self.points).place(ctx);
         let runs = runs(&placed);
         if let Some(projection) = ctx.projection {
             if let Some(spin) = projection.spin() {

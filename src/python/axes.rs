@@ -8,7 +8,7 @@ use crate::axes::{Aspect, Axes};
 use crate::axis::AxisName;
 use crate::legend::LegendLocation;
 use crate::projection::Rotation;
-use crate::style::{Color, Colormap, Dash, LineFormat, Marker};
+use crate::style::{Color, Colormap, Dash, LineFormat, Marker, Steps};
 use crate::text::Label;
 use crate::transform::Scale;
 use crate::{
@@ -1004,58 +1004,74 @@ impl PyAxes {
         zorder: Option<f64>,
         animate: Option<bool>,
     ) -> PyResult<PyLine> {
-        let data = Data::from_line_args(args)?;
-        check_animate(animate, data.z.as_deref(), "lines")?;
-        data.check_lengths()?;
-        check_alpha(alpha)?;
-        for (name, value) in [
-            ("linewidth", linewidth),
-            ("markersize", markersize),
-            ("markeredgewidth", markeredgewidth),
-        ] {
-            if value.is_some_and(|v| v < 0.0) {
-                return Err(PyValueError::new_err(format!(
-                    "{name} must not be negative"
-                )));
-            }
-        }
-        let format = format.map(parse::<LineFormat>).transpose()?;
-        let color = color.map(|c| c.to_color()).transpose()?;
-        let linestyle = linestyle.map(parse_linestyle).transpose()?;
-        let marker = marker.map(parse_marker).transpose()?;
-        let markerfacecolor = markerfacecolor.map(|c| c.to_color()).transpose()?;
-        let markeredgecolor = markeredgecolor.map(|c| c.to_color()).transpose()?;
+        self.add_line(
+            py,
+            args,
+            None,
+            format,
+            color,
+            linestyle,
+            linewidth,
+            marker,
+            markersize,
+            markerfacecolor,
+            markeredgecolor,
+            markeredgewidth,
+            alpha,
+            label,
+            zorder,
+            animate,
+        )
+    }
 
-        self.with(py, |axes| {
-            set_turning(axes, animate);
-            let line = match data.z {
-                Some(z) => axes.line3d(data.x, data.y, z),
-                None => axes.line(data.x, data.y),
-            };
-            apply(line, format, Line::format);
-            apply(line, color, Line::color);
-            apply(line, linestyle, Line::linestyle);
-            match marker {
-                Some(Some(marker)) => {
-                    line.marker(marker);
-                }
-                Some(None) => {
-                    line.remove_marker();
-                }
-                None => {}
-            }
-            apply(line, linewidth, Line::linewidth);
-            apply(line, markersize, Line::markersize);
-            apply(line, markerfacecolor, Line::markerfacecolor);
-            apply(line, markeredgecolor, Line::markeredgecolor);
-            apply(line, markeredgewidth, Line::markeredgewidth);
-            apply(line, alpha, Line::alpha);
-            apply(line, label.map(|l| l.0), Line::label);
-            apply(line, zorder, Line::zorder);
-            Ok(PyLine {
-                at: self.last_artist(py, axes),
-            })
-        })
+    /// A step plot through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D,
+    /// changing value at `where`: `"pre"`, `"post"` or `"mid"`, as
+    /// matplotlib's `step`. In 3D, z steps along the path through `(x, y)`.
+    /// The other arguments are as for `line`.
+    #[pyo3(signature = (
+        *args, r#where="pre", format=None, color=None, linestyle=None, linewidth=None,
+        marker=None, markersize=None, markerfacecolor=None, markeredgecolor=None,
+        markeredgewidth=None, alpha=None, label=None, zorder=None, animate=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn step(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        r#where: &str,
+        format: Option<&str>,
+        color: Option<ColorArg>,
+        linestyle: Option<&str>,
+        linewidth: Option<f64>,
+        marker: Option<&str>,
+        markersize: Option<f64>,
+        markerfacecolor: Option<ColorArg>,
+        markeredgecolor: Option<ColorArg>,
+        markeredgewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyLine> {
+        let steps = parse::<Steps>(r#where)?;
+        self.add_line(
+            py,
+            args,
+            Some(steps),
+            format,
+            color,
+            linestyle,
+            linewidth,
+            marker,
+            markersize,
+            markerfacecolor,
+            markeredgecolor,
+            markeredgewidth,
+            alpha,
+            label,
+            zorder,
+            animate,
+        )
     }
 
     /// Vertical bars of `height` at the positions `x`: numbers, or names of
@@ -2424,4 +2440,82 @@ fn show_axis(axes: &mut Axes, visible: bool) {
     axes.axis(AxisName::Y).set_visible(visible);
     axes.axis(AxisName::Z).set_visible(visible);
     axes.set_frame_on(visible);
+}
+
+impl PyAxes {
+    /// A line through the points in `args`, in steps unless `steps` is `None`.
+    #[allow(clippy::too_many_arguments)]
+    fn add_line(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        steps: Option<Steps>,
+        format: Option<&str>,
+        color: Option<ColorArg>,
+        linestyle: Option<&str>,
+        linewidth: Option<f64>,
+        marker: Option<&str>,
+        markersize: Option<f64>,
+        markerfacecolor: Option<ColorArg>,
+        markeredgecolor: Option<ColorArg>,
+        markeredgewidth: Option<f64>,
+        alpha: Option<f64>,
+        label: Option<TextArg>,
+        zorder: Option<f64>,
+        animate: Option<bool>,
+    ) -> PyResult<PyLine> {
+        let data = Data::from_line_args(args)?;
+        check_animate(animate, data.z.as_deref(), "lines")?;
+        data.check_lengths()?;
+        check_alpha(alpha)?;
+        for (name, value) in [
+            ("linewidth", linewidth),
+            ("markersize", markersize),
+            ("markeredgewidth", markeredgewidth),
+        ] {
+            if value.is_some_and(|v| v < 0.0) {
+                return Err(PyValueError::new_err(format!(
+                    "{name} must not be negative"
+                )));
+            }
+        }
+        let format = format.map(parse::<LineFormat>).transpose()?;
+        let color = color.map(|c| c.to_color()).transpose()?;
+        let linestyle = linestyle.map(parse_linestyle).transpose()?;
+        let marker = marker.map(parse_marker).transpose()?;
+        let markerfacecolor = markerfacecolor.map(|c| c.to_color()).transpose()?;
+        let markeredgecolor = markeredgecolor.map(|c| c.to_color()).transpose()?;
+
+        self.with(py, |axes| {
+            set_turning(axes, animate);
+            let line = match data.z {
+                Some(z) => axes.line3d(data.x, data.y, z),
+                None => axes.line(data.x, data.y),
+            };
+            line.steps(steps);
+            apply(line, format, Line::format);
+            apply(line, color, Line::color);
+            apply(line, linestyle, Line::linestyle);
+            match marker {
+                Some(Some(marker)) => {
+                    line.marker(marker);
+                }
+                Some(None) => {
+                    line.remove_marker();
+                }
+                None => {}
+            }
+            apply(line, linewidth, Line::linewidth);
+            apply(line, markersize, Line::markersize);
+            apply(line, markerfacecolor, Line::markerfacecolor);
+            apply(line, markeredgecolor, Line::markeredgecolor);
+            apply(line, markeredgewidth, Line::markeredgewidth);
+            apply(line, alpha, Line::alpha);
+            apply(line, label.map(|l| l.0), Line::label);
+            apply(line, zorder, Line::zorder);
+            Ok(PyLine {
+                at: self.last_artist(py, axes),
+            })
+        })
+    }
 }

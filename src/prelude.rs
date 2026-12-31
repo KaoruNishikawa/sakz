@@ -11,5 +11,7 @@ pub use crate::figure::Figure;
 pub use crate::legend::LegendLocation;
 pub use crate::projection::Rotation;
 pub use crate::saver::ImageFormat;
-pub use crate::style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker};
+pub use crate::style::{
+    BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker, Steps,
+};
 pub use crate::transform::Scale;

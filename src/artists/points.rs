@@ -2,6 +2,7 @@
 
 use super::RenderContext;
 use crate::projection::Point3;
+use crate::style::Steps;
 use crate::transform::{DataLimits, Scale};
 
 /// Points in 2D, or in 3D with `z`.
@@ -78,6 +79,49 @@ impl Points {
         self.iter().zip(z).map(|((x, y), z)| (x, y, z))
     }
 
+    /// The corners of a step plot through the points, changing value at
+    /// `steps`: the value is the last coordinate, and the others the
+    /// position, which steps halfway between points for [`Steps::Mid`].
+    pub(crate) fn stepped(&self, steps: Steps) -> Self {
+        let n = self.len();
+        if n == 0 {
+            return self.clone();
+        }
+        // NOTE: Each corner takes its position halfway between two points,
+        // the same point twice for a point's own, and its value from one
+        let mut corners = vec![((0, 0), 0)];
+        for i in 1..n {
+            corners.extend(match steps {
+                Steps::Pre => [((i - 1, i - 1), i), ((i, i), i)],
+                Steps::Post => [((i, i), i - 1), ((i, i), i)],
+                Steps::Mid => [((i - 1, i), i - 1), ((i - 1, i), i)],
+            });
+        }
+        if steps == Steps::Mid && n > 1 {
+            corners.push(((n - 1, n - 1), n - 1));
+        }
+        let between = |values: &[f64], (a, b): (usize, usize)| (values[a] + values[b]) / 2.0;
+        let x = corners
+            .iter()
+            .map(|&(at, _)| between(&self.x, at))
+            .collect();
+        match &self.z {
+            Some(z) => Self {
+                x,
+                y: corners
+                    .iter()
+                    .map(|&(at, _)| between(&self.y, at))
+                    .collect(),
+                z: Some(corners.iter().map(|&(_, value)| z[value]).collect()),
+            },
+            None => Self {
+                x,
+                y: corners.iter().map(|&(_, value)| self.y[value]).collect(),
+                z: None,
+            },
+        }
+    }
+
     /// The extent of the points that can be shown on `scales`.
     pub(crate) fn data_limits(&self, scales: [Scale; 3]) -> Option<DataLimits> {
         match self.z {
@@ -114,6 +158,63 @@ impl Points {
                     })
                 })
                 .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn xy(points: &Points) -> Vec<(f64, f64)> {
+        points.iter().collect()
+    }
+
+    #[test]
+    fn steps_at_the_start_end_or_middle_of_intervals() {
+        let points = Points::new(vec![0.0, 1.0, 3.0], vec![5.0, 6.0, 7.0]);
+        assert_eq!(
+            xy(&points.stepped(Steps::Pre)),
+            [(0.0, 5.0), (0.0, 6.0), (1.0, 6.0), (1.0, 7.0), (3.0, 7.0)]
+        );
+        assert_eq!(
+            xy(&points.stepped(Steps::Post)),
+            [(0.0, 5.0), (1.0, 5.0), (1.0, 6.0), (3.0, 6.0), (3.0, 7.0)]
+        );
+        assert_eq!(
+            xy(&points.stepped(Steps::Mid)),
+            [
+                (0.0, 5.0),
+                (0.5, 5.0),
+                (0.5, 6.0),
+                (2.0, 6.0),
+                (2.0, 7.0),
+                (3.0, 7.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn steps_z_along_the_path_in_3d() {
+        let points = Points::new_3d(vec![0.0, 2.0], vec![0.0, 4.0], vec![1.0, 3.0]);
+        let corners: Vec<Point3> = points.stepped(Steps::Mid).iter_3d().collect();
+        assert_eq!(
+            corners,
+            [
+                (0.0, 0.0, 1.0),
+                (1.0, 2.0, 1.0),
+                (1.0, 2.0, 3.0),
+                (2.0, 4.0, 3.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn steps_of_one_point_or_none_are_the_points() {
+        for steps in [Steps::Pre, Steps::Post, Steps::Mid] {
+            assert!(Points::new(vec![], vec![]).stepped(steps).is_empty());
+            let one = Points::new(vec![1.0], vec![2.0]);
+            assert_eq!(one.stepped(steps), one);
         }
     }
 }

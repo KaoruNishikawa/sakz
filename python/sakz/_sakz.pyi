@@ -29,6 +29,7 @@ ColorLike: TypeAlias = Union[
     str, tuple[float, float, float], tuple[float, float, float, float], Sequence[float]
 ]
 FontWeight: TypeAlias = Literal["normal", "bold"]
+StepPosition: TypeAlias = Literal["pre", "post", "mid"]
 ScaleName: TypeAlias = Literal["linear", "log"]
 AxisName: TypeAlias = Literal["x", "y", "z"]
 #: View limits of an axis, `(min, max)`, where `None` keeps a bound autoscaled.
@@ -249,6 +250,79 @@ class Axes:
         `linestyle="None"` draw no markers and no line.
 
         `animate` is as for `scatter`.
+        """
+    @overload
+    def step(
+        self,
+        y: Floats,
+        /,
+        *,
+        where: StepPosition = "pre",
+        format: str | None = None,
+        color: ColorLike | None = None,
+        linestyle: str | None = None,
+        linewidth: float | None = None,
+        marker: str | None = None,
+        markersize: float | None = None,
+        markerfacecolor: ColorLike | None = None,
+        markeredgecolor: ColorLike | None = None,
+        markeredgewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Line: ...
+    @overload
+    def step(
+        self,
+        x: Floats,
+        y: Floats,
+        /,
+        *,
+        where: StepPosition = "pre",
+        format: str | None = None,
+        color: ColorLike | None = None,
+        linestyle: str | None = None,
+        linewidth: float | None = None,
+        marker: str | None = None,
+        markersize: float | None = None,
+        markerfacecolor: ColorLike | None = None,
+        markeredgecolor: ColorLike | None = None,
+        markeredgewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Line: ...
+    @overload
+    def step(
+        self,
+        x: Floats,
+        y: Floats,
+        z: Floats,
+        /,
+        *,
+        where: StepPosition = "pre",
+        format: str | None = None,
+        color: ColorLike | None = None,
+        linestyle: str | None = None,
+        linewidth: float | None = None,
+        marker: str | None = None,
+        markersize: float | None = None,
+        markerfacecolor: ColorLike | None = None,
+        markeredgecolor: ColorLike | None = None,
+        markeredgewidth: float | None = None,
+        alpha: float | None = None,
+        label: str | None = None,
+        zorder: float | None = None,
+        animate: bool | None = None,
+    ) -> Line:
+        """A step plot through the points `(y)`, `(x, y)` or `(x, y, z)` in 3D,
+        as matplotlib's `step`: the value, y or in 3D z, changes at the start
+        of each interval for `where="pre"`, at its end for `"post"`, and
+        halfway for `"mid"`. In 3D, z steps along the path through `(x, y)`.
+
+        The other arguments are as for `line`; markers stay at the points.
         """
     def scatter(
         self,

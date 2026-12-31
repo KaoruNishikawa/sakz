@@ -17,7 +17,7 @@ Fast and simple plotting library, for 2D plots and 3D plots that turn.
 
 Each picture links to the example that draws it. The 3D plots turn as they do in SVG output.
 
-3D is supported throughout. Lines, scatter plots, bars, histograms, box plots, heatmaps, contour lines, quiver plots and stream plots all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly by CSS animation, with no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub. Saved as AVIF, they turn in an animated image, which plays smoothly in any browser, however much is drawn.
+3D is supported throughout. Lines, step plots, scatter plots, bars, histograms, box plots, heatmaps, contour lines, quiver plots and stream plots all have a 3D form, and surfaces and meshes are 3D only. Faces and lines are drawn from back to front as the view turns, so nearer ones hide those behind, and a mesh or contour lines over a surface are drawn among its faces. In SVG output, 3D plots turn slowly by CSS animation, with no script, so they turn wherever SVG is shown: in browsers, in Jupyter and on GitHub. Saved as AVIF, they turn in an animated image, which plays smoothly in any browser, however much is drawn.
 
 ## Installation
 
@@ -53,6 +53,7 @@ y = [random.uniform(0, 10) for _ in range(100)]
 fig, ax = sakz.subplots(size=(6, 4))
 sc = ax.scatter(x, y, values=y, size=40, colormap="viridis", edgecolors="k", label="samples")
 ax.line([0, 10], [0, 10], format="k--", label="y = x")  # a matplotlib format string
+ax.step([0, 5, 10], [2, 6, 4], where="post")             # or "pre", the default, or "mid"
 fig.colorbar(sc, label="y")
 ax.set_label(x="x")
 ax.legend(location="upper left")
@@ -115,7 +116,7 @@ ax3d.streamplot(x, y, z, u, v, w)       # u[k][j][i] at (x[i], y[j], z[k])
 
 #### 3D plots
 
-Axes become 3D when given 3D data: `x, y, z` for `line` and `scatter`, or the 3D forms of the plots above: `bar3d`, `histogram(x, y)`, `boxplot(x, y, data)`, `heatmap(x, y, z, values)`, `contour3d`, `quiver(x, y, z, u, v, w)` and `streamplot(x, y, z, u, v, w)`. In SVG and AVIF output, they turn slowly around the vertical axis. PNG, JPEG, WebP and PDF output show the start of the turn:
+Axes become 3D when given 3D data: `x, y, z` for `line`, `step` and `scatter`, where `step` steps z along the path through `(x, y)`, or the 3D forms of the plots above: `bar3d`, `histogram(x, y)`, `boxplot(x, y, data)`, `heatmap(x, y, z, values)`, `contour3d`, `quiver(x, y, z, u, v, w)` and `streamplot(x, y, z, u, v, w)`. In SVG and AVIF output, they turn slowly around the vertical axis. PNG, JPEG, WebP and PDF output show the start of the turn:
 
 ```python
 ax3d.set_view(elevation=20, azimuth=-45)  # where the view starts, in degrees
