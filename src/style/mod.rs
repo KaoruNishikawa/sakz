@@ -7,5 +7,5 @@ pub mod marker;
 
 pub use color::{Color, TAB10};
 pub use colormap::{BuiltinColormap, ColorMapping, Colormap};
-pub use line::{Dash, LineFormat, LineStyle};
+pub use line::{Dash, LineFormat, LineStyle, Steps};
 pub use marker::Marker;

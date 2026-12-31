@@ -132,6 +132,39 @@ class TestLine:
         assert 'stroke="#1f77b4"' in svg and 'fill="#ff7f0e"' in svg
 
 
+
+class TestStep:
+    def test_steps_at_the_start_of_intervals_by_default(self, fig_ax):
+        fig, ax = fig_ax
+        ax.step([0, 1, 2], [1, 3, 2], color="#123456")
+        ax.set_limits(x=(0, 2), y=(0, 4))
+        (path,) = [p for p in paths(fig.to_svg()) if "#123456" in p]
+        # Up at x = 0 to the second value, along to x = 1, then down
+        d = re.search(r'd="([^"]+)"', path).group(1)
+        assert len(re.findall("[ML]", d)) == 5
+
+    @pytest.mark.parametrize("where", ["pre", "post", "mid"])
+    def test_keeps_markers_at_the_points(self, fig_ax, where):
+        fig, ax = fig_ax
+        line = ax.step([0, 1, 2], [1, 3, 2], where=where, marker="o")
+        assert isinstance(line, sakz.Line) and len(line) == 3
+
+    def test_steps_z_in_3d(self):
+        def svg(draw):
+            fig, ax = sakz.subplots()
+            draw(ax)([0, 1, 2], [0, 0, 0], [1, 2, 3])
+            ax.set_rotation(None)
+            return fig.to_svg()
+
+        straight, stepped = svg(lambda ax: ax.line), svg(lambda ax: ax.step)
+        assert straight != stepped
+        assert "<path d=\"M" in stepped
+
+    def test_rejects_unknown_positions(self, ax):
+        with pytest.raises(ValueError, match="step position"):
+            ax.step([1, 2], where="center")  # type: ignore[arg-type]
+
+
 class TestLineErrors:
     @pytest.mark.parametrize(
         "args",

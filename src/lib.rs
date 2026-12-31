@@ -49,6 +49,6 @@ pub use figure::{Figure, SubplotLayout};
 pub use legend::{Legend, LegendLocation};
 pub use projection::{Rotation, View};
 pub use saver::ImageFormat;
-pub use style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker};
+pub use style::{BuiltinColormap, Color, Colormap, Dash, LineFormat, LineStyle, Marker, Steps};
 pub use text::{Label, RichText, TextStyle};
 pub use transform::Scale;

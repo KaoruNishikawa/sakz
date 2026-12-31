@@ -52,6 +52,38 @@ impl FromStr for Dash {
     }
 }
 
+/// Where a step plot changes its value, as matplotlib's `where`: the value
+/// is the last coordinate of each point, y in 2D and z in 3D, and the
+/// others its position.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Steps {
+    /// At the start of each interval: the value of a point holds from the
+    /// point before it.
+    #[default]
+    Pre,
+    /// At the end of each interval: the value of a point holds until the
+    /// point after it.
+    Post,
+    /// Halfway between points.
+    Mid,
+}
+
+impl FromStr for Steps {
+    type Err = Error;
+
+    /// Parse `"pre"`, `"post"` or `"mid"`.
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "pre" => Ok(Steps::Pre),
+            "post" => Ok(Steps::Post),
+            "mid" => Ok(Steps::Mid),
+            _ => Err(Error::InvalidArgument(format!(
+                "'{s}' is not a valid step position; use 'pre', 'post' or 'mid'"
+            ))),
+        }
+    }
+}
+
 /// How a line is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineStyle {

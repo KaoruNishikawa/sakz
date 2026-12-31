@@ -18,7 +18,7 @@ use crate::error::{Error, Result};
 use crate::legend::Legend;
 use crate::projection::{Moment, Projection3D, Rotation, View};
 use crate::spin;
-use crate::style::{Color, TAB10};
+use crate::style::{Color, Steps, TAB10};
 use crate::text::{self, HorizontalAlignment, Label, Placement, RichText, VerticalAlignment};
 use crate::transform::{DataLimits, Interval, Rectangle, Scale, Transform};
 
@@ -155,6 +155,32 @@ impl Axes {
         let mut line = Line::new_3d(x, y, z);
         line.color(color);
         self.add_artist(line)
+    }
+
+    /// Add a step plot of `y` against `x`, changing value at the start of
+    /// each interval unless [`Line::steps`] says otherwise, as matplotlib's
+    /// `step`. Its color is the next color of the default cycle unless set.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x` and `y` have different lengths.
+    pub fn step(&mut self, x: impl Into<Vec<f64>>, y: impl Into<Vec<f64>>) -> &mut Line {
+        self.line(x, y).steps(Steps::Pre)
+    }
+
+    /// Add a 3D step plot: `z` steps along the path through `(x, y)`, as
+    /// [`Axes::step`] does `y` along `x`. The axes are then drawn in 3D.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `x`, `y` and `z` have different lengths.
+    pub fn step3d(
+        &mut self,
+        x: impl Into<Vec<f64>>,
+        y: impl Into<Vec<f64>>,
+        z: impl Into<Vec<f64>>,
+    ) -> &mut Line {
+        self.line3d(x, y, z).steps(Steps::Pre)
     }
 
     /// Add vertical bars of `heights` at the positions `x`. Their color is
